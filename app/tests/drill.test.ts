@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, makeBag, type EngineOptions } from '../web/src/lib/drill';
+import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, type EngineOptions } from '../web/src/lib/drill';
 import { DEFAULT_BOX, cellForMidi } from '../shared/fretboard';
 import { mod12 } from '../shared/theory';
 import { pitchClass, targetPc } from '../shared/theory';
@@ -48,6 +48,73 @@ describe('makeBag', () => {
 
   it('allows a single root', () => {
     expect(makeBag(['A'], 9, seeded(1))).toEqual(['A', 'A']);
+  });
+
+  it('never repeats when only enharmonic pairs make it tight', () => {
+    // pc 1 has 4 of 8 copies; the bag must alternate it, and can't open with it.
+    const roots = ['C#', 'Db', 'D', 'E'];
+    for (let seed = 1; seed < 200; seed++) {
+      const bag = makeBag(roots, pitchClass('E'), seeded(seed));
+      expect(repeats(bag.map(pitchClass), pitchClass('E'))).toBe(0);
+    }
+  });
+});
+
+function repeats(seq: number[], prev: number | null): number {
+  let r = 0;
+  for (let i = 0; i < seq.length; i++) if (seq[i] === (i ? seq[i - 1] : prev)) r++;
+  return r;
+}
+
+/** Fewest repeats over every order of the copies, by search. */
+function bruteMin(counts: Map<number, number>, prev: number | null, memo = new Map<string, number>()): number {
+  const id = `${[...counts.values()].join(',')}|${prev}`;
+  const seen = memo.get(id);
+  if (seen !== undefined) return seen;
+  let left = 0;
+  for (const n of counts.values()) left += n;
+  let best = left === 0 ? 0 : Infinity;
+  for (const [k, n] of counts) {
+    if (n === 0) continue;
+    counts.set(k, n - 1);
+    best = Math.min(best, (k === prev ? 1 : 0) + bruteMin(counts, k, memo));
+    counts.set(k, n);
+  }
+  memo.set(id, best);
+  return best;
+}
+
+describe('arrangeNoRepeats', () => {
+  it('knows the fewest repeats any order can have', () => {
+    const rng = seeded(7);
+    for (let trial = 0; trial < 300; trial++) {
+      const keys = 1 + Math.floor(rng() * 4);
+      const counts = new Map<number, number>();
+      for (let k = 0; k < keys; k++) counts.set(k, Math.floor(rng() * 5));
+      const prev = rng() < 0.3 ? null : Math.floor(rng() * (keys + 1));
+      expect(minRepeats(counts, prev)).toBe(bruteMin(new Map(counts), prev));
+    }
+  });
+
+  it('always finishes with the fewest repeats possible, keeping every item', () => {
+    const rng = seeded(11);
+    for (let trial = 0; trial < 2000; trial++) {
+      const keys = 1 + Math.floor(rng() * 6);
+      const items: number[] = [];
+      for (let k = 0; k < keys; k++) for (let n = Math.floor(rng() * 9); n > 0; n--) items.push(k);
+      const prev = rng() < 0.3 ? null : Math.floor(rng() * keys);
+      const counts = new Map<number, number>();
+      for (const k of items) counts.set(k, (counts.get(k) ?? 0) + 1);
+      const out = arrangeNoRepeats(items, (k) => k, prev, rng);
+      expect([...out].sort()).toEqual([...items].sort());
+      expect(repeats(out, prev)).toBe(minRepeats(counts, prev));
+    }
+  });
+
+  it('keeps each spelling with its pitch', () => {
+    const out = arrangeNoRepeats(['C#', 'Db', 'C#', 'D', 'D', 'E'], pitchClass, null, seeded(3));
+    expect([...out].sort()).toEqual(['C#', 'C#', 'D', 'D', 'Db', 'E']);
+    expect(repeats(out.map(pitchClass), null)).toBe(0);
   });
 });
 

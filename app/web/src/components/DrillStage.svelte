@@ -1,9 +1,11 @@
 <script lang="ts">
   // The stage every drill page shares: start screen, paused screen, the queue of
   // notes to play (big current note, next ones smaller) and the detected-note bar.
-  // Space starts, pauses and resumes.
+  // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, going up)
+  // on the start screen also starts, so you need not reach for the keyboard.
   import type { Snippet } from 'svelte';
-  import { audio, startAudio } from '../lib/audio/engine.svelte';
+  import { audio, onDetector, startAudio } from '../lib/audio/engine.svelte';
+  import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
   import { local, synced } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
 
@@ -12,6 +14,8 @@
     started,
     onStart,
     onTogglePause,
+    onEnd,
+    endLabel = 'End session',
     startLabel = 'Start practice',
     hint = 'or press Space. Pick the note shown, anywhere on the neck.',
     compact = false,
@@ -24,6 +28,9 @@
     /** Called once the audio input is running. */
     onStart: () => void;
     onTogglePause: () => void;
+    /** Shown as a button above Resume on the pause screen (e.g. end the round early). */
+    onEnd?: () => void;
+    endLabel?: string;
     startLabel?: string;
     hint?: string;
     /** Shorter stage, for pages with more above it. */
@@ -40,6 +47,43 @@
     if (audio.status !== 'running') await startAudio();
     if (audio.status === 'running') onStart();
   }
+
+  // Start-by-arpeggio: always C E G C.
+  const arp = arpeggio('C');
+  let arpStep = $state(0);
+  let listening = $derived(!live && !!local.input && audio.status === 'running');
+
+  $effect(() => {
+    if (!listening) return;
+    const matcher = new ArpeggioMatcher(arp);
+    arpStep = 0;
+    return onDetector((ev) => {
+      if (ev.kind !== 'note') return;
+      const done = matcher.onNote(ev.midi);
+      arpStep = matcher.step;
+      if (done) void begin();
+    });
+  });
+
+  // Listen for the arpeggio without a click when that needs no prompt: the input
+  // is chosen, the page has had a click or key (so audio may start), and for a
+  // browser input the microphone is already allowed.
+  $effect(() => {
+    if (live || audio.status !== 'off' || audio.released || !local.input) return;
+    if (!navigator.userActivation?.hasBeenActive) return;
+    const sel = local.input;
+    let cancelled = false;
+    void (async () => {
+      if (sel.kind === 'browser') {
+        const perm = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null);
+        if (perm?.state !== 'granted') return;
+      }
+      if (!cancelled && audio.status === 'off') await startAudio();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
 
   function onKey(e: KeyboardEvent) {
     if (e.code !== 'Space' || e.repeat) return;
@@ -65,16 +109,31 @@
           {audio.status === 'starting' ? 'Starting…' : startLabel}
         </button>
         <p class="muted">{hint}</p>
+        {#if listening}
+          <p class="arp" aria-live="polite">
+            <span class="muted">Or play</span>
+            <span class="arp-notes" aria-label={`${arp.notes.join(' ')}, ascending`}>
+              {#each arp.notes as n, i}
+                <span class:done={i < arpStep} class:now={i === arpStep}>{n}</span>
+              {/each}
+            </span>
+            <span class="muted">going up, to start</span>
+          </p>
+        {/if}
         {#if audio.status === 'error'}<p class="error" role="alert">{audio.error}</p>{/if}
       {/if}
     </div>
   {:else if view.paused}
-    <button class="paused" onclick={onTogglePause}>
+    <div class="paused">
       <span class="big-word">Paused</span>
       <span class="muted">
         {view.autoPaused ? `No notes for ${synced.settings.autoPauseSec} seconds. ` : ''}Pick any note or press Space to continue.
       </span>
-    </button>
+      <div class="pause-actions">
+        {#if onEnd}<button onclick={onEnd}>{endLabel}</button>{/if}
+        <button class="primary" onclick={onTogglePause}>Resume <kbd>Space</kbd></button>
+      </div>
+    </div>
   {:else}
     <div class="queue" aria-live="polite">
       {#each view.queue as item, qi (qi + item.root)}
@@ -109,7 +168,7 @@
         {/if}
       </div>
       {@render status?.()}
-      <button onclick={onTogglePause}>{view.paused ? 'Resume' : 'Pause'} <kbd>Space</kbd></button>
+      {#if !view.paused}<button onclick={onTogglePause}>Pause <kbd>Space</kbd></button>{/if}
     </div>
   {/if}
 </div>
@@ -137,6 +196,25 @@
   .start p {
     margin: 0;
   }
+  .arp {
+    display: flex;
+    align-items: baseline;
+    gap: 0.7rem;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .arp-notes {
+    display: inline-flex;
+    gap: 0.6rem;
+    font-size: 1.6rem;
+    font-weight: 700;
+  }
+  .arp-notes .done {
+    color: var(--good-ink);
+  }
+  .arp-notes .now {
+    border-bottom: 3px solid var(--accent);
+  }
   .button {
     display: inline-block;
     padding: 0.6rem 1.2rem;
@@ -162,6 +240,18 @@
   }
   .compact .paused {
     padding: 1.5rem;
+  }
+  .pause-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-top: 0.4rem;
+    min-width: 11rem;
+  }
+  .pause-actions .primary kbd {
+    color: inherit;
+    border-color: currentColor;
   }
   .big-word {
     font-size: clamp(2.5rem, 7vw, 4.5rem);

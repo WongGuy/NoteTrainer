@@ -30,7 +30,7 @@ interface DspExports {
 }
 
 interface Options {
-  processorOptions: { wasm: ArrayBuffer; params: number[]; channel: number };
+  processorOptions: { wasm: ArrayBuffer; params: number[]; channel: number; capture?: boolean };
 }
 
 class NtDetector extends AudioWorkletProcessor {
@@ -41,10 +41,14 @@ class NtDetector extends AudioWorkletProcessor {
   private sinceMeter = 0;
   private stride: number;
   private scopeRead = 0;
+  /** Debug capture: raw input, posted in ~0.25 s chunks. */
+  private tap: Float32Array | null = null;
+  private tapLen = 0;
 
   constructor(options: Options) {
     super();
-    const { wasm, params, channel } = options.processorOptions;
+    const { wasm, params, channel, capture } = options.processorOptions;
+    if (capture) this.tap = new Float32Array(Math.round(sampleRate / 4 / 128) * 128);
     // Synchronous compile is allowed off the main thread.
     const instance = new WebAssembly.Instance(new WebAssembly.Module(wasm), {});
     this.ex = instance.exports as unknown as DspExports;
@@ -82,6 +86,15 @@ class NtDetector extends AudioWorkletProcessor {
     if (this.input.buffer !== this.ex.memory.buffer) this.views();
     this.input.set(data);
     const n = this.ex.nt_process(data.length);
+    if (this.tap) {
+      this.tap.set(data, this.tapLen);
+      this.tapLen += data.length;
+      if (this.tapLen + 128 > this.tap.length) {
+        const chunk = this.tap.slice(0, this.tapLen);
+        this.port.postMessage({ type: 'audio', frame: this.ex.nt_frame_pos(), data: chunk }, [chunk.buffer]);
+        this.tapLen = 0;
+      }
+    }
     if (n > 0) {
       const frame = this.ex.nt_frame_pos();
       const ev = new Float64Array(this.ex.memory.buffer, this.ex.nt_events_ptr(), n * this.stride).slice();

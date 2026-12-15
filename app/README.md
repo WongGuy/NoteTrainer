@@ -27,14 +27,19 @@ rounds:
 - The prompt shows a note name. Any octave of it inside the box counts; the
   octave you play tells the board which square you used. The same note outside
   the box counts as wrong.
-- The first round's bag holds every note in the box 4 times, shuffled (repeats
-  back to back are allowed). **Go again** keeps the bag's size but gives each
-  note 1 to 8 copies, in proportion to its average time relative to the other
-  notes, raised by its error rate (a note missed half the time counts double).
-  Notes never tried count as weak.
-- Each square shows its average time and error rate over its last 30 tries,
-  colored by speed or by accuracy (brighter = needs work). Error rate = tries
-  with a wrong note before the right one. Paused tries are left out of the time.
+- The first round's bag holds every note in the box 4 times, in random order
+  with no note twice in a row (enharmonic spellings count as the same note, and
+  the rule holds across bags). Each bag's whole order is planned when it is
+  made, so it can never run into a corner. **Go again** keeps the bag's size
+  but gives each note 1 to 8 copies, in proportion to its average time relative
+  to the other notes, raised by its error rate (a note missed half the time
+  counts double). Notes never tried count as weak. No note may hold more than
+  about half the bag, so a repeat-free order always exists (a box with a single
+  note is the one exception).
+- Each square shows its speed (notes per minute, from its average time) and
+  accuracy over its last 30 tries, colored by speed or by accuracy (brighter =
+  needs work). Accuracy = tries with no wrong note before the right one.
+  Paused tries are left out of the time.
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.
 

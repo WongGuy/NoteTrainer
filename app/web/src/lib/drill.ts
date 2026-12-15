@@ -54,33 +54,78 @@ export function shuffle<T>(a: T[], rng: Rng) {
 }
 
 /**
- * "Tetris bag": every enabled root twice, shuffled so the same pitch never comes
- * twice in a row (including across bags), whenever that is possible.
+ * The fewest back-to-back repeats any order of these copies can have, when the
+ * key just before them is `prev` (null: none). Zero means a repeat-free order
+ * exists. A key with n of the M copies needs n - 1 others between its copies,
+ * one more if it may not come first: so 2n - M - 1 (or 2n - M) repeats it can't avoid.
+ */
+export function minRepeats(counts: ReadonlyMap<number, number>, prev: number | null): number {
+  let total = 0;
+  for (const n of counts.values()) total += n;
+  let worst = 0;
+  for (const [k, n] of counts) if (n > 0) worst = Math.max(worst, 2 * n - total - (k === prev ? 0 : 1));
+  return worst;
+}
+
+/**
+ * Put every item in an order where no two neighbors share a key (a pitch class,
+ * so enharmonic spellings count as the same note), and the first differs from
+ * `prev`. The whole order is planned at once: each pick is made only among the
+ * keys that still leave a repeat-free finish possible, so the order can never
+ * paint itself into a corner. When no repeat-free order exists (one note holds
+ * more than half the bag), it gives one with the fewest repeats possible.
+ */
+export function arrangeNoRepeats<T>(items: readonly T[], key: (item: T) => number, prev: number | null, rng: Rng): T[] {
+  const groups = new Map<number, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = []));
+    g.push(item);
+  }
+  for (const g of groups.values()) shuffle(g, rng);
+  const counts = new Map([...groups].map(([k, g]) => [k, g.length]));
+
+  const out: T[] = [];
+  let last = prev;
+  while (out.length < items.length) {
+    const best = minRepeats(counts, last);
+    // Keys that can come next without making the rest worse than the best still possible.
+    const options: number[] = [];
+    let weight = 0;
+    for (const [k, n] of counts) {
+      if (n === 0) continue;
+      counts.set(k, n - 1);
+      const cost = (k === last ? 1 : 0) + minRepeats(counts, k);
+      counts.set(k, n);
+      if (cost === best) {
+        options.push(k);
+        weight += n;
+      }
+    }
+    // Weighted by copies left, as a plain shuffle would be.
+    let r = rng() * weight;
+    let pick = options[options.length - 1];
+    for (const k of options) {
+      r -= counts.get(k)!;
+      if (r < 0) {
+        pick = k;
+        break;
+      }
+    }
+    counts.set(pick, counts.get(pick)! - 1);
+    out.push(groups.get(pick)!.pop()!);
+    last = pick;
+  }
+  return out;
+}
+
+/**
+ * "Tetris bag": every enabled root twice, ordered so the same pitch (enharmonics
+ * included) never comes twice in a row, across bags too, whenever that is possible.
  */
 export function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  const bag = [...roots, ...roots];
-  const distinct = new Set(roots.map(pitchClass)).size;
-  if (distinct < 2) {
-    shuffle(bag, rng);
-    return bag;
-  }
-  const violations = (b: string[]) => {
-    let v = lastPc !== null && pitchClass(b[0]) === lastPc ? 1 : 0;
-    for (let i = 1; i < b.length; i++) if (pitchClass(b[i]) === pitchClass(b[i - 1])) v++;
-    return v;
-  };
-  let best = [...bag];
-  let bestV = Infinity;
-  for (let attempt = 0; attempt < 500; attempt++) {
-    shuffle(bag, rng);
-    const v = violations(bag);
-    if (v < bestV) {
-      bestV = v;
-      best = [...bag];
-      if (v === 0) break;
-    }
-  }
-  return best;
+  return arrangeNoRepeats([...roots, ...roots], pitchClass, lastPc, rng);
 }
 
 export interface SessionCounters {
@@ -160,6 +205,10 @@ export class DrillEngine {
     const item = this.queue[0];
     const interval = item.tones[this.toneIdx];
     return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval) };
+  }
+
+  get mode(): DrillMode {
+    return this.opts.mode ?? 'chords';
   }
 
   get drill(): DrillConfig {

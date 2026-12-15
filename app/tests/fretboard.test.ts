@@ -4,11 +4,15 @@ import {
   FRET_COUNT,
   MAX_COPIES,
   MIN_COPIES,
+  PER_NOTE,
   boxPitchClasses,
+  capForNoRepeats,
   cellForMidi,
   cellKey,
   evenCounts,
   pitchAt,
+  pitchBlocks,
+  repeatedPitches,
   shiftBox,
   spellings,
   statsByPitchClass,
@@ -21,7 +25,8 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
-import { isFretboardConfig, DEFAULT_FRETBOARD } from '../shared/types';
+import { isFretboardConfig, DEFAULT_FRETBOARD, roundLength } from '../shared/types';
+import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
 const box = (loString: number, hiString: number, loFret: number, hiFret: number): FretBox => ({ loString, hiString, loFret, hiFret });
 
@@ -83,6 +88,33 @@ describe('box limits', () => {
     // A 5-fret box on E-A-D-G can't slide up onto the B string.
     expect(shiftBox(box(3, 6, 5, 9), -1, 0)).toEqual(box(3, 6, 5, 9));
     expect(shiftBox(box(4, 6, 5, 9), -1, 0)).toEqual(box(3, 5, 5, 9));
+  });
+
+  it('finds squares that sound the same pitch', () => {
+    expect(repeatedPitches(DEFAULT_BOX)).toEqual([]);
+    // G string fret 9 and B string fret 5 are both E4.
+    expect(repeatedPitches(box(2, 3, 5, 9))).toEqual([
+      [
+        { string: 2, fret: 5, midi: 64 },
+        { string: 3, fret: 9, midi: 64 },
+      ],
+    ]);
+  });
+
+  it('explains which repeated pitch stopped a resize or move', () => {
+    // Growing frets 5-8 to the right: fret 9 on the G string repeats the B string's fret 5.
+    const [grow] = pitchBlocks(DEFAULT_BOX, { ...DEFAULT_BOX, hiFret: 12 }, false);
+    expect(grow.added.map((c) => cellKey(c.string, c.fret))).toEqual(['1:9', '2:9', '3:9', '4:9', '5:9', '6:9']);
+    expect(grow.repeats.map((g) => g.map((c) => cellKey(c.string, c.fret)))).toEqual([['2:5', '3:9']]);
+    expect(pitchBlocks(DEFAULT_BOX, { ...DEFAULT_BOX, hiFret: 12, loFret: 4 }, false)).toHaveLength(2);
+    // Moving a 5-fret E-A-D-G box up a string.
+    const [move] = pitchBlocks(box(3, 6, 5, 9), box(2, 5, 5, 9), true);
+    expect(move.added.map((c) => cellKey(c.string, c.fret))).toEqual(['2:5', '2:6', '2:7', '2:8', '2:9']);
+    expect(move.repeats.map((g) => g.map((c) => cellKey(c.string, c.fret)))).toEqual([['2:5', '3:9']]);
+    // The neck's edge isn't a repeated pitch, and nothing stopped a box that got where it was going.
+    expect(pitchBlocks(box(1, 6, 21, 24), box(1, 6, 21, 26), false)).toEqual([]);
+    expect(pitchBlocks(box(1, 6, 0, 3), box(1, 6, -2, 1), true)).toEqual([]);
+    expect(pitchBlocks(DEFAULT_BOX, DEFAULT_BOX, false)).toEqual([]);
   });
 });
 
@@ -167,12 +199,42 @@ describe('bag weights', () => {
   });
 
   it('gives every note at least one copy', () => {
-    const pcs = [0, 1, 2, 3];
+    const pcs = [0, 1, 2, 3, 4, 5, 6, 7];
     const stats = new Map(pcs.map((pc) => [pc, st(500)]));
-    stats.set(3, st(20_000, 1));
+    stats.set(7, st(20_000, 1));
     const c = weightedCounts(pcs, stats);
     expect(c.get(0)).toBe(MIN_COPIES);
-    expect(c.get(3)).toBe(MAX_COPIES);
+    expect(c.get(7)).toBe(MAX_COPIES);
+  });
+
+  it('never lets one note take so much of the bag that it must repeat', () => {
+    const rng = (() => {
+      let s = 5;
+      return () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32);
+    })();
+    for (let trial = 0; trial < 2000; trial++) {
+      const k = 2 + Math.floor(rng() * 5);
+      const pcs = Array.from({ length: k }, (_, i) => i);
+      const stats = new Map(pcs.map((pc) => [pc, st(200 + rng() * 20_000, rng() < 0.5 ? 0 : rng())]));
+      if (rng() < 0.3) stats.delete(Math.floor(rng() * k)); // a note never tried
+      const lastPc = rng() < 0.2 ? null : Math.floor(rng() * k);
+      const c = weightedCounts(pcs, stats, PER_NOTE, lastPc);
+      expect(minRepeats(c, lastPc)).toBe(0);
+      for (const n of c.values()) {
+        expect(n).toBeGreaterThanOrEqual(MIN_COPIES);
+        expect(n).toBeLessThanOrEqual(MAX_COPIES);
+      }
+    }
+  });
+
+  it('lowers a lopsided bag, passing copies on while the weak note stays ahead', () => {
+    expect([...capForNoRepeats(new Map([[0, 8], [1, 1], [2, 1]])).values()]).toEqual([5, 3, 2]);
+    // Two notes: the weak one can't drop below the other, so the bag shrinks instead.
+    expect([...capForNoRepeats(new Map([[0, 8], [1, 1]]), 0).values()]).toEqual([4, 4]);
+    expect([...capForNoRepeats(new Map([[0, 8], [1, 1]])).values()]).toEqual([5, 4]);
+    // Already fine, or a single note: unchanged.
+    expect([...capForNoRepeats(new Map([[0, 4], [1, 4]]), 1).values()]).toEqual([4, 4]);
+    expect([...capForNoRepeats(new Map([[0, 4]]), 0).values()]).toEqual([4]);
   });
 });
 
@@ -210,5 +272,41 @@ describe('settings', () => {
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, spelling: 'natural' })).toBe(false);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, colorBy: 'time' })).toBe(false);
     expect(isFretboardConfig(null)).toBe(false);
+  });
+
+  it('takes a round length, and reads a missing one as one minute', () => {
+    for (const length of [1, 3, 5, 'endless'] as const) {
+      expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length })).toBe(true);
+      expect(roundLength({ ...DEFAULT_FRETBOARD, length })).toBe(length);
+    }
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: 2 })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: '1' })).toBe(false);
+    expect(roundLength(DEFAULT_FRETBOARD)).toBe(1);
+  });
+});
+
+describe('endless bag', () => {
+  // Endless sessions never weight the bag: each bag holds every note PER_NOTE
+  // times, whatever note came just before it, so any stretch of whole bags is
+  // perfectly balanced.
+  it('keeps every note at PER_NOTE copies, bag after bag', () => {
+    let seed = 7;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (const pcs of [[0, 5], [0, 2, 4], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]]) {
+      let last: number | null = null;
+      const seen = new Map<number, number>();
+      for (let bag = 0; bag < 20; bag++) {
+        const counts = capForNoRepeats(evenCounts(pcs), last);
+        expect([...counts.values()].every((n) => n === PER_NOTE)).toBe(true);
+        const items = [...counts].flatMap(([pc, n]) => Array<number>(n).fill(pc));
+        const order: number[] = arrangeNoRepeats(items, (x) => x, last, rng);
+        for (let i = 0; i < order.length; i++) {
+          expect(order[i]).not.toBe(i ? order[i - 1] : last);
+          seen.set(order[i], (seen.get(order[i]) ?? 0) + 1);
+        }
+        last = order[order.length - 1];
+      }
+      expect([...seen.values()]).toEqual(pcs.map(() => 20 * PER_NOTE));
+    }
   });
 });

@@ -3,33 +3,45 @@
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { synced } from '../lib/settings.svelte';
-  import { ROUND_MS, board, boardView, fret, loadHistory, setFretboard, startOrResume } from '../lib/fretboard.svelte';
+  import { board, boardView, endSession, fret, loadHistory, roundMs, setFretboard, startOrResume } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import { PER_NOTE, SPELLINGS, boxPitchClasses, spellings, type Spelling } from '../../../shared/fretboard';
-  import { COLOR_BY, type ColorBy } from '../../../shared/types';
+  import { COLOR_BY, ROUND_LENGTHS, roundLength, type ColorBy, type RoundLength } from '../../../shared/types';
 
   const SPELLING_LABEL: Record<Spelling, string> = { both: '♯ and ♭', sharp: '♯', flat: '♭' };
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
+  const LENGTH_LABEL: Record<RoundLength, string> = { 1: '1 min', 3: '3 min', 5: '5 min', endless: 'Endless' };
+  const LENGTH_WORDS: Record<RoundLength, string> = { 1: 'one minute', 3: 'three minutes', 5: 'five minutes', endless: '' };
 
   let cfg = $derived(synced.settings.fretboard);
   let inRound = $derived(fret.phase === 'running');
   let notes = $derived(boxPitchClasses(cfg.box).length);
+  /** The length the next round will have. */
+  let length = $derived(roundLength(cfg));
+  /** The running (or last) round's time limit; null when endless. */
+  let limitMs = $derived(roundMs(fret.length));
   const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
   const secs = (ms: number | null) => (ms == null ? '–' : (ms / 1000).toFixed(2));
   const pct = (r: number | null) => (r == null ? '–' : `${Math.round(r * 100)}%`);
-  const clock = (ms: number) => {
-    const s = Math.ceil(ms / 1000);
+  /** m:ss; a countdown rounds up, time played rounds down. */
+  const clock = (ms: number, up = true) => {
+    const s = up ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   };
   const noteName = (pc: number) => spellings(pc, cfg.spelling).join('/');
 
   let startLabel = $derived(fret.phase === 'running' ? 'Resume round' : fret.phase === 'done' ? 'Go again' : 'Start round');
   let hint = $derived(
-    fret.phase === 'done'
-      ? 'or press Space. The next round asks more of your slow and missed notes.'
-      : 'or press Space. One minute: play each note shown, inside the box.',
+    length === 'endless'
+      ? 'or press Space. Endless: every note equally often, until you pause and end it.'
+      : fret.phase === 'done'
+        ? 'or press Space. The next round asks more of your slow and missed notes.'
+        : `or press Space. ${LENGTH_WORDS[length][0].toUpperCase()}${LENGTH_WORDS[length].slice(1)}: play each note shown, inside the box.`,
+  );
+  let resultTitle = $derived(
+    !fret.summary ? '' : fret.summary.length === 'endless' ? 'Session ended' : fret.summary.early ? 'Round ended early' : "Time's up",
   );
 
   // Change since the previous round, as words (never color alone).
@@ -38,8 +50,11 @@
     const p = fret.previous;
     if (!s || !p) return null;
     const parts: { text: string; good: boolean | null }[] = [];
-    const dn = s.answered - p.answered;
-    parts.push({ text: dn === 0 ? 'same number answered' : `${dn > 0 ? '+' : '−'}${Math.abs(dn)} answered`, good: dn === 0 ? null : dn > 0 });
+    // Counts only compare between full rounds of the same length.
+    if (!s.early && !p.early && s.length === p.length) {
+      const dn = s.answered - p.answered;
+      parts.push({ text: dn === 0 ? 'same number answered' : `${dn > 0 ? '+' : '−'}${Math.abs(dn)} answered`, good: dn === 0 ? null : dn > 0 });
+    }
     if (s.medianMs != null && p.medianMs != null) {
       const d = s.medianMs - p.medianMs;
       parts.push({
@@ -47,7 +62,7 @@
         good: Math.abs(d) < 5 ? null : d < 0,
       });
     }
-    return parts;
+    return parts.length ? parts : null;
   });
 
   onMount(() => {
@@ -119,12 +134,22 @@
     {/if}
   </section>
 
-  <DrillStage view={boardView} started={inRound} onStart={startOrResume} onTogglePause={() => board.togglePause()} {startLabel} {hint} compact>
+  <DrillStage
+    view={boardView}
+    started={inRound}
+    onStart={startOrResume}
+    onTogglePause={() => board.togglePause()}
+    onEnd={endSession}
+    {startLabel}
+    {hint}
+    compact
+  >
     {#snippet intro()}
       {#if fret.phase === 'done' && fret.summary}
         {@const s = fret.summary}
         <div class="results" aria-live="polite">
-          <h3>Time's up</h3>
+          <h3>{resultTitle}</h3>
+          {#if s.early}<p class="line muted">Played for {clock(s.activeMs, false)}</p>{/if}
           <div class="tiles">
             <div class="tile"><span class="v num">{s.answered}</span><span class="k">Answered</span></div>
             <div class="tile"><span class="v num">{s.wrong}</span><span class="k">Wrong notes</span></div>
@@ -147,14 +172,34 @@
       {:else if fret.phase === 'idle'}
         <p class="intro">
           Play the note shown on a string inside the box. Each of its {notes} notes comes up {PER_NOTE} times per bag, in random
-          order. You have one minute.
+          order, never twice in a row.
+          {length === 'endless' ? 'No timer: pause to end the session.' : `You have ${LENGTH_WORDS[length]}.`}
         </p>
+      {/if}
+      {#if fret.phase !== 'running'}
+        <div class="group" role="group" aria-label="Round length">
+          <span class="lbl">Length</span>
+          {#each ROUND_LENGTHS as l}
+            <button class="chip" class:sel={length === l} aria-pressed={length === l} onclick={() => setFretboard({ length: l })}
+              >{LENGTH_LABEL[l]}</button
+            >
+          {/each}
+        </div>
       {/if}
     {/snippet}
     {#snippet status()}
-      <div class="timer" role="timer" aria-label="Time left in the round">
-        <span class="clock num">{clock(fret.msLeft)}</span>
-        <span class="track"><span class="fill" style:width={`${(100 * fret.msLeft) / ROUND_MS}%`}></span></span>
+      <div
+        class="timer"
+        role="timer"
+        aria-label={limitMs == null ? 'Time played in the session' : 'Time left in the round'}
+      >
+        {#if limitMs == null}
+          <span class="clock num">{clock(fret.msPlayed, false)}</span>
+          <span class="endless muted">Endless</span>
+        {:else}
+          <span class="clock num">{clock(fret.msLeft)}</span>
+          <span class="track"><span class="fill" style:width={`${(100 * fret.msLeft) / limitMs}%`}></span></span>
+        {/if}
         <span class="count num"
           ><span class="ok">{boardView.correct} ✓</span> <span class="no">{boardView.wrong} ✗</span></span
         >
@@ -295,6 +340,10 @@
     height: 100%;
     background: var(--accent);
     transition: width 0.1s linear;
+  }
+  .endless {
+    flex: 1;
+    font-size: 0.85rem;
   }
   .count {
     font-size: 0.95rem;

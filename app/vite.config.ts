@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath } from 'node:url';
+import { capturePlugin } from './scripts/capture-plugin.mjs';
 
 export default defineConfig({
   root: fileURLToPath(new URL('./web', import.meta.url)),
   // The Svelte config sits next to this file, not in web/.
-  plugins: [svelte({ configFile: '../svelte.config.js' })],
+  plugins: [svelte({ configFile: '../svelte.config.js' }), capturePlugin(fileURLToPath(new URL('.', import.meta.url)))],
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2022' },
   server: {
     port: 5173,

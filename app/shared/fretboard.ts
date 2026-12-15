@@ -55,12 +55,28 @@ export function inBox(box: FretBox, string: number, fret: number): boolean {
  * and octave), so every note played maps to exactly one square.
  */
 export function validBox(box: FretBox, tuning: readonly number[] = STANDARD_TUNING, frets = FRET_COUNT): boolean {
+  if (!onNeck(box, tuning, frets)) return false;
+  const cells = boxCells(box, tuning);
+  return new Set(cells.map((c) => c.midi)).size === cells.length;
+}
+
+/** The box lies on the neck, edges in order (repeated pitches allowed). */
+export function onNeck(box: FretBox, tuning: readonly number[] = STANDARD_TUNING, frets = FRET_COUNT): boolean {
   const { loString, hiString, loFret, hiFret } = box;
   if (![loString, hiString, loFret, hiFret].every(Number.isInteger)) return false;
   if (loString < 1 || hiString > tuning.length || loString > hiString) return false;
-  if (loFret < 0 || hiFret > frets || loFret > hiFret) return false;
-  const cells = boxCells(box, tuning);
-  return new Set(cells.map((c) => c.midi)).size === cells.length;
+  return loFret >= 0 && hiFret <= frets && loFret <= hiFret;
+}
+
+/** Squares in the box that sound the same pitch (note and octave), one group per pitch heard more than once. */
+export function repeatedPitches(box: FretBox, tuning: readonly number[] = STANDARD_TUNING): Cell[][] {
+  const byMidi = new Map<number, Cell[]>();
+  for (const c of boxCells(box, tuning)) {
+    let list = byMidi.get(c.midi);
+    if (!list) byMidi.set(c.midi, (list = []));
+    list.push(c);
+  }
+  return [...byMidi.values()].filter((g) => g.length > 1);
 }
 
 export function isFretBox(v: unknown): v is FretBox {
@@ -118,6 +134,52 @@ export function shiftBox(
   for (let i = 0; i < Math.abs(dFret); i++) if (!step(0, Math.sign(dFret))) break;
   for (let i = 0; i < Math.abs(dString); i++) if (!step(Math.sign(dString), 0)) break;
   return cur;
+}
+
+/** A one-square step the box couldn't take because it would hold a pitch twice. */
+export interface PitchBlock {
+  /** The squares the step would have added (a row or column next to the box). */
+  added: Cell[];
+  /** The repeated pitches: each group pairs a square already in the box with the added one that sounds the same. */
+  repeats: Cell[][];
+}
+
+/**
+ * Why a drag or key press left the box at `at`, short of `want`: for each
+ * direction it stopped in, the step one square further, when that step stays on
+ * the neck but would repeat a pitch. Stops at the neck's edge aren't listed.
+ * `move` says the whole box was moving rather than an edge.
+ */
+export function pitchBlocks(
+  at: FretBox,
+  want: FretBox,
+  move: boolean,
+  tuning: readonly number[] = STANDARD_TUNING,
+  frets = FRET_COUNT,
+): PitchBlock[] {
+  const steps: FretBox[] = [];
+  if (move) {
+    const ds = Math.sign(want.loString - at.loString);
+    const df = Math.sign(want.loFret - at.loFret);
+    const shift = (s: number, f: number) => ({
+      loString: at.loString + s,
+      hiString: at.hiString + s,
+      loFret: at.loFret + f,
+      hiFret: at.hiFret + f,
+    });
+    if (ds) steps.push(shift(ds, 0));
+    if (df) steps.push(shift(0, df));
+  } else {
+    for (const k of EDGES) if (at[k] !== want[k]) steps.push({ ...at, [k]: at[k] + Math.sign(want[k] - at[k]) });
+  }
+  const blocks: PitchBlock[] = [];
+  for (const step of steps) {
+    if (!onNeck(step, tuning, frets)) continue;
+    const repeats = repeatedPitches(step, tuning);
+    if (!repeats.length) continue;
+    blocks.push({ added: boxCells(step, tuning).filter((c) => !inBox(at, c.string, c.fret)), repeats });
+  }
+  return blocks;
 }
 
 export const SPELLINGS = ['both', 'sharp', 'flat'] as const;
@@ -193,12 +255,15 @@ export function evenCounts(pcs: readonly number[], perNote = PER_NOTE): Map<numb
  * note gets copies in proportion to how much it needs work: its average time
  * relative to the other notes, raised by its error rate (a note missed half the
  * time counts double). Notes never tried count as weak. Every note keeps at
- * least MIN_COPIES and at most MAX_COPIES.
+ * least MIN_COPIES and at most MAX_COPIES, and no note gets so many that the
+ * bag can't be ordered without a back-to-back repeat (see capForNoRepeats;
+ * `lastPc` is the note asked just before the bag).
  */
 export function weightedCounts(
   pcs: readonly number[],
   stats: ReadonlyMap<number, CellStats>,
   perNote = PER_NOTE,
+  lastPc: number | null = null,
 ): Map<number, number> {
   const known = pcs.filter((pc) => (stats.get(pc)?.n ?? 0) > 0);
   const timed = known.filter((pc) => stats.get(pc)!.meanMs != null);
@@ -212,9 +277,41 @@ export function weightedCounts(
   for (const pc of pcs) if (!weight.has(pc)) weight.set(pc, unknownWeight);
   const total = perNote * pcs.length;
   const sum = [...weight.values()].reduce((s, w) => s + w, 0);
-  return new Map(
-    pcs.map((pc) => [pc, Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round((total * weight.get(pc)!) / sum)))]),
+  return capForNoRepeats(
+    new Map(
+      pcs.map((pc) => [pc, Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round((total * weight.get(pc)!) / sum)))]),
+    ),
+    lastPc,
   );
+}
+
+/**
+ * A bag can be ordered with no note twice in a row only if no note has more
+ * than one copy beyond all the others together, and the note asked just before
+ * the bag (`lastPc`) no more than the others, since the bag can't open with it.
+ * Lower a note that holds too much: each copy taken from it goes to the other
+ * note furthest below its own share of the bag, as long as that note stays
+ * under the one giving it up and under MAX_COPIES; otherwise the copy is
+ * dropped and the bag shrinks by one. With a single note, repeats can't be
+ * avoided and the counts are left alone.
+ */
+export function capForNoRepeats(counts: ReadonlyMap<number, number>, lastPc: number | null = null): Map<number, number> {
+  const out = new Map(counts);
+  if ([...out.values()].filter((n) => n > 0).length < 2) return out;
+  for (;;) {
+    const total = [...out.values()].reduce((s, n) => s + n, 0);
+    const over = [...out].find(([pc, n]) => n > total - n + (pc === lastPc ? 0 : 1));
+    if (!over) return out;
+    const [pc, n] = over;
+    out.set(pc, n - 1);
+    let to: number | null = null;
+    for (const [q, m] of out) {
+      if (q === pc || m + 1 > Math.min(MAX_COPIES, n - 1)) continue;
+      const share = m / Math.max(1, counts.get(q)!);
+      if (to === null || share < out.get(to)! / Math.max(1, counts.get(to)!)) to = q;
+    }
+    if (to !== null) out.set(to, out.get(to)! + 1);
+  }
 }
 
 /** Stats per pitch class, pooling the box's squares that sound it (newest 30 tries across them). */

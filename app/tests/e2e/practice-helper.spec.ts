@@ -81,3 +81,28 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
   await expect(page.getByRole('img', { name: /Median answer time per day/ })).toBeVisible();
   await expect(page.locator('.bars .row')).toHaveCount(3); // 1, 3, 5
 });
+
+test('playing a C arpeggio (C E G C) starts the drill', async ({ page }) => {
+  await register(page);
+  await useHelper(page);
+  await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
+
+  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
+  const base = 48; // C3
+  const g = await guitar();
+  try {
+    // A wrong 5th starts the arpeggio over; then the whole thing, going up.
+    for (const m of [base, base + 4, base + 6]) await g.pluck(m);
+    await expect(page.locator('.arp-notes .done')).toHaveCount(0);
+    for (const m of [base, base + 4, base + 7]) await g.pluck(m);
+    await expect(page.locator('.arp-notes .done')).toHaveCount(3);
+    await expect(page.locator('.item.current .root')).toHaveCount(0);
+    await g.pluck(base + 12);
+    await expect(page.locator('.item.current .root')).toBeVisible();
+    // The arpeggio's notes are not answers.
+    await expect(tile(page, 'Correct')).toHaveText('0');
+    await expect(tile(page, 'Wrong')).toHaveText('0');
+  } finally {
+    g.close();
+  }
+});

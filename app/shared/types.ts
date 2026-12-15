@@ -39,6 +39,20 @@ export interface FretboardConfig {
   colorBy: ColorBy;
   /** Print note names on the squares (never during a round). */
   showNames: boolean;
+  /** How long a round lasts. Added later: missing means one minute (see roundLength). */
+  length?: RoundLength;
+}
+
+/** Round lengths in minutes, or endless (no timer, never weighted: an even bag every time). */
+export const ROUND_LENGTHS = [1, 3, 5, 'endless'] as const;
+export type RoundLength = (typeof ROUND_LENGTHS)[number];
+
+export function isRoundLength(v: unknown): v is RoundLength {
+  return (ROUND_LENGTHS as readonly unknown[]).includes(v);
+}
+
+export function roundLength(c: FretboardConfig): RoundLength {
+  return isRoundLength(c.length) ? c.length : 1;
 }
 
 export const DEFAULT_FRETBOARD: FretboardConfig = { box: DEFAULT_BOX, spelling: 'both', colorBy: 'speed', showNames: false };
@@ -51,7 +65,8 @@ export function isFretboardConfig(v: unknown): v is FretboardConfig {
     isSpelling(c.spelling) &&
     typeof c.colorBy === 'string' &&
     (COLOR_BY as readonly string[]).includes(c.colorBy) &&
-    typeof c.showNames === 'boolean'
+    typeof c.showNames === 'boolean' &&
+    (c.length === undefined || isRoundLength(c.length))
   );
 }
 

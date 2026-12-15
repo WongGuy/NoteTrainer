@@ -49,13 +49,13 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.getByRole('timer')).toContainText(/[01]:\d\d/);
     await expect(page.getByText('(locked during the round)')).toBeVisible();
 
-    // A right answer lands on its square, which shows a time and an error rate.
+    // A right answer lands on its square, which shows notes per minute and accuracy.
     const first = await target(page);
     await g.pluck(first.cell.midi);
     await expect(page.locator('.fb.ok')).toBeVisible();
     const square = page.locator(`[data-cell="${first.cell.string}:${first.cell.fret}"]`);
-    await expect(square.locator('.time')).toHaveText(/^\d+\.\d\d$/);
-    await expect(square.locator('.err')).toHaveText('0%');
+    await expect(square.locator('.time')).toHaveText(/^\d+$/);
+    await expect(square.locator('.err')).toHaveText('100%');
 
     // The right note outside the box is wrong.
     const next = await target(page);
@@ -88,6 +88,31 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.locator('.item.current .root')).toBeVisible();
     await page.keyboard.press('Space');
     await expect(page.getByText('Paused')).toBeVisible();
+
+    // End session (above Resume on the pause screen) ends the round early and shows its results.
+    const end = page.getByRole('button', { name: 'End session' });
+    const resume = page.getByRole('button', { name: /^Resume/ });
+    expect((await end.boundingBox())!.y).toBeLessThan((await resume.boundingBox())!.y);
+    await end.click();
+    await expect(page.getByText('Round ended early')).toBeVisible();
+    await expect(page.getByText(/^Played for \d:\d\d$/)).toBeVisible();
+
+    // Endless: no countdown, the clock counts up, and only End session stops it.
+    await page.getByRole('button', { name: 'Endless' }).click();
+    await expect(page.getByText(/Endless: every note equally often/)).toBeVisible();
+    await page.getByRole('button', { name: 'Go again' }).click();
+    await expect(page.getByRole('timer', { name: 'Time played in the session' })).toContainText(/0:0\d/);
+    for (let i = 0; i < 3; i++) {
+      const t = await target(page);
+      await g.pluck(t.cell.midi);
+      await expect(page.locator('.fb.ok')).toBeVisible();
+    }
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'End session' }).click();
+    await expect(page.getByText('Session ended')).toBeVisible();
+    await expect(tile(page, 'Answered')).toHaveText(/^[3-9]$/);
+    // Back to one-minute rounds for the next run.
+    await page.getByRole('button', { name: '1 min' }).click();
   } finally {
     g.close();
   }

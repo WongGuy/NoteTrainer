@@ -2,6 +2,7 @@
 
 import workletUrl from './worklet.ts?worker&url';
 import { loadDsp, toArray, type DetectorParams } from './params';
+import { capAudio, capAudioStart, capturing } from '../debug/capture';
 import {
   FrameClock,
   decodeEvents,
@@ -76,7 +77,7 @@ export class BrowserInput implements AudioInput {
       channelCount: 2,
       channelCountMode: 'explicit',
       channelInterpretation: 'discrete',
-      processorOptions: { wasm: dsp.bytes.slice(0), params: toArray(params), channel: this.channel },
+      processorOptions: { wasm: dsp.bytes.slice(0), params: toArray(params), channel: this.channel, capture: capturing },
     });
     this.node = node;
     const track = this.stream.getAudioTracks()[0];
@@ -84,6 +85,7 @@ export class BrowserInput implements AudioInput {
     const inputLatencyMs = typeof settings.latency === 'number' ? settings.latency * 1000 : null;
     this.clock = new FrameClock(ctx.sampleRate, inputLatencyMs ?? 0);
     const clock = this.clock;
+    const capSeg = capturing ? capAudioStart(ctx.sampleRate, { label: this.label || track.label, settings, inputLatencyMs, channel: this.channel }) : 0;
     node.port.onmessage = (e: MessageEvent) => {
       const now = performance.now();
       const m = e.data;
@@ -94,6 +96,8 @@ export class BrowserInput implements AudioInput {
         clock.observe(m.frame, now);
         if (this.info) this.info.channels = m.channels;
         this.onMeter({ peak: m.peak, levelDb: m.level, dropouts: 0 });
+      } else if (m.type === 'audio') {
+        capAudio(capSeg, ctx.sampleRate, m.data);
       } else if (m.type === 'scope') {
         this.onScope(m as ScopeChunk);
       }

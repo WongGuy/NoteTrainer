@@ -10,6 +10,7 @@ import { synced } from './settings.svelte';
 import { median } from '../../../shared/stats';
 import { midiName, pcName } from '../../../shared/theory';
 import { autoPauseMs } from '../../../shared/types';
+import { capLog } from './debug/capture';
 
 export interface Feedback {
   text: string;
@@ -153,7 +154,22 @@ export class DrillSession {
       return;
     }
     if (ev.kind !== 'note') return;
+    const target = e.current;
+    const paused = e.paused;
     const out = e.onNote(ev.midi, ev.pluckMs, ev.receivedMs);
+    capLog('outcome', {
+      mode: e.mode,
+      outcome: out.kind,
+      target,
+      pausedBefore: paused,
+      played: Math.round(ev.midi),
+      midi: ev.midi,
+      clarity: ev.clarity,
+      levelDb: ev.levelDb,
+      onsetFrame: ev.onsetFrame,
+      pluckMs: ev.pluckMs,
+      responseMs: out.kind === 'correct' ? out.attempt.responseMs : undefined,
+    });
     if (out.kind === 'correct') {
       this.view.feedback = { text: out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'wrong') {

@@ -2,6 +2,7 @@
   // The neck as a grid of squares (strings x frets), colored by each square's
   // rolling stats, with the practice box on top. Drag inside the box to move it,
   // drag an edge or corner to resize it; it never grows to hold a pitch twice.
+  // When a pitch stops it, the two squares that would sound that pitch light up.
   // Keyboard: arrows move the box, Shift+arrows resize it.
   import {
     FRET_COUNT,
@@ -10,11 +11,13 @@
     cellKey,
     inBox,
     pitchAt,
+    pitchBlocks,
     shiftBox,
     spellings,
     stepToward,
     type CellStats,
     type FretBox,
+    type PitchBlock,
     type Spelling,
   } from '../../../shared/fretboard';
   import { SHARP_NAMES, midiName, mod12 } from '../../../shared/theory';
@@ -70,16 +73,18 @@
   const STEPS = ['#0f4a96', '#1b64be', '#257de0', '#519ced', '#84b9f3', '#b6d5f8', '#cce3fd'];
   /** Steps from here on are light enough for dark text (APCA). */
   const DARK_TEXT_FROM = 4;
-  const SPEED_EDGES = [700, 900, 1200, 1600, 2200, 3000]; // ms, upper bounds
+  // Average ms per note, upper bounds: 80, 60, 50, 40, 30 and 20 notes per minute.
+  const SPEED_EDGES = [750, 1000, 1200, 1500, 2000, 3000];
+  // Error rate (1 − accuracy), upper bounds: 100%, 95%, 90%, 80%, 70% and 50% accurate.
   const ERROR_EDGES = [0, 0.05, 0.1, 0.2, 0.3, 0.5];
   const LEGEND: Record<ColorBy, { labels: string[]; title: string }> = {
     speed: {
-      labels: ['< 0.7', '0.7–0.9', '0.9–1.2', '1.2–1.6', '1.6–2.2', '2.2–3', '3 s +'],
-      title: 'Average time, seconds (last 30 tries per square)',
+      labels: ['80 +', '60–80', '50–60', '40–50', '30–40', '20–30', '< 20'],
+      title: 'Notes per minute (last 30 tries per square)',
     },
     accuracy: {
-      labels: ['0%', '≤ 5%', '≤ 10%', '≤ 20%', '≤ 30%', '≤ 50%', '> 50%'],
-      title: 'Tries with a wrong note first (last 30 per square)',
+      labels: ['100%', '≥ 95%', '≥ 90%', '≥ 80%', '≥ 70%', '≥ 50%', '< 50%'],
+      title: 'Accuracy: tries right first time (last 30 per square)',
     },
   };
 
@@ -94,12 +99,14 @@
     return st.meanMs == null ? null : bin(st.meanMs, SPEED_EDGES);
   }
 
-  /** Seconds in at most four characters: 0.84, 12.3, 145. */
-  const secs = (ms: number | null) =>
-    ms == null ? '–' : (ms / 1000).toFixed(ms < 9995 ? 2 : ms < 99950 ? 1 : 0);
-  const pct = (r: number) => `${Math.round(r * 100)}%`;
+  /** Notes per minute from the average time per note, as a whole number. */
+  const npm = (ms: number | null) => (ms == null || ms <= 0 ? '–' : `${Math.round(60000 / ms)}`);
+  /** Accuracy (100% best) from the error rate. */
+  const acc = (errorRate: number) => `${Math.round((1 - errorRate) * 100)}%`;
   const noteName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
   const stringName = (s: number) => SHARP_NAMES[mod12(pitchAt(s, 0, tuning))];
+  /** Note and octave, in the chosen spelling (the first one when both are shown): A3, B♭4. */
+  const pitchLabel = (midi: number) => `${spellings(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
 
   let names = $derived(showNames && !locked);
 
@@ -115,6 +122,15 @@
   let wrapEl: HTMLDivElement;
   let drag = $state<{ kind: Handle; start: FretBox; from: { s: number; f: number } } | null>(null);
   let hover = $state<{ s: number; f: number; x: number; y: number } | null>(null);
+  /** What stopped the last drag or key press from going further: repeated pitches. */
+  let blocked = $state<{ blocks: PitchBlock[]; move: boolean } | null>(null);
+  let blockedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(blockedTimer));
+
+  function showBlocks(at: FretBox, want: FretBox, move: boolean) {
+    const blocks = pitchBlocks(at, want, move, tuning);
+    blocked = blocks.length ? { blocks, move } : null;
+  }
 
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const same = (a: FretBox, b: FretBox) =>
@@ -146,16 +162,21 @@
     if (drag) {
       const b = drag.start;
       let next: FretBox;
+      let want: FretBox;
       if (drag.kind === 'move') {
-        next = shiftBox(b, c.s - drag.from.s, c.f - drag.from.f, tuning);
+        const ds = c.s - drag.from.s;
+        const df = c.f - drag.from.f;
+        want = { loString: b.loString + ds, hiString: b.hiString + ds, loFret: b.loFret + df, hiFret: b.hiFret + df };
+        next = shiftBox(b, ds, df, tuning);
       } else {
-        const t = { ...b };
-        if (drag.kind.includes('w')) t.loFret = Math.min(c.f, b.hiFret);
-        if (drag.kind.includes('e')) t.hiFret = Math.max(c.f, b.loFret);
-        if (drag.kind.includes('n')) t.loString = Math.min(c.s, b.hiString);
-        if (drag.kind.includes('s')) t.hiString = Math.max(c.s, b.loString);
-        next = stepToward(b, t, tuning);
+        want = { ...b };
+        if (drag.kind.includes('w')) want.loFret = Math.min(c.f, b.hiFret);
+        if (drag.kind.includes('e')) want.hiFret = Math.max(c.f, b.loFret);
+        if (drag.kind.includes('n')) want.loString = Math.min(c.s, b.hiString);
+        if (drag.kind.includes('s')) want.hiString = Math.max(c.s, b.loString);
+        next = stepToward(b, want, tuning);
       }
+      showBlocks(next, want, drag.kind === 'move');
       if (!same(next, box)) onBoxChange(next);
       return;
     }
@@ -169,6 +190,7 @@
 
   function release() {
     drag = null;
+    blocked = null;
   }
 
   const ARROWS: Record<string, [number, number]> = {
@@ -183,11 +205,43 @@
     if (locked || !d) return;
     e.preventDefault();
     const [ds, df] = d;
-    const next = e.shiftKey
-      ? stepToward(box, { ...box, hiString: box.hiString + ds, hiFret: box.hiFret + df }, tuning)
-      : shiftBox(box, ds, df, tuning);
+    const want = e.shiftKey
+      ? { ...box, hiString: box.hiString + ds, hiFret: box.hiFret + df }
+      : { loString: box.loString + ds, hiString: box.hiString + ds, loFret: box.loFret + df, hiFret: box.hiFret + df };
+    const next = e.shiftKey ? stepToward(box, want, tuning) : shiftBox(box, ds, df, tuning);
+    showBlocks(next, want, !e.shiftKey);
+    clearTimeout(blockedTimer);
+    if (blocked) blockedTimer = setTimeout(() => (blocked = null), 2000);
     if (!same(next, box)) onBoxChange(next);
   }
+
+  /** Where to draw the blocks, in viewBox units, and the note explaining them. */
+  let blockView = $derived.by(() => {
+    if (!blocked || locked) return null;
+    const strips = blocked.blocks.map(({ added }) => {
+      const x0 = Math.min(...added.map((c) => fx(c.fret)));
+      const x1 = Math.max(...added.map((c) => fx(c.fret) + fw(c.fret)));
+      const y0 = Math.min(...added.map((c) => sy(c.string)));
+      const y1 = Math.max(...added.map((c) => sy(c.string) + ROW_H));
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    });
+    const repeats = blocked.blocks.flatMap((b) => b.repeats);
+    const labels = [...new Set(repeats.map((g) => pitchLabel(g[0].midi)))];
+    const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0];
+    const s0 = strips[0];
+    return {
+      strips,
+      repeats,
+      title: `${list} ${labels.length > 1 ? 'are' : 'is'} already in the box`,
+      body: `A box holds each pitch once, so it can't ${blocked.move ? 'move' : 'grow'} this way.`,
+      // Under the board, centred on the first blocked strip, kept clear of the sides.
+      left: Math.min(80, Math.max(20, ((s0.x + s0.w / 2) / W) * 100)),
+    };
+  });
+  const cellCenter = (c: { string: number; fret: number }) => ({
+    x: fx(c.fret) + fw(c.fret) / 2,
+    y: sy(c.string) + ROW_H / 2,
+  });
 
   let tip = $derived.by(() => {
     if (!hover || drag || locked) return null;
@@ -196,7 +250,7 @@
     return {
       title: `${noteName(hover.s, hover.f)} (${midiName(midi)}) · string ${hover.s}, ${hover.f === 0 ? 'open' : `fret ${hover.f}`}`,
       body: st?.n
-        ? `${secs(st.meanMs)} s average · ${pct(st.errorRate)} with a wrong note first · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
+        ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
         : 'No tries yet',
       x: hover.x,
       y: hover.y,
@@ -215,7 +269,7 @@
     onpointercancel={release}
     onpointerleave={() => (hover = null)}
     role="group"
-    aria-label={`Fretboard, open string to fret ${FRET_COUNT}, colored by ${colorBy === 'speed' ? 'average time' : 'error rate'}`}
+    aria-label={`Fretboard, open string to fret ${FRET_COUNT}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}`}
   >
     <!-- Neck (the open-string column stays on the plain surface, left of the nut). -->
     <g aria-hidden="true">
@@ -261,8 +315,8 @@
               >
             {/if}
             {#if st?.n}
-              <text x={cx} y={sy(s) + (names ? 25 : 19)} class="time" class:on-fill={k != null} class:dark>{secs(st.meanMs)}</text>
-              <text x={cx} y={sy(s) + (names ? 35 : 32)} class="err" class:on-fill={k != null} class:dark>{pct(st.errorRate)}</text>
+              <text x={cx} y={sy(s) + (names ? 25 : 19)} class="time" class:on-fill={k != null} class:dark>{npm(st.meanMs)}</text>
+              <text x={cx} y={sy(s) + (names ? 35 : 32)} class="err" class:on-fill={k != null} class:dark>{acc(st.errorRate)}</text>
             {/if}
           </g>
         {/each}
@@ -313,7 +367,46 @@
         <rect x={bx + bw / 2 - 10} y={by + bh - 3} width="20" height="6" rx="3" class="grip" />
       {/if}
     </g>
+
+    <!-- What stopped the box: the squares that would repeat a pitch. -->
+    {#if blockView}
+      <g class="blocks" aria-hidden="true">
+        {#each blockView.strips as r}
+          <rect x={r.x + 1} y={r.y + 1} width={r.w - 2} height={r.h - 2} rx="5" class="strip" />
+        {/each}
+        {#each blockView.repeats as group}
+          {#each group.slice(1) as c}
+            {@const a = cellCenter(group[0])}
+            {@const b = cellCenter(c)}
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="link" />
+          {/each}
+        {/each}
+        {#each blockView.repeats as group}
+          {#each group as c}
+            {@const inside = inBox(box, c.string, c.fret)}
+            <rect
+              x={fx(c.fret) + 2}
+              y={sy(c.string) + 2}
+              width={fw(c.fret) - 4}
+              height={ROW_H - 4}
+              rx="4"
+              class="twin"
+              class:inside
+              data-twin={cellKey(c.string, c.fret)}
+            />
+            <text x={fx(c.fret) + fw(c.fret) / 2} y={sy(c.string) + ROW_H / 2 + 4.5} class="twin-name">{pitchLabel(c.midi)}</text>
+          {/each}
+        {/each}
+      </g>
+    {/if}
   </svg>
+
+  {#if blockView}
+    <div class="tip block-tip" style:left={`${blockView.left}%`} role="status">
+      <strong>{blockView.title}</strong>
+      <span>{blockView.body}</span>
+    </div>
+  {/if}
 
   {#if tip}
     <div class="tip" style:left={`${tip.x}px`} style:top={`${tip.y}px`} class:flip={tip.flip} role="tooltip">
@@ -325,8 +418,10 @@
 
 <div class="legend" aria-label={LEGEND[colorBy].title}>
   <span class="legend-title">{LEGEND[colorBy].title}</span>
+  <!-- Worst on the left, best on the right: walk the ramp from its last step back. -->
   <span class="ramp">
-    {#each STEPS as c, i}
+    {#each [...STEPS].reverse() as c, j}
+      {@const i = STEPS.length - 1 - j}
       <span class="swatch-cell">
         <span class="swatch" style:background={c}></span>
         <span class="lab">{LEGEND[colorBy].labels[i]}</span>
@@ -468,6 +563,54 @@
   .grip {
     fill: var(--accent-ink);
     pointer-events: none;
+  }
+  .blocks {
+    pointer-events: none;
+  }
+  .strip {
+    fill: rgba(220, 60, 61, 0.14);
+    stroke: var(--bad);
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+  }
+  .link {
+    stroke: var(--bad-ink);
+    stroke-width: 2.5;
+    stroke-dasharray: 4 3;
+    stroke-linecap: round;
+  }
+  .twin {
+    fill: #5a1a1b;
+    stroke: var(--bad-ink);
+    stroke-width: 2.5;
+    animation: twin-pulse 1.1s ease-in-out infinite alternate;
+  }
+  .twin.inside {
+    fill: #3d1314;
+  }
+  @keyframes twin-pulse {
+    from {
+      stroke-opacity: 1;
+    }
+    to {
+      stroke-opacity: 0.45;
+    }
+  }
+  .twin-name {
+    fill: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .twin {
+      animation: none;
+    }
+  }
+  .tip.block-tip {
+    top: 100%;
+    transform: translate(-50%, 6px);
+    border-color: var(--bad);
   }
   .tip {
     position: absolute;

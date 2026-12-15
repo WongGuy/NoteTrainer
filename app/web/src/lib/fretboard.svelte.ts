@@ -1,9 +1,11 @@
-// The Fretboard drill: one-minute rounds of single notes inside a box on the
-// neck. Every answer updates its square's rolling stats (newest 30 tries). The
-// first round asks every note in the box equally often; "Go again" weights the
-// bag toward the notes that are slow or missed.
+// The Fretboard drill: timed rounds (1, 3 or 5 minutes) or an endless session of
+// single notes inside a box on the neck. Every answer updates its square's
+// rolling stats (newest 30 tries). The first timed round asks every note in the
+// box equally often; "Go again" weights the bag toward the notes that are slow
+// or missed. Endless sessions are never weighted: every bag holds each note the
+// same number of times. Ending from the pause screen shows the results so far.
 
-import { DrillEngine, shuffle, type Rng } from './drill';
+import { DrillEngine, arrangeNoRepeats, type Rng } from './drill';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
@@ -11,7 +13,9 @@ import { api } from './api';
 import { synced, updateSynced } from './settings.svelte';
 import { flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import {
+  PER_NOTE,
   boxPitchClasses,
+  capForNoRepeats,
   cellForMidi,
   cellKey,
   evenCounts,
@@ -27,19 +31,36 @@ import {
   type RoundSummary,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
-import type { AttemptRecord, DrillConfig, FretboardConfig, FretboardHistory } from '../../../shared/types';
+import { roundLength, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLength } from '../../../shared/types';
 
-export const ROUND_MS = 60_000;
+/** A round's time limit, or null for an endless session. */
+export function roundMs(length: RoundLength): number | null {
+  return length === 'endless' ? null : length * 60_000;
+}
+
+/** A finished round or session: the summary plus how it ran. */
+export type RoundResult = RoundSummary & {
+  length: RoundLength;
+  /** Ended from the pause screen before the time was up (always, for endless). */
+  early: boolean;
+  /** Time spent playing (pauses left out). */
+  activeMs: number;
+};
 /** A note picked just before time ran out still counts if it is detected a moment later. */
 const GRACE_MS = 150;
 
 export const fret = $state({
   phase: 'idle' as 'idle' | 'running' | 'done',
-  /** The current round's bag is weighted by the stats (every round after the first). */
+  /** The current round's bag is weighted by the stats (every timed round after the first). */
   weighted: false,
-  msLeft: ROUND_MS,
-  summary: null as RoundSummary | null,
-  previous: null as RoundSummary | null,
+  /** The current (or last) round's length, fixed when it starts. */
+  length: 1 as RoundLength,
+  /** Time left in a timed round. */
+  msLeft: 60_000,
+  /** Time played so far (shown by endless sessions). */
+  msPlayed: 0,
+  summary: null as RoundResult | null,
+  previous: null as RoundResult | null,
   /** Rolling stats per square, keyed by cellKey(string, fret). */
   cells: {} as Record<string, CellStats>,
   /** The square just answered, so the board can flash it. */
@@ -66,22 +87,27 @@ function drillFor(box: FretBox, cfg: FretboardConfig): DrillConfig {
   return { roots: boxPitchClasses(box).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
 }
 
-/** Each note PER_NOTE times (first round) or weighted by its stats; repeats back to back are fine. */
-function makeBag(roots: string[], _lastPc: number | null, rng: Rng): string[] {
+/**
+ * Each note PER_NOTE times (first round, endless) or weighted by its stats, ordered so
+ * the same note (under either spelling) never comes twice in a row.
+ */
+function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
   const names = new Map<number, string[]>();
   for (const r of roots) {
     const pc = pitchClass(r);
     names.set(pc, [...(names.get(pc) ?? []), r]);
   }
   const pcs = [...names.keys()];
-  const counts = fret.weighted ? weightedCounts(pcs, statsByPitchClass(roundBox, tries)) : evenCounts(pcs);
+  const counts = capForNoRepeats(
+    fret.weighted ? weightedCounts(pcs, statsByPitchClass(roundBox, tries), PER_NOTE, lastPc) : evenCounts(pcs),
+    lastPc,
+  );
   const bag: string[] = [];
   for (const [pc, n] of counts) {
     const options = names.get(pc)!;
     for (let i = 0; i < n; i++) bag.push(options[Math.floor(rng() * options.length)]);
   }
-  shuffle(bag, rng);
-  return bag;
+  return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
 }
 
 function setTries(list: readonly FretTry[]) {
@@ -133,8 +159,9 @@ export const board = new DrillSession(
   {
     accepts: (ev) => {
       if (fret.phase !== 'running') return false;
-      if (board.engine.activeMs(ev.pluckMs) > ROUND_MS) {
-        endRound();
+      const limit = roundMs(fret.length);
+      if (limit != null && board.engine.activeMs(ev.pluckMs) > limit) {
+        endRound(false);
         return false;
       }
       return true;
@@ -146,36 +173,57 @@ export const board = new DrillSession(
 /** What the Fretboard page's stage shows. */
 export const boardView = board.view;
 
-/** Start a round ("Go again" after a round weights the bag), or resume one cut short by lost audio. */
+/**
+ * Start a round ("Go again" after a round weights a timed round's bag; endless
+ * never is), or resume one cut short by lost audio.
+ */
 export function startOrResume() {
   if (fret.phase === 'running') {
     if (board.view.paused) board.togglePause();
     return;
   }
-  fret.weighted = fret.phase === 'done';
+  fret.length = roundLength(fretConfig());
+  fret.weighted = fret.length !== 'endless' && fret.phase === 'done';
   roundBox = { ...fretConfig().box };
   roundAnswers = [];
   board.engine.setConfig(drillFor(roundBox, fretConfig()), performance.now()); // fresh bag, queue and segment
   board.resetSession();
   board.start();
   fret.phase = 'running';
-  fret.msLeft = ROUND_MS;
+  fret.msLeft = roundMs(fret.length) ?? 0;
+  fret.msPlayed = 0;
 }
 
-function endRound() {
+/** End the round or session now (from the pause screen) and show its results. */
+export function endSession() {
+  endRound(true);
+}
+
+function endRound(early: boolean) {
   if (fret.phase !== 'running') return;
   board.suspend();
+  const limit = roundMs(fret.length);
+  const played = board.engine.activeMs(performance.now());
   fret.phase = 'done';
   fret.msLeft = 0;
+  fret.msPlayed = limit == null ? played : Math.min(played, limit);
   fret.previous = fret.summary;
-  fret.summary = summarizeRound(roundAnswers, board.engine.session.wrong, fret.weighted);
+  fret.summary = {
+    ...summarizeRound(roundAnswers, board.engine.session.wrong, fret.weighted),
+    length: fret.length,
+    early: early || limit == null,
+    activeMs: fret.msPlayed,
+  };
 }
 
 setInterval(() => {
   if (fret.phase !== 'running' || !board.hasEngine) return;
   const used = board.engine.activeMs(performance.now());
-  fret.msLeft = Math.max(0, ROUND_MS - used);
-  if (used >= ROUND_MS + GRACE_MS) endRound();
+  fret.msPlayed = used;
+  const limit = roundMs(fret.length);
+  if (limit == null) return;
+  fret.msLeft = Math.max(0, limit - used);
+  if (used >= limit + GRACE_MS) endRound(false);
 }, 100);
 
 /** The account whose history `tries` holds (undefined: not loaded). */

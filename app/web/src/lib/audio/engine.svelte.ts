@@ -6,6 +6,7 @@ import { loadDsp, type DetectorParams } from './params';
 import type { AudioInput, DetectorEvent, InputInfo } from './types';
 import { addScopeChunk, addScopeEvent, resetScope } from './scope';
 import { inputKey, local, synced, type InputSelection } from '../settings.svelte';
+import { capLog } from '../debug/capture';
 
 export const audio = $state({
   status: 'off' as 'off' | 'starting' | 'running' | 'error',
@@ -23,6 +24,8 @@ export const audio = $state({
   /** Latest tuner reading. */
   pitch: null as DetectorEvent | null,
   tunerMode: false,
+  /** The user let go of the device; don't start it again until they ask. */
+  released: false,
 });
 
 let current: AudioInput | null = null;
@@ -58,6 +61,7 @@ function push(list: number[], v: number) {
 
 export async function startAudio(sel: InputSelection | null = local.input) {
   stopAudio();
+  audio.released = false;
   if (!sel) {
     audio.status = 'error';
     audio.error = 'Choose an input in Settings first.';
@@ -74,6 +78,7 @@ export async function startAudio(sel: InputSelection | null = local.input) {
   input.onScope = addScopeChunk;
   input.onEvent = (e) => {
     addScopeEvent(e);
+    if (e.kind !== 'pitch') capLog('det', { ...e });
     if (e.kind === 'note') {
       audio.lastNote = e;
       push(audio.recentDetectMs, e.detectMs);
@@ -95,7 +100,9 @@ export async function startAudio(sel: InputSelection | null = local.input) {
     stopAudio(false);
   };
   try {
-    const info = await input.start(await effectiveParams(sel));
+    const params = await effectiveParams(sel);
+    const info = await input.start(params);
+    capLog('input-start', { sel, info, params });
     if (current !== input) return input.stop();
     audio.info = info;
     audio.status = 'running';
@@ -127,9 +134,20 @@ export function stopAudio(resetStatus = true) {
   }
 }
 
+/** Stop and free the input device (mic or ASIO helper) so other apps can use it.
+ *  Audio stays off until something calls startAudio explicitly. */
+export function releaseAudio() {
+  stopAudio();
+  audio.released = true;
+}
+
 /** Push changed settings to the running detector. */
 export async function applyParams() {
-  if (current) current.setParams(await effectiveParams());
+  if (current) {
+    const params = await effectiveParams();
+    capLog('params', { params });
+    current.setParams(params);
+  }
 }
 
 export async function setTunerMode(on: boolean) {

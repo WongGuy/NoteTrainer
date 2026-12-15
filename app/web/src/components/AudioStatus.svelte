@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { audio } from '../lib/audio/engine.svelte';
+  import { audio, releaseAudio } from '../lib/audio/engine.svelte';
   import Meter from './Meter.svelte';
 
   const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
@@ -8,7 +8,12 @@
 
 <div class="status" title={audio.error || ''}>
   {#if audio.status === 'running' && audio.info}
-    <span class="dot on" aria-hidden="true"></span>
+    <button
+      class="dot on"
+      title="Release audio device"
+      aria-label="Release audio device"
+      onclick={releaseAudio}
+    ></button>
     <span class="label">{audio.info.label}</span>
     <span class="muted num detail">
       {audio.info.kind === 'helper' ? 'ASIO' : 'browser'} · {(audio.info.sampleRate / 1000).toFixed(1)} kHz{audio.info
@@ -24,7 +29,7 @@
   {:else if audio.status === 'error'}
     <span class="dot err" aria-hidden="true"></span><span class="error">Audio error</span>
   {:else}
-    <span class="dot" aria-hidden="true"></span><span class="muted">Audio off</span>
+    <span class="dot" aria-hidden="true"></span><span class="muted">{audio.released ? 'Audio released' : 'Audio off'}</span>
   {/if}
 </div>
 
@@ -61,6 +66,25 @@
   }
   .dot.on {
     background: var(--good);
+  }
+  button.dot {
+    padding: 0;
+    border: none;
+    cursor: pointer;
+    position: relative;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px transparent;
+    transition: box-shadow 0.12s;
+  }
+  /* Bigger hit area than the 8px dot itself. */
+  button.dot::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  button.dot:hover,
+  button.dot:focus-visible {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 30%, transparent);
   }
   .dot.err {
     background: var(--bad);
