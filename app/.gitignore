@@ -1,0 +1,9 @@
+node_modules/
+target/
+dist/
+.wrangler/
+web/public/nt_dsp.wasm
+test-results/
+playwright-report/
+*.log
+.e2e

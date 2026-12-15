@@ -1,0 +1,83 @@
+import { test, expect, type Page } from '@playwright/test';
+import { targetPc } from '../../shared/theory';
+import { guitar, register, tile, useHelper } from './fixtures';
+
+async function currentTarget(page: Page) {
+  const root = (await page.locator('.item.current .root').textContent())!.trim();
+  const now = page.locator('.item.current .tones .now');
+  const tone = (await now.count()) ? (await now.textContent())!.trim() : '1';
+  return { root, tone, pc: targetPc(root, tone) };
+}
+
+test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto-pause, stats', async ({ page }) => {
+  await register(page);
+
+  // Connect the helper and choose its input.
+  await useHelper(page);
+  await expect(page.locator('header')).toContainText('48.0 kHz');
+
+  // A short auto-pause keeps the test quick (the default is 10 s).
+  await page.getByLabel('Pause after').fill('3');
+  await page.getByLabel('Pause after').blur();
+
+  const g = await guitar();
+  try {
+    // Live readout shows what is played.
+    await g.pluck(45);
+    await expect(page.locator('dd').first()).toContainText('A2');
+
+    // Drill: natural roots, triad tones.
+    await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
+    await page.getByRole('button', { name: 'Naturals' }).click();
+    await page.getByRole('button', { name: 'Triad', exact: true }).click();
+    await page.getByRole('button', { name: 'Start practice' }).click();
+    await expect(page.locator('.item.current .root')).toBeVisible();
+
+    // Answer nine tones correctly, in order.
+    for (let i = 1; i <= 9; i++) {
+      const t = await currentTarget(page);
+      await g.pluck(48 + t.pc); // C3..B3: any octave counts
+      await expect(tile(page, 'Correct')).toHaveText(String(i));
+      await expect(page.locator('.fb.ok')).toBeVisible();
+    }
+
+    // A wrong note is shown and counted, and the target stays.
+    const before = await currentTarget(page);
+    await g.pluck(48 + ((before.pc + 1) % 12));
+    await expect(tile(page, 'Wrong')).toHaveText('1');
+    await expect(page.locator('.fb.bad')).toBeVisible();
+    expect(await currentTarget(page)).toEqual(before);
+
+    // Three quiet seconds (set above) pause the drill.
+    await expect(page.getByText('Paused')).toBeVisible({ timeout: 6000 });
+    await expect(page.getByText(/No notes for 3 seconds/)).toBeVisible();
+
+    // Any pick resumes it without counting as an answer.
+    await g.pluck(40);
+    await expect(page.locator('.item.current .root')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(tile(page, 'Correct')).toHaveText('9');
+    await expect(tile(page, 'Wrong')).toHaveText('1');
+
+    // Finish the interrupted tone.
+    const t = await currentTarget(page);
+    await g.pluck(48 + t.pc);
+    await expect(tile(page, 'Correct')).toHaveText('10');
+
+    // Space pauses and resumes.
+    await page.keyboard.press('Space');
+    await expect(page.getByText('Paused')).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(page.locator('.item.current .root')).toBeVisible();
+  } finally {
+    g.close();
+  }
+
+  // Stats include this session (synced to the server first).
+  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
+  await expect(tile(page, 'Answered')).toHaveText('10');
+  await expect(tile(page, 'Wrong notes')).toHaveText('1');
+  await expect(tile(page, 'Timeouts (auto-pauses)')).toHaveText('1');
+  await expect(page.getByRole('img', { name: /Median answer time per day/ })).toBeVisible();
+  await expect(page.locator('.bars .row')).toHaveCount(3); // 1, 3, 5
+});

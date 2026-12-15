@@ -1,0 +1,364 @@
+// NoteTrainer API (Cloudflare Worker). Static files are served by Workers assets;
+// only /api/* reaches this code.
+
+import {
+  allowAuthAttempt,
+  clearCookie,
+  createSession,
+  deleteSession,
+  hashPassword,
+  sessionCookie,
+  sessionUser,
+  verifyPassword,
+  type SessionUser,
+} from './auth';
+import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
+import { FRET_COUNT, STATS_WINDOW, STANDARD_TUNING, isFretBox, type FretTry } from '../shared/fretboard';
+import { isInterval, isRoot, targetPc } from '../shared/theory';
+import {
+  AUTO_PAUSE_MAX_SEC,
+  AUTO_PAUSE_MIN_SEC,
+  isDrillMode,
+  isFretboardConfig,
+  isToneOrder,
+  type AttemptRecord,
+  type FretboardHistory,
+  type SegmentRecord,
+  type StatsRange,
+  type SyncedSettings,
+} from '../shared/types';
+
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+}
+
+const USERNAME_RE = /^[A-Za-z0-9_]{3,32}$/;
+const MAX_SYNC_ITEMS = 200;
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
+  });
+}
+
+async function readJson<T>(req: Request): Promise<T> {
+  if (!(req.headers.get('Content-Type') ?? '').includes('application/json')) {
+    throw new HttpError(415, 'Expected JSON');
+  }
+  try {
+    return (await req.json()) as T;
+  } catch {
+    throw new HttpError(400, 'Invalid JSON');
+  }
+}
+
+/** Reject cross-site state changes (defence in depth on top of SameSite cookies). */
+function checkOrigin(req: Request, url: URL) {
+  const origin = req.headers.get('Origin');
+  if (origin && origin !== url.origin) throw new HttpError(403, 'Cross-site request refused');
+}
+
+async function requireUser(env: Env, req: Request): Promise<SessionUser> {
+  const user = await sessionUser(env.DB, req);
+  if (!user) throw new HttpError(401, 'Not signed in');
+  return user;
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    try {
+      if (req.method !== 'GET' && req.method !== 'HEAD') checkOrigin(req, url);
+      return await route(req, env, url);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      console.error(e);
+      return json({ error: 'Server error' }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+async function route(req: Request, env: Env, url: URL): Promise<Response> {
+  const key = `${req.method} ${url.pathname}`;
+  switch (key) {
+    case 'POST /api/register':
+      return register(req, env);
+    case 'POST /api/login':
+      return login(req, env);
+    case 'POST /api/logout':
+      await deleteSession(env.DB, req);
+      return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
+    case 'GET /api/me': {
+      const user = await sessionUser(env.DB, req);
+      return user ? json({ username: user.username }) : json({ error: 'Not signed in' }, 401);
+    }
+    case 'GET /api/settings':
+      return getSettings(req, env);
+    case 'PUT /api/settings':
+      return putSettings(req, env);
+    case 'POST /api/sync':
+      return sync(req, env);
+    case 'GET /api/stats':
+      return stats(req, env, url);
+    case 'GET /api/fretboard':
+      return fretboard(req, env);
+    default:
+      return json({ error: 'Not found' }, 404);
+  }
+}
+
+interface Credentials {
+  username?: unknown;
+  password?: unknown;
+}
+
+function validateCredentials(body: Credentials): { username: string; password: string } {
+  const { username, password } = body;
+  if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
+    throw new HttpError(400, 'Username must be 3-32 letters, numbers or underscores');
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
+    throw new HttpError(400, 'Password must be at least 8 characters');
+  }
+  return { username, password };
+}
+
+async function register(req: Request, env: Env): Promise<Response> {
+  const { username, password } = validateCredentials(await readJson<Credentials>(req));
+  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, 'Too many attempts; try again in a few minutes');
+  const pw = await hashPassword(password);
+  const res = await env.DB.prepare(
+    'INSERT INTO users (username, username_lc, pw, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(username_lc) DO NOTHING RETURNING id',
+  )
+    .bind(username, username.toLowerCase(), pw, Date.now())
+    .first<{ id: number }>();
+  if (!res) throw new HttpError(409, 'That username is taken');
+  const token = await createSession(env.DB, res.id);
+  return json({ username }, 201, { 'Set-Cookie': sessionCookie(token) });
+}
+
+async function login(req: Request, env: Env): Promise<Response> {
+  const body = await readJson<Credentials>(req);
+  if (typeof body.username !== 'string' || typeof body.password !== 'string') {
+    throw new HttpError(400, 'Enter a username and password');
+  }
+  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, 'Too many attempts; try again in a few minutes');
+  const row = await env.DB.prepare('SELECT id, username, pw FROM users WHERE username_lc = ?')
+    .bind(body.username.toLowerCase())
+    .first<{ id: number; username: string; pw: string }>();
+  if (!row || !(await verifyPassword(body.password, row.pw))) {
+    throw new HttpError(401, 'Wrong username or password');
+  }
+  const token = await createSession(env.DB, row.id);
+  return json({ username: row.username }, 200, { 'Set-Cookie': sessionCookie(token) });
+}
+
+function validSettings(s: unknown): s is SyncedSettings {
+  if (!s || typeof s !== 'object') return false;
+  const v = s as SyncedSettings;
+  return (
+    typeof v.a4Hz === 'number' &&
+    v.a4Hz >= 400 &&
+    v.a4Hz <= 480 &&
+    !!v.drill &&
+    Array.isArray(v.drill.roots) &&
+    v.drill.roots.length >= 1 &&
+    v.drill.roots.every(isRoot) &&
+    Array.isArray(v.drill.intervals) &&
+    v.drill.intervals.length >= 1 &&
+    v.drill.intervals.every(isInterval) &&
+    // Added later: older clients leave these out.
+    (v.drill.order === undefined || isToneOrder(v.drill.order)) &&
+    // Added later: older clients leave these out.
+    (v.autoPause === undefined || typeof v.autoPause === 'boolean') &&
+    (v.autoPauseSec === undefined ||
+      (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
+    (v.fretboard === undefined || isFretboardConfig(v.fretboard))
+  );
+}
+
+async function getSettings(req: Request, env: Env): Promise<Response> {
+  const user = await requireUser(env, req);
+  const row = await env.DB.prepare('SELECT json, updated_at FROM settings WHERE user_id = ?')
+    .bind(user.id)
+    .first<{ json: string; updated_at: number }>();
+  return json(row ? { settings: JSON.parse(row.json), updatedAt: row.updated_at } : { settings: null, updatedAt: 0 });
+}
+
+async function putSettings(req: Request, env: Env): Promise<Response> {
+  const user = await requireUser(env, req);
+  const body = await readJson<{ settings?: unknown; updatedAt?: unknown }>(req);
+  if (!validSettings(body.settings) || typeof body.updatedAt !== 'number') throw new HttpError(400, 'Invalid settings');
+  const updatedAt = Math.min(body.updatedAt, Date.now() + 60_000);
+  // Last write wins: only replace older settings.
+  await env.DB.prepare(
+    `INSERT INTO settings (user_id, json, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
+     WHERE excluded.updated_at > settings.updated_at`,
+  )
+    .bind(user.id, JSON.stringify(body.settings), updatedAt)
+    .run();
+  return getSettings(req, env);
+}
+
+const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+const SOURCES = new Set(['browser', 'helper']);
+
+function validSegment(s: SegmentRecord): boolean {
+  return (
+    !!s &&
+    ID_RE.test(s.id) &&
+    Number.isFinite(s.startedAt) &&
+    SOURCES.has(s.source) &&
+    !!s.drill &&
+    Array.isArray(s.drill.roots) &&
+    s.drill.roots.every(isRoot) &&
+    Array.isArray(s.drill.intervals) &&
+    s.drill.intervals.every(isInterval) &&
+    (s.drill.order === undefined || isToneOrder(s.drill.order)) &&
+    // Added later: older clients leave these out.
+    (s.mode === undefined || isDrillMode(s.mode)) &&
+    (s.box === undefined || isFretBox(s.box))
+  );
+}
+
+const isMidi = (m: unknown) => Number.isInteger(m) && (m as number) >= 0 && (m as number) <= 127;
+
+function validAttempt(a: AttemptRecord): boolean {
+  return (
+    !!a &&
+    ID_RE.test(a.id) &&
+    ID_RE.test(a.segmentId) &&
+    Number.isFinite(a.at) &&
+    isRoot(a.root) &&
+    isInterval(a.interval) &&
+    a.targetPc === targetPc(a.root, a.interval) &&
+    Number.isFinite(a.responseMs) &&
+    a.responseMs >= 0 &&
+    a.responseMs < 3_600_000 &&
+    typeof a.interrupted === 'boolean' &&
+    typeof a.autoPaused === 'boolean' &&
+    Array.isArray(a.wrong) &&
+    a.wrong.length <= 200 &&
+    a.wrong.every(isMidi) &&
+    SOURCES.has(a.source) &&
+    // Added later: older clients leave these out.
+    (a.mode === undefined || isDrillMode(a.mode)) &&
+    (a.midi === undefined || isMidi(a.midi)) &&
+    // A fretboard answer says where it was played; other answers don't.
+    (a.mode === 'fretboard'
+      ? Number.isInteger(a.string) &&
+        a.string! >= 1 &&
+        a.string! <= STANDARD_TUNING.length &&
+        Number.isInteger(a.fret) &&
+        a.fret! >= 0 &&
+        a.fret! <= FRET_COUNT
+      : a.string === undefined && a.fret === undefined)
+  );
+}
+
+async function sync(req: Request, env: Env): Promise<Response> {
+  const user = await requireUser(env, req);
+  const body = await readJson<{ segments?: SegmentRecord[]; attempts?: AttemptRecord[] }>(req);
+  const segments = Array.isArray(body.segments) ? body.segments : [];
+  const attempts = Array.isArray(body.attempts) ? body.attempts : [];
+  if (segments.length + attempts.length > MAX_SYNC_ITEMS) throw new HttpError(413, 'Too many records in one request');
+  const stmts: D1PreparedStatement[] = [];
+  for (const s of segments.filter(validSegment)) {
+    stmts.push(
+      env.DB.prepare(
+        'INSERT OR IGNORE INTO segments (user_id, id, started_at, drill, source, mode) VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        user.id,
+        s.id,
+        Math.round(s.startedAt),
+        JSON.stringify(s.box ? { ...s.drill, box: s.box } : s.drill),
+        s.source,
+        s.mode ?? 'chords',
+      ),
+    );
+  }
+  const goodAttempts = attempts.filter(validAttempt);
+  for (const a of goodAttempts) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO attempts
+         (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count, source,
+          mode, midi, string_no, fret)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        user.id,
+        a.id,
+        a.segmentId,
+        Math.round(a.at),
+        a.root,
+        a.interval,
+        a.targetPc,
+        a.responseMs,
+        a.interrupted ? 1 : 0,
+        a.autoPaused ? 1 : 0,
+        JSON.stringify(a.wrong),
+        a.wrong.length,
+        a.source,
+        a.mode ?? 'chords',
+        a.midi ?? null,
+        a.string ?? null,
+        a.fret ?? null,
+      ),
+    );
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  // Report everything as handled: invalid records will never become valid by retrying.
+  return json({ accepted: goodAttempts.length, rejected: attempts.length - goodAttempts.length });
+}
+
+const RANGES = new Set<StatsRange>(['today', '7d', '30d', 'all']);
+
+async function stats(req: Request, env: Env, url: URL): Promise<Response> {
+  const user = await requireUser(env, req);
+  const range = (url.searchParams.get('range') ?? '7d') as StatsRange;
+  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
+  const tz = Number(url.searchParams.get('tz') ?? '0');
+  const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
+  const since = rangeStart(range, Date.now(), tzOffsetMin);
+  const { results } = await env.DB.prepare(
+    `SELECT at, root, interval, response_ms, interrupted, auto_paused, wrong_count
+     FROM attempts WHERE user_id = ? AND mode = 'chords' AND at >= ? ORDER BY at`,
+  )
+    .bind(user.id, since)
+    .all<AttemptRow>();
+  return json(computeStats(results, range, tzOffsetMin));
+}
+
+/** The fretboard drill's history: each square's newest tries, for its rolling averages. */
+async function fretboard(req: Request, env: Env): Promise<Response> {
+  const user = await requireUser(env, req);
+  const { results } = await env.DB.prepare(
+    `SELECT string_no, fret, at, response_ms, interrupted, wrong_count FROM (
+       SELECT string_no, fret, at, response_ms, interrupted, wrong_count,
+              ROW_NUMBER() OVER (PARTITION BY string_no, fret ORDER BY at DESC) AS rn
+       FROM attempts
+       WHERE user_id = ? AND mode = 'fretboard' AND string_no IS NOT NULL AND fret IS NOT NULL
+     ) WHERE rn <= ?`,
+  )
+    .bind(user.id, STATS_WINDOW)
+    .all<{ string_no: number; fret: number; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
+  const tries: FretTry[] = results.map((r) => ({
+    string: r.string_no,
+    fret: r.fret,
+    at: r.at,
+    ms: r.response_ms,
+    interrupted: !!r.interrupted,
+    wrong: r.wrong_count,
+  }));
+  return json({ tries } satisfies FretboardHistory);
+}

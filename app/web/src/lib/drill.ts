@@ -1,0 +1,338 @@
+// The practice engine: target queue, answer matching, timing, pausing.
+// Pure logic (no DOM, no audio), so it is unit-tested directly.
+//
+// Times are in milliseconds on the page's performance.now() clock. A note's
+// `pluckMs` is when the string was picked (mapped from the audio clock), not when
+// detection finished, so detection and driver delay never inflate response times.
+
+import { INTERVAL_NAMES, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
+import {
+  DEFAULT_SYNCED,
+  autoPauseMs,
+  type AttemptRecord,
+  type AudioSourceKind,
+  type DrillConfig,
+  type DrillMode,
+  type SegmentRecord,
+} from '../../../shared/types';
+
+export const QUEUE_LEN = 4;
+export const DEFAULT_AUTO_PAUSE_MS = autoPauseMs(DEFAULT_SYNCED)!;
+/** Notes starting this soon after the pick that resumed belong to that pick. */
+export const RESUME_PICK_MS = 50;
+
+export type Rng = () => number;
+
+export interface QueueItem {
+  root: string;
+  tones: string[];
+}
+
+export interface Target {
+  root: string;
+  interval: string;
+  pc: number;
+  spelled: string;
+}
+
+export type NoteOutcome =
+  | { kind: 'correct'; spelled: string; attempt: AttemptRecord }
+  | { kind: 'wrong'; midi: number; target: Target }
+  | { kind: 'resumed' }
+  | { kind: 'ignored' };
+
+/** Enabled intervals in the fixed order they are asked. */
+export function orderedIntervals(selected: string[]): string[] {
+  return INTERVAL_NAMES.filter((n) => selected.includes(n));
+}
+
+export function shuffle<T>(a: T[], rng: Rng) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+}
+
+/**
+ * "Tetris bag": every enabled root twice, shuffled so the same pitch never comes
+ * twice in a row (including across bags), whenever that is possible.
+ */
+export function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
+  const bag = [...roots, ...roots];
+  const distinct = new Set(roots.map(pitchClass)).size;
+  if (distinct < 2) {
+    shuffle(bag, rng);
+    return bag;
+  }
+  const violations = (b: string[]) => {
+    let v = lastPc !== null && pitchClass(b[0]) === lastPc ? 1 : 0;
+    for (let i = 1; i < b.length; i++) if (pitchClass(b[i]) === pitchClass(b[i - 1])) v++;
+    return v;
+  };
+  let best = [...bag];
+  let bestV = Infinity;
+  for (let attempt = 0; attempt < 500; attempt++) {
+    shuffle(bag, rng);
+    const v = violations(bag);
+    if (v < bestV) {
+      bestV = v;
+      best = [...bag];
+      if (v === 0) break;
+    }
+  }
+  return best;
+}
+
+export interface SessionCounters {
+  correct: number;
+  wrong: number;
+  /** Response times of attempts without a pause. */
+  times: number[];
+  lastMs: number | null;
+}
+
+/** Builds the next bag of roots to ask, in order. */
+export type BagMaker = (roots: string[], lastPc: number | null, rng: Rng) => string[];
+
+/**
+ * Decides whether a played note answers the target: extra fields for its record
+ * when it does, null when it is wrong.
+ */
+export type Judge = (midi: number, target: Target) => Partial<AttemptRecord> | null;
+
+/** Chord tones: the right pitch class in any octave. */
+export const anyOctave: Judge = (midi, target) => (mod12(midi) === target.pc ? {} : null);
+
+export interface EngineOptions {
+  source: AudioSourceKind;
+  /** Which drill this is, stamped on its records. Default: chord tones. */
+  mode?: DrillMode;
+  /** Default: every root twice, never the same pitch twice in a row (makeBag). */
+  makeBag?: BagMaker;
+  /** Default: any octave of the right pitch class. */
+  judge?: Judge;
+  /** Extra fields for each new segment (the fretboard's box). */
+  segmentInfo?: () => Partial<SegmentRecord>;
+  rng?: Rng;
+  /** Convert a performance.now() time to wall-clock epoch ms. */
+  toWall?: (perfMs: number) => number;
+  newId?: () => string;
+  onAttempt?: (a: AttemptRecord) => void;
+  onSegment?: (s: SegmentRecord) => void;
+}
+
+export class DrillEngine {
+  queue: QueueItem[] = [];
+  toneIdx = 0;
+  paused = true;
+  /** Paused by the no-notes timeout rather than by the user. */
+  autoPausedNow = false;
+  /** Pause after this long without a pick; null turns auto-pause off. */
+  autoPauseMs: number | null = DEFAULT_AUTO_PAUSE_MS;
+  session: SessionCounters = { correct: 0, wrong: 0, times: [], lastMs: null };
+
+  private config!: DrillConfig;
+  private segment!: SegmentRecord;
+  private segmentSent = false;
+  private bag: string[] = [];
+  private lastPc: number | null = null;
+  private becameCurrentMs = 0;
+  private lastActivityMs = 0;
+  private ignoreBeforeMs = -Infinity;
+  private interrupted = false;
+  private autoPaused = false;
+  private wrong: number[] = [];
+  /** Unpaused time before `activeSince`, and when the current unpaused stretch began. */
+  private activeSum = 0;
+  private activeSince = 0;
+  private rng: Rng;
+  private toWall: (perfMs: number) => number;
+  private newId: () => string;
+
+  constructor(config: DrillConfig, private opts: EngineOptions) {
+    this.rng = opts.rng ?? Math.random;
+    this.toWall = opts.toWall ?? ((ms) => performance.timeOrigin + ms);
+    this.newId = opts.newId ?? (() => crypto.randomUUID());
+    this.setConfig(config, 0);
+  }
+
+  get current(): Target {
+    const item = this.queue[0];
+    const interval = item.tones[this.toneIdx];
+    return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval) };
+  }
+
+  get drill(): DrillConfig {
+    return this.config;
+  }
+
+  setSource(source: AudioSourceKind) {
+    if (source !== this.opts.source) {
+      this.opts.source = source;
+      this.newSegment();
+    }
+  }
+
+  /** Change what is drilled. Starts a new segment and a fresh queue. */
+  setConfig(config: DrillConfig, nowMs: number) {
+    const roots = config.roots.length ? config.roots : ['C'];
+    const intervals = orderedIntervals(config.intervals.length ? config.intervals : ['1']);
+    this.config = { roots: [...roots], intervals, order: config.order ?? 'ascending' };
+    this.bag = [];
+    this.queue = [];
+    while (this.queue.length < QUEUE_LEN) this.queue.push(this.nextItem());
+    this.toneIdx = 0;
+    this.newSegment();
+    this.resetAttempt(nowMs);
+  }
+
+  /** Start a new segment (e.g. when the account changes, so records stay together). */
+  newSegment() {
+    this.segment = {
+      id: this.newId(),
+      startedAt: this.toWall(0),
+      drill: this.config,
+      source: this.opts.source,
+      mode: this.opts.mode ?? 'chords',
+      ...this.opts.segmentInfo?.(),
+    };
+    this.segmentSent = false;
+  }
+
+  private nextItem(): QueueItem {
+    if (this.bag.length === 0) this.bag = (this.opts.makeBag ?? makeBag)(this.config.roots, this.lastPc, this.rng);
+    const root = this.bag.shift()!;
+    this.lastPc = pitchClass(root);
+    const tones = [...this.config.intervals];
+    if (this.config.order === 'descending') tones.reverse();
+    else if (this.config.order === 'random') shuffle(tones, this.rng);
+    return { root, tones };
+  }
+
+  private resetAttempt(nowMs: number) {
+    this.becameCurrentMs = nowMs;
+    this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
+    this.interrupted = this.paused;
+    this.autoPaused = false;
+    this.wrong = [];
+  }
+
+  start(nowMs: number) {
+    this.paused = false;
+    this.autoPausedNow = false;
+    this.segment.startedAt = this.toWall(nowMs);
+    this.resetAttempt(nowMs);
+    this.lastActivityMs = nowMs;
+    this.activeSum = 0;
+    this.activeSince = nowMs;
+  }
+
+  /** Time spent unpaused since start(), ms: the clock a timed round runs on. */
+  activeMs(nowMs: number): number {
+    return this.activeSum + (this.paused ? 0 : Math.max(0, nowMs - this.activeSince));
+  }
+
+  pause(nowMs: number, auto = false) {
+    if (this.paused) return;
+    this.activeSum += Math.max(0, nowMs - this.activeSince);
+    this.paused = true;
+    this.autoPausedNow = auto;
+    this.interrupted = true;
+    if (auto) this.autoPaused = true;
+    this.lastActivityMs = nowMs;
+  }
+
+  /** Resume; the current target's clock restarts now. */
+  resume(nowMs: number) {
+    if (!this.paused) return;
+    this.paused = false;
+    this.autoPausedNow = false;
+    this.becameCurrentMs = nowMs;
+    this.lastActivityMs = nowMs;
+    this.activeSince = nowMs;
+  }
+
+  toggle(nowMs: number) {
+    if (this.paused) this.resume(nowMs);
+    else this.pause(nowMs);
+  }
+
+  /** Call regularly (e.g. every animation frame) to apply the auto-pause. */
+  tick(nowMs: number) {
+    if (this.paused || this.autoPauseMs == null) return;
+    if (nowMs - this.lastActivityMs >= this.autoPauseMs) this.pause(nowMs, true);
+  }
+
+  /**
+   * A pick happened (pitched or not). While paused, a pick resumes, and the note
+   * for that same pick is ignored.
+   */
+  onPick(pluckMs: number, nowMs: number): boolean {
+    if (this.paused) {
+      this.resume(pluckMs);
+      this.lastActivityMs = nowMs;
+      this.ignoreBeforeMs = pluckMs + RESUME_PICK_MS;
+      return true;
+    }
+    this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
+    return false;
+  }
+
+  onNote(midi: number, pluckMs: number, nowMs: number): NoteOutcome {
+    if (pluckMs < this.ignoreBeforeMs) return { kind: 'ignored' };
+    if (this.paused) {
+      this.onPick(pluckMs, nowMs);
+      return { kind: 'resumed' };
+    }
+    this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
+    const target = this.current;
+    const played = Math.round(midi);
+    const extra = (this.opts.judge ?? anyOctave)(played, target);
+    if (!extra) {
+      this.wrong.push(played);
+      this.session.wrong++;
+      return { kind: 'wrong', midi: played, target };
+    }
+
+    const responseMs = Math.max(0, pluckMs - this.becameCurrentMs);
+    const attempt: AttemptRecord = {
+      id: this.newId(),
+      segmentId: this.segment.id,
+      at: Math.round(this.toWall(pluckMs)),
+      root: target.root,
+      interval: target.interval,
+      targetPc: target.pc,
+      responseMs: Math.round(responseMs),
+      interrupted: this.interrupted,
+      autoPaused: this.autoPaused,
+      wrong: this.wrong,
+      source: this.opts.source,
+      mode: this.opts.mode ?? 'chords',
+      midi: played,
+      ...extra,
+    };
+    if (!this.segmentSent) {
+      this.segmentSent = true;
+      this.opts.onSegment?.(this.segment);
+    }
+    this.opts.onAttempt?.(attempt);
+    this.session.correct++;
+    this.session.lastMs = attempt.responseMs;
+    if (!attempt.interrupted) this.session.times.push(attempt.responseMs);
+
+    // Advance: next tone of this root, or the next root.
+    this.toneIdx++;
+    if (this.toneIdx >= this.queue[0].tones.length) {
+      this.queue.shift();
+      this.queue.push(this.nextItem());
+      this.toneIdx = 0;
+    }
+    this.resetAttempt(pluckMs);
+    this.interrupted = false;
+    return { kind: 'correct', spelled: target.spelled, attempt };
+  }
+
+  resetSession() {
+    this.session = { correct: 0, wrong: 0, times: [], lastMs: null };
+  }
+}

@@ -1,0 +1,228 @@
+# NoteTrainer
+
+Learn the guitar fretboard by ear and by hand. The site shows a note (or a root
+and its chord tones); you pick it on the neck; it hears what you played and
+times you. Your history syncs across computers.
+
+- **Web app** (Svelte + TypeScript) with the note detector written in Rust and
+  compiled to WebAssembly, running in an AudioWorklet.
+- **Server**: one Cloudflare Worker (static site + JSON API) with a D1 (SQLite)
+  database.
+- **Windows ASIO helper** (`nt-helper.exe`, optional): runs the same Rust
+  detector natively on an ASIO input for the lowest latency, and sends note
+  events to the page over a WebSocket on `127.0.0.1`. Audio never leaves your
+  machine.
+
+Chrome on desktop only, for now.
+
+## Drills
+
+**Fretboard** (the first tab). Drag a box over part of the neck (drag inside it to
+move it, drag an edge or corner to resize it; arrow keys move it, Shift+arrows
+resize it). The box can never hold the same pitch twice, so every note you play
+maps to one square: in standard tuning that means at most 4 frets across all six
+strings, or 5 frets when the box leaves out the G-B pair. Then play one-minute
+rounds:
+
+- The prompt shows a note name. Any octave of it inside the box counts; the
+  octave you play tells the board which square you used. The same note outside
+  the box counts as wrong.
+- The first round's bag holds every note in the box 4 times, shuffled (repeats
+  back to back are allowed). **Go again** keeps the bag's size but gives each
+  note 1 to 8 copies, in proportion to its average time relative to the other
+  notes, raised by its error rate (a note missed half the time counts double).
+  Notes never tried count as weak.
+- Each square shows its average time and error rate over its last 30 tries,
+  colored by speed or by accuracy (brighter = needs work). Error rate = tries
+  with a wrong note before the right one. Paused tries are left out of the time.
+- After the round: answered, wrong notes, accuracy, median time, the slowest
+  notes, and the change since the previous round.
+
+**Chord Tones**. A root and its chord tones, in order, any octave, untimed.
+Stats → by root, by interval, daily trend (chord tones only; the fretboard is its
+own stats view).
+
+Both pages share the stage (the note queue, pause and auto-pause, the detected
+note), `web/src/components/DrillStage.svelte`, and the engine,
+`web/src/lib/drill.ts`; a drill plugs in its own bag and its own rule for what
+counts as right.
+
+## How detection works
+
+`crates/dsp` is one detector shared by the browser and the helper:
+
+1. **Picks**: fast/slow level followers on the whole signal and on six octave
+   bands. The fast one rises in 2 ms but falls over ~1.5 periods of the lowest
+   note, so it doesn't ripple with low strings. A pick is a jump of `onsetDb`
+   above the recent level, louder than the noise gate.
+2. **Double-pick guards**: within `minGapMs` of a pick, only a much louder attack
+   counts (the real attack after the pick scrapes the string). A pick that gives
+   the same note as the previous pick within `repeatMs` is reported as `repeat`,
+   not as a new note.
+3. **Pitch**: YIN on the few milliseconds after the pick (period refined between
+   samples), confirmed by `confirmations` agreeing estimates. Typical delay from
+   pick to note: 15 ms (low E: about 30 ms).
+4. **Safety net**: when fast playing changes the pitch without a detectable pick,
+   a stricter check reports the new note.
+
+Every threshold is a knob under Settings → Detection, saved per input device on
+each computer, plus an input gain. Settings → Live shows what the detector sees
+over the last 6 s (level against the noise gate, pick signal against pick
+sensitivity, and each pick's result); drag the dashed lines to set them.
+
+To check detection against a recording (a WAV file):
+
+```powershell
+cargo run -p nt-dsp --release --example replay_wav -- ..\example_audio\example-30-notes.wav gateDb=-40
+```
+
+`crates/dsp/tests/recorded.rs` runs the recordings in `example_audio/` as tests.
+
+Response time = time of the correct pick (from the audio clock, corrected for
+input latency) minus the moment the target appeared.
+
+## Layout
+
+```
+app/
+  crates/dsp        detector + guitar synth (for tests), Rust
+  crates/dsp-wasm   C-ABI WebAssembly wrapper (no JS glue)
+  crates/helper     nt-helper: ASIO (cpal) → detector → WebSocket
+  web/              Svelte app (pages, audio engine, drill engine)
+  worker/           Cloudflare Worker API + D1 migrations
+  shared/           music theory, fretboard geometry and weighting, types, stats
+                    (used by web and worker)
+  tests/            unit tests (vitest), helper protocol test, e2e (Playwright)
+```
+
+## Develop (Windows, PowerShell)
+
+Needs Rust (with the `wasm32-unknown-unknown` target), Node 22+ and Chrome.
+
+```powershell
+rustup target add wasm32-unknown-unknown
+```
+
+```powershell
+cd app; npm install
+```
+
+```powershell
+npm run dev
+```
+
+Open http://localhost:5173. `npm run dev` builds the WebAssembly, creates a
+local database and runs the Worker (port 8787) and Vite (port 5173).
+
+Tests:
+
+```powershell
+cargo test --workspace --no-default-features --release
+```
+
+```powershell
+npm run check; npm test
+```
+
+```powershell
+npx playwright test
+```
+
+The Playwright tests build the site, serve it with a fresh local database,
+start the helper with its fake device, and play notes into Chrome two ways:
+through the helper, and through Chrome's fake microphone.
+
+## The ASIO helper
+
+Download `nt-helper.exe` from the GitHub releases page and run it. A console window
+lists your ASIO devices. In the site, open **Settings → ASIO helper → Connect**,
+pick the device and input, then **Use this input**. Chrome asks once whether the
+site may connect to apps on your computer (Local Network Access): allow it.
+
+```
+nt-helper --help
+nt-helper --list                    # show ASIO inputs
+nt-helper --fake-device             # synthesized guitar, for testing without hardware
+nt-helper --allow-origin https://…  # accept another site origin
+```
+
+Only pages from allowed origins can connect: local development addresses, the
+hosted site (set at build time with `NT_SITE_ORIGIN`), and any `--allow-origin`.
+
+Design notes: every ASIO call (list, open, close) happens on one control thread.
+The audio callback only runs the detector and writes to a lock-free ring buffer
+(no allocation, locks or I/O). A forwarding thread wakes when there are events
+and sends them right away (`TCP_NODELAY`), plus a level meter about 30 times a
+second. Measured with the fake device: pick to page about 17 ms median.
+
+### Building the helper
+
+Needs Visual Studio Build Tools (C++) and LLVM (for `libclang`). `asio-sys`
+downloads Steinberg's ASIO SDK into `%TEMP%\asio_sdk` during the build. Newer SDKs
+include headers relative to the SDK root, so put that folder on the include
+path:
+
+```powershell
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"; $sdk = "$env:TEMP\asio_sdk" -replace '\\','/'; $env:CXXFLAGS = "-I$sdk"; $env:BINDGEN_EXTRA_CLANG_ARGS = "-I$sdk"; cargo build -p nt-helper --release
+```
+
+Without ASIO (fake device only, any OS): `cargo build -p nt-helper --no-default-features`.
+
+**License note.** Since version 2.3.4, Steinberg dual-licenses the ASIO SDK:
+their proprietary license or GPLv3. That makes it compatible with this project's
+GPLv3 license. Check the SDK's own `LICENSE.txt` before distributing builds.
+"ASIO" is a Steinberg trademark.
+
+## Deploy (Cloudflare)
+
+Use the Workers Paid plan ($5/month): password hashing (100,000 PBKDF2 rounds)
+takes more CPU per sign-in than the free plan's 10 ms limit allows. Everything
+else fits comfortably in the included usage.
+
+One-time setup:
+
+```powershell
+npx wrangler login
+```
+
+```powershell
+npx wrangler d1 create notetrainer
+```
+
+Put the printed `database_id` into `wrangler.jsonc`, then:
+
+```powershell
+npm run deploy
+```
+
+The site will be at `https://notetrainer.<your-subdomain>.workers.dev`.
+
+Automatic deploys: the CI workflow deploys `main` after the tests pass, once the
+repository has these secrets: `CLOUDFLARE_API_TOKEN` (a token with *Workers
+Scripts: Edit* and *D1: Edit*) and `CLOUDFLARE_ACCOUNT_ID`. Set the repository
+variable `NT_SITE_ORIGIN` to the site's origin so release builds of the helper
+accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
+
+## Accounts and data
+
+- The app opens as a **guest**: everything works, including Stats, but answers are
+  kept only in the browser tab (sessionStorage): a reload keeps them, closing the
+  tab or signing in wipes them, and nothing is sent to the server. Drill choices
+  and A4 stay on that computer. The sign-in screen only appears from the **Sign in**
+  button; signing in from a guest session switches to the account's saved drill
+  and A4 (a brand-new account takes the guest's choices).
+- Username and password (PBKDF2-SHA256). There is no password reset: a forgotten
+  password means a new account.
+- Sessions last 30 days (HttpOnly cookie).
+- Each answer is saved on the computer first, then sent to the server in batches,
+  so a dropped connection loses nothing.
+- Drill choices and the A4 reference follow your account (the most recent change
+  wins). Input device and detection settings stay on each computer.
+
+## Limitations (MVP)
+
+- Desktop Chrome only. The layout is kept simple so a phone version is not a rewrite.
+- Picked notes only (no hammer-ons as answers), six-string standard tuning assumed
+  for ranges (the detector itself only needs a pitch range).
+- No offline mode, no password reset, no saved drill presets. Only the fretboard
+  drill adapts to your results; chord tones are asked in a fixed pattern.

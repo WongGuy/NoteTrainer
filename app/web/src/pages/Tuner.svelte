@@ -1,0 +1,145 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
+  import { local, synced } from '../lib/settings.svelte';
+  import { pcName } from '../../../shared/theory';
+
+  // Smooth the cents needle a little; snap when the note changes.
+  let shownCents = $state(0);
+  let shownNote = $state<number | null>(null);
+  let lastHeard = $state(0);
+
+  $effect(() => {
+    const p = audio.pitch;
+    if (!p || p.freqHz <= 0 || p.clarity < 0.75) return;
+    const note = Math.round(p.midi);
+    const cents = (p.midi - note) * 100;
+    if (note !== shownNote) {
+      shownNote = note;
+      shownCents = cents;
+    } else {
+      shownCents = shownCents * 0.6 + cents * 0.4;
+    }
+    lastHeard = performance.now();
+  });
+
+  let stale = $state(false);
+  onMount(() => {
+    void setTunerMode(true);
+    const t = setInterval(() => (stale = performance.now() - lastHeard > 1200), 200);
+    return () => {
+      clearInterval(t);
+      void setTunerMode(false);
+    };
+  });
+
+  let inTune = $derived(Math.abs(shownCents) < 5);
+</script>
+
+<div class="tuner panel">
+  {#if audio.status !== 'running'}
+    <div class="center">
+      {#if local.input}
+        <button class="primary" onclick={() => startAudio()} disabled={audio.status === 'starting'}>Start audio</button>
+        {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
+      {:else}
+        <p>Choose an input in <a href="#/settings">Settings</a> first.</p>
+      {/if}
+    </div>
+  {:else}
+    <div class="readout" class:stale>
+      <div class="note">
+        {shownNote == null ? '–' : pcName(shownNote)}<span class="oct">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
+      </div>
+      <div class="scale" aria-hidden="true">
+        {#each [-50, -25, 0, 25, 50] as c}
+          <span class="tick" style:left={`${50 + c}%`}><span>{c > 0 ? `+${c}` : c}</span></span>
+        {/each}
+        <span class="needle" class:good={inTune} style:left={`${50 + Math.max(-50, Math.min(50, shownCents))}%`}></span>
+      </div>
+      <div class="cents num" role="status">
+        {#if shownNote != null}
+          {inTune ? '✓ In tune' : `${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`}
+          <span class="muted">· {audio.pitch && audio.pitch.freqHz > 0 ? audio.pitch.freqHz.toFixed(1) : '–'} Hz</span>
+        {:else}
+          <span class="muted">Play a single string</span>
+        {/if}
+      </div>
+      <p class="muted">A4 = {synced.settings.a4Hz} Hz (change it in Settings)</p>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .tuner {
+    min-height: 420px;
+    display: grid;
+    place-items: center;
+  }
+  .center {
+    text-align: center;
+  }
+  .readout {
+    width: min(640px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+    transition: opacity 0.3s;
+  }
+  .readout.stale {
+    opacity: 0.45;
+  }
+  .note {
+    font-size: clamp(5rem, 14vw, 9rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .oct {
+    font-size: 0.35em;
+    color: var(--ink-2);
+    margin-left: 0.1em;
+  }
+  .scale {
+    position: relative;
+    width: 100%;
+    height: 56px;
+    border-bottom: 1px solid var(--axis);
+  }
+  .tick {
+    position: absolute;
+    bottom: 0;
+    width: 1px;
+    height: 14px;
+    background: var(--axis);
+  }
+  .tick span {
+    position: absolute;
+    top: 18px;
+    transform: translateX(-50%);
+    font-size: 0.75rem;
+    color: var(--ink-2);
+  }
+  .needle {
+    position: absolute;
+    bottom: 0;
+    width: 4px;
+    height: 52px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: left 60ms linear;
+  }
+  .needle.good {
+    background: var(--good);
+  }
+  .cents {
+    font-size: 1.3rem;
+    font-weight: 600;
+    margin-top: 0.6rem;
+  }
+  p {
+    margin: 0;
+  }
+</style>

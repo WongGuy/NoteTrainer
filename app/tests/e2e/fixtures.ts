@@ -1,0 +1,71 @@
+import { expect, type Page } from '@playwright/test';
+import { HELPER_PORT } from '../../playwright.config';
+
+// Test-only account for the local dev server (local D1 database only).
+export const DEV_USER = { username: 'local_dev', password: 'local-dev-pass' };
+
+/** A unique throwaway account per test. */
+export function freshUser() {
+  return {
+    username: `e2e_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    password: 'e2e-test-pass',
+  };
+}
+
+export async function register(page: Page) {
+  const u = freshUser();
+  await page.goto('/');
+  await expect(page.locator('header')).toContainText('Guest');
+  await page.locator('header').getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: /Create an account/ }).click();
+  await page.getByLabel('Username').fill(u.username);
+  await page.getByLabel('Password').fill(u.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('nav').getByRole('link', { name: 'Chord Tones' })).toBeVisible();
+  return u;
+}
+
+/** A tile's value on the Chord Tones, Fretboard or Stats page, by its caption. */
+export function tile(page: Page, caption: string) {
+  return page
+    .locator('.tile')
+    .filter({ has: page.locator('.k').getByText(caption, { exact: true }) })
+    .locator('.v');
+}
+
+/**
+ * The test's hand on the fake guitar: its own connection to the helper. Every
+ * note is played on one string, so each pluck stops the previous note, as when
+ * fretting single notes. (Many strings ringing at once is covered by the
+ * detector's own tests in crates/dsp/tests.)
+ */
+export async function guitar() {
+  const ws = new WebSocket(`ws://127.0.0.1:${HELPER_PORT}`);
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('helper not reachable'));
+  });
+  // A brisk but human pace (about 3 notes a second). Faster, equally loud
+  // re-picks are the detector's hardest case and are measured in its own tests.
+  let last = 0;
+  return {
+    async pluck(midi: number) {
+      const wait = last + 300 - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      last = Date.now();
+      ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: 0 }));
+    },
+    close: () => ws.close(),
+  };
+}
+
+/** Connect the helper's fake device and choose it as the input. */
+export async function useHelper(page: Page) {
+  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: /ASIO helper/ }).click();
+  await page.getByLabel('Helper port').fill(String(HELPER_PORT));
+  await page.getByRole('button', { name: /^(Connect|Reconnect)$/ }).click();
+  await expect(page.getByText('Connected (fake test device)')).toBeVisible();
+  await page.getByRole('button', { name: 'Use this input' }).click();
+  await expect(page.locator('header')).toContainText('ASIO');
+}

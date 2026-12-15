@@ -1,0 +1,129 @@
+// Browser audio input: getUserMedia -> AudioWorklet running the WASM detector.
+
+import workletUrl from './worklet.ts?worker&url';
+import { loadDsp, toArray, type DetectorParams } from './params';
+import {
+  FrameClock,
+  decodeEvents,
+  type AudioInput,
+  type DetectorEvent,
+  type InputInfo,
+  type MeterReading,
+  type ScopeChunk,
+} from './types';
+
+export interface BrowserDevice {
+  deviceId: string;
+  label: string;
+}
+
+/** Audio inputs the browser can see. Asks for microphone permission if labels are hidden. */
+export async function listBrowserInputs(askPermission = false): Promise<BrowserDevice[]> {
+  let devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  if (askPermission && devices.every((d) => !d.label)) {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+    devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  }
+  return devices
+    .filter((d) => d.deviceId !== 'communications')
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Input ${i + 1}` }));
+}
+
+export class BrowserInput implements AudioInput {
+  info: InputInfo | null = null;
+  onEvent: (e: DetectorEvent) => void = () => {};
+  onMeter: (m: MeterReading) => void = () => {};
+  onScope: (c: ScopeChunk) => void = () => {};
+  onError: (message: string) => void = () => {};
+  private ctx: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private node: AudioWorkletNode | null = null;
+  private clock: FrameClock | null = null;
+
+  constructor(
+    private deviceId: string,
+    private label: string,
+    private channel: number,
+  ) {}
+
+  async start(params: DetectorParams): Promise<InputInfo> {
+    const dsp = await loadDsp();
+    // Every browser "improvement" adds delay or changes the sound: turn them all off.
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: this.deviceId ? { exact: this.deviceId } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: 2 },
+      },
+    });
+    // Render without an output device, so a slow (e.g. Bluetooth) output can't
+    // throttle input processing. Fall back to the default output if unsupported.
+    try {
+      this.ctx = new AudioContext({ latencyHint: 0, sinkId: { type: 'none' } } as AudioContextOptions);
+    } catch {
+      this.ctx = new AudioContext({ latencyHint: 0 });
+    }
+    const ctx = this.ctx;
+    await ctx.audioWorklet.addModule(workletUrl);
+    const src = ctx.createMediaStreamSource(this.stream);
+    const node = new AudioWorkletNode(ctx, 'nt-detector', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 2,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
+      processorOptions: { wasm: dsp.bytes.slice(0), params: toArray(params), channel: this.channel },
+    });
+    this.node = node;
+    const track = this.stream.getAudioTracks()[0];
+    const settings = track.getSettings() as MediaTrackSettings & { latency?: number };
+    const inputLatencyMs = typeof settings.latency === 'number' ? settings.latency * 1000 : null;
+    this.clock = new FrameClock(ctx.sampleRate, inputLatencyMs ?? 0);
+    const clock = this.clock;
+    node.port.onmessage = (e: MessageEvent) => {
+      const now = performance.now();
+      const m = e.data;
+      if (m.type === 'events') {
+        clock.observe(m.frame, now);
+        for (const ev of decodeEvents(m.ev, clock, now)) this.onEvent(ev);
+      } else if (m.type === 'meter') {
+        clock.observe(m.frame, now);
+        if (this.info) this.info.channels = m.channels;
+        this.onMeter({ peak: m.peak, levelDb: m.level, dropouts: 0 });
+      } else if (m.type === 'scope') {
+        this.onScope(m as ScopeChunk);
+      }
+    };
+    src.connect(node);
+    node.connect(ctx.destination); // outputs silence; keeps the graph running
+    if (ctx.state !== 'running') await ctx.resume();
+    track.addEventListener('ended', () => this.onError('The input device was disconnected'));
+    this.info = {
+      kind: 'browser',
+      label: this.label || track.label,
+      sampleRate: ctx.sampleRate,
+      blockFrames: 128,
+      inputLatencyMs,
+      channels: settings.channelCount ?? 1,
+    };
+    return this.info;
+  }
+
+  setParams(params: DetectorParams) {
+    this.node?.port.postMessage({ type: 'params', params: toArray(params) });
+  }
+
+  stop() {
+    this.node?.port.close();
+    this.node?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    void this.ctx?.close();
+    this.node = null;
+    this.stream = null;
+    this.ctx = null;
+  }
+}

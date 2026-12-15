@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/dsp", "crates/dsp-wasm", "crates/helper"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# Detector tests synthesize a lot of audio; keep them fast in debug builds.
+[profile.dev.package.nt-dsp]
+opt-level = 3
+[profile.test]
+opt-level = 3

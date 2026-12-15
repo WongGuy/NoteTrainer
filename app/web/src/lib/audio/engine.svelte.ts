@@ -1,0 +1,144 @@
+// The active audio input and its live state, shared by all pages.
+
+import { BrowserInput } from './browser';
+import { HelperInput } from './helper';
+import { loadDsp, type DetectorParams } from './params';
+import type { AudioInput, DetectorEvent, InputInfo } from './types';
+import { addScopeChunk, addScopeEvent, resetScope } from './scope';
+import { inputKey, local, synced, type InputSelection } from '../settings.svelte';
+
+export const audio = $state({
+  status: 'off' as 'off' | 'starting' | 'running' | 'error',
+  error: '',
+  info: null as InputInfo | null,
+  levelDb: -120,
+  peak: 0,
+  dropouts: 0,
+  /** Most recent pitched note, for the live readout. */
+  lastNote: null as DetectorEvent | null,
+  /** Detector delays (pick to decision) of recent notes, ms. */
+  recentDetectMs: [] as number[],
+  /** Event delivery delay (decision to page), recent notes, ms. */
+  recentDeliveryMs: [] as number[],
+  /** Latest tuner reading. */
+  pitch: null as DetectorEvent | null,
+  tunerMode: false,
+});
+
+let current: AudioInput | null = null;
+let defaults: DetectorParams | null = null;
+const listeners = new Set<(e: DetectorEvent) => void>();
+
+/** Subscribe to detector events. Returns an unsubscribe function. */
+export function onDetector(fn: (e: DetectorEvent) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export async function defaultParams(): Promise<DetectorParams> {
+  defaults ??= (await loadDsp()).defaults;
+  return defaults;
+}
+
+/** Defaults, then this device's overrides, then account A4 and the tuner switch. */
+export async function effectiveParams(sel: InputSelection | null = local.input): Promise<DetectorParams> {
+  const base = await defaultParams();
+  return {
+    ...base,
+    ...(local.params[inputKey(sel)] ?? {}),
+    a4Hz: synced.settings.a4Hz,
+    tunerMode: audio.tunerMode ? 1 : 0,
+  };
+}
+
+function push(list: number[], v: number) {
+  list.push(v);
+  if (list.length > 20) list.shift();
+}
+
+export async function startAudio(sel: InputSelection | null = local.input) {
+  stopAudio();
+  if (!sel) {
+    audio.status = 'error';
+    audio.error = 'Choose an input in Settings first.';
+    return;
+  }
+  audio.status = 'starting';
+  audio.error = '';
+  const input: AudioInput =
+    sel.kind === 'browser'
+      ? new BrowserInput(sel.deviceId, sel.label, sel.channel)
+      : new HelperInput(local.helperPort, sel.device, sel.channel, sel.bufferSize);
+  current = input;
+  resetScope();
+  input.onScope = addScopeChunk;
+  input.onEvent = (e) => {
+    addScopeEvent(e);
+    if (e.kind === 'note') {
+      audio.lastNote = e;
+      push(audio.recentDetectMs, e.detectMs);
+      push(audio.recentDeliveryMs, e.receivedMs - e.emitMs);
+    } else if (e.kind === 'pitch') {
+      audio.pitch = e;
+    }
+    listeners.forEach((fn) => fn(e));
+  };
+  input.onMeter = (m) => {
+    audio.levelDb = m.levelDb;
+    audio.peak = m.peak;
+    audio.dropouts = m.dropouts;
+  };
+  input.onError = (message) => {
+    if (current !== input) return;
+    audio.status = 'error';
+    audio.error = message;
+    stopAudio(false);
+  };
+  try {
+    const info = await input.start(await effectiveParams(sel));
+    if (current !== input) return input.stop();
+    audio.info = info;
+    audio.status = 'running';
+  } catch (e) {
+    if (current !== input) return;
+    input.stop();
+    current = null;
+    audio.status = 'error';
+    audio.error = explain(e);
+  }
+}
+
+function explain(e: unknown): string {
+  const err = e as Error & { name?: string };
+  if (err?.name === 'NotAllowedError') return 'Microphone permission was denied. Allow it in the address bar, then try again.';
+  if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return 'That input device is not available. Pick another in Settings.';
+  return err?.message || String(e);
+}
+
+export function stopAudio(resetStatus = true) {
+  current?.stop();
+  current = null;
+  audio.info = null;
+  audio.levelDb = -120;
+  audio.peak = 0;
+  if (resetStatus) {
+    audio.status = 'off';
+    audio.error = '';
+  }
+}
+
+/** Push changed settings to the running detector. */
+export async function applyParams() {
+  if (current) current.setParams(await effectiveParams());
+}
+
+export async function setTunerMode(on: boolean) {
+  audio.tunerMode = on;
+  if (!on) audio.pitch = null;
+  await applyParams();
+}
+
+/** Fake helper device only. */
+export function fakePluck(midi: number, amp = 0.3, voice = 0) {
+  if (current instanceof HelperInput) current.fakePluck(midi, amp, voice);
+}

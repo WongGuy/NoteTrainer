@@ -1,0 +1,109 @@
+// Settings: some stay on this computer (input device, detection knobs per device),
+// some follow the account (drill choices, A4). Synced settings: last write wins.
+
+import { api } from './api';
+import { isGuest } from './account.svelte';
+import { DEFAULT_HELPER_PORT } from './audio/helper';
+import type { DetectorParams, ParamKey } from './audio/params';
+import { DEFAULT_SYNCED, type SyncedSettings } from '../../../shared/types';
+
+export type InputSelection =
+  | { kind: 'browser'; deviceId: string; label: string; channel: number }
+  | { kind: 'helper'; device: string; channel: number; bufferSize: number | null };
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? fallback : (JSON.parse(v) as T);
+  } catch {
+    return fallback;
+  }
+}
+function save(key: string, value: unknown) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+export const local = $state({
+  input: load<InputSelection | null>('nt.input', null),
+  helperPort: load<number>('nt.helperPort', DEFAULT_HELPER_PORT),
+  /** Detection overrides per input device (only values changed from the defaults). */
+  params: load<Record<string, Partial<DetectorParams>>>('nt.params', {}),
+});
+
+/** Detection settings are kept per device: a Focusrite and a laptop mic need different gates. */
+export function inputKey(sel: InputSelection | null): string {
+  if (!sel) return 'none';
+  return sel.kind === 'browser' ? `browser:${sel.label}` : `helper:${sel.device}`;
+}
+
+export function setInput(sel: InputSelection | null) {
+  local.input = sel;
+  save('nt.input', sel);
+}
+
+export function setHelperPort(port: number) {
+  local.helperPort = port;
+  save('nt.helperPort', port);
+}
+
+export function setParam(sel: InputSelection | null, key: ParamKey, value: number) {
+  const k = inputKey(sel);
+  local.params[k] = { ...(local.params[k] ?? {}), [key]: value };
+  save('nt.params', local.params);
+}
+
+export function resetParams(sel: InputSelection | null) {
+  delete local.params[inputKey(sel)];
+  save('nt.params', local.params);
+}
+
+export const synced = $state({
+  settings: { ...DEFAULT_SYNCED, ...load<Partial<SyncedSettings>>('nt.synced', {}) },
+  updatedAt: load<number>('nt.syncedAt', 0),
+});
+
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function updateSynced(patch: Partial<SyncedSettings>) {
+  synced.settings = { ...synced.settings, ...patch };
+  synced.updatedAt = Date.now();
+  save('nt.synced', synced.settings);
+  save('nt.syncedAt', synced.updatedAt);
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushSynced, 800);
+}
+
+async function pushSynced() {
+  if (isGuest()) return; // guests keep these on this computer only
+  try {
+    await api('PUT', '/api/settings', { settings: synced.settings, updatedAt: synced.updatedAt });
+  } catch {
+    // Offline or signed out: the next load or change will push again.
+  }
+}
+
+/**
+ * Reconcile with the server after signing in: the newer copy wins. With
+ * `preferServer` (signing in from guest mode) the account's saved copy wins, and
+ * the guest's choices only fill in a brand-new account.
+ */
+export async function loadSynced(preferServer = false) {
+  const res = await api<{ settings: SyncedSettings | null; updatedAt: number }>('GET', '/api/settings');
+  if (res.settings && (preferServer || res.updatedAt >= synced.updatedAt)) {
+    synced.settings = { ...DEFAULT_SYNCED, ...res.settings };
+    synced.updatedAt = res.updatedAt;
+    save('nt.synced', synced.settings);
+    save('nt.syncedAt', synced.updatedAt);
+  } else if (synced.updatedAt > res.updatedAt || (preferServer && !res.settings)) {
+    if (!synced.updatedAt) synced.updatedAt = Date.now();
+    await pushSynced();
+  }
+}
+
+/** Forget account-specific data on this computer when signing out. */
+export function clearSyncedCache() {
+  synced.settings = DEFAULT_SYNCED;
+  synced.updatedAt = 0;
+  localStorage.removeItem('nt.synced');
+  localStorage.removeItem('nt.syncedAt');
+}

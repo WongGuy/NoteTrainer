@@ -1,0 +1,36 @@
+{
+  "name": "notetrainer",
+  "private": true,
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "dev": "node scripts/dev.mjs",
+    "web": "vite --port 5173 --strictPort",
+    "build": "npm run wasm && vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p worker/tsconfig.json --noEmit && tsc -p tests/e2e/tsconfig.json",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply notetrainer --local",
+    "db:migrate:remote": "wrangler d1 migrations apply notetrainer --remote",
+    "serve": "wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler d1 migrations apply notetrainer --remote && wrangler deploy",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@playwright/test": "^1.66.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
+  }
+}
