@@ -13,8 +13,7 @@
     {
       "binding": "DB",
       "database_name": "notetrainer",
-      // Replace with the id printed by `npx wrangler d1 create notetrainer` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "502c78a1-fe99-42af-87c0-ee1f1742e6e1",
       "migrations_dir": "worker/migrations"
     }
   ],
