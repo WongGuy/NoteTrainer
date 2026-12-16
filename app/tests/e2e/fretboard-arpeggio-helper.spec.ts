@@ -33,16 +33,13 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
   }
 });
 
-test('on a freshly loaded page, the first click lets the arpeggio start the round', async ({ page }) => {
+test('on a freshly loaded page, the arpeggio starts the round without a click', async ({ page }) => {
   await register(page);
   await useHelper(page);
-  // Load the Fretboard page anew: no click or key yet, so audio can't start...
+  // Load the Fretboard page anew: no click or key on it yet.
   await page.goto('/#/fretboard');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Start round' })).toBeVisible();
-  await expect(page.locator('.arp-notes')).toHaveCount(0);
-  // ...until the first click (here, picking a round length).
-  await page.getByRole('button', { name: '3 min' }).click();
   await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
 
   const base = 48; // C3
@@ -50,7 +47,7 @@ test('on a freshly loaded page, the first click lets the arpeggio start the roun
   try {
     for (const m of [base, base + 4, base + 7, base + 12]) await g.pluck(m);
     await expect(page.locator('.item.current .root')).toBeVisible();
-    await expect(page.getByRole('timer')).toContainText(/[0-3]:\d\d/);
+    await expect(page.getByRole('timer')).toContainText(/[01]:\d\d/);
   } finally {
     g.close();
   }

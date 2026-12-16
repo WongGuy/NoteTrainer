@@ -2,7 +2,7 @@
 // batches. Records have client-made ids, so re-sending after a failure is harmless.
 
 import { api, ApiError } from './api';
-import type { AttemptRecord, SegmentRecord } from '../../../shared/types';
+import type { AttemptRecord, DrillMode, SegmentRecord } from '../../../shared/types';
 
 interface Outbox {
   segments: SegmentRecord[];
@@ -118,4 +118,11 @@ export function guestAttempts(): AttemptRecord[] {
 
 export function clearGuestAttempts() {
   sessionStorage.removeItem(GUEST_KEY);
+}
+
+/** Forget one drill's guest answers, keeping the others'. */
+export function clearGuestMode(mode: DrillMode) {
+  const keep = guestAttempts().filter((a) => a.mode !== mode);
+  if (keep.length) sessionStorage.setItem(GUEST_KEY, JSON.stringify(keep));
+  else sessionStorage.removeItem(GUEST_KEY);
 }

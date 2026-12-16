@@ -68,6 +68,7 @@ export class BrowserInput implements AudioInput {
       this.ctx = new AudioContext({ latencyHint: 0 });
     }
     const ctx = this.ctx;
+    this.resumeWhenAllowed(ctx);
     await ctx.audioWorklet.addModule(workletUrl);
     const src = ctx.createMediaStreamSource(this.stream);
     const node = new AudioWorkletNode(ctx, 'nt-detector', {
@@ -121,7 +122,35 @@ export class BrowserInput implements AudioInput {
     this.node?.port.postMessage({ type: 'params', params: toArray(params) });
   }
 
+  /**
+   * Chrome lets audio run without a click while the page is recording from an
+   * allowed microphone, so this starts listening on page load. A browser that
+   * still holds the context until the user interacts gets resumed on the first
+   * click or key instead.
+   */
+  private resumeWhenAllowed(ctx: AudioContext) {
+    if (ctx.state !== 'suspended') return;
+    void ctx.resume().catch(() => {});
+    const opts = { capture: true } as const;
+    const kick = () => {
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      if (ctx.state !== 'suspended') this.dropResume?.();
+    };
+    window.addEventListener('pointerdown', kick, opts);
+    window.addEventListener('keydown', kick, opts);
+    this.dropResume = () => {
+      window.removeEventListener('pointerdown', kick, opts);
+      window.removeEventListener('keydown', kick, opts);
+      this.dropResume = null;
+    };
+    ctx.addEventListener('statechange', () => {
+      if (ctx.state !== 'suspended') this.dropResume?.();
+    });
+  }
+  private dropResume: (() => void) | null = null;
+
   stop() {
+    this.dropResume?.();
     this.node?.port.close();
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());

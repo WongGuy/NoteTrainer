@@ -57,3 +57,16 @@ fn f_sharp_major_two_octaves_twice() {
         assert!(extras <= 1, "gate {gate}: {extras} extra notes: {got:?}");
     }
 }
+
+/// Fret hand sliding up and down the neck with nothing picked (DI, same rig as above).
+/// Squeaks off the wound strings are loud (up to -7 dBFS) and briefly pitched, so the
+/// gate can't remove them; the default pitch strictness has to. It gave 46 notes at
+/// the old default (yinThreshold 0.15). The few that remain are clean low pitches,
+/// most likely a wound string dragged into ringing: real sound, not a misreading.
+#[test]
+fn string_noise_from_sliding_hand() {
+    let Some(wav) = load("example-string-noise.wav") else { return };
+    let got = notes(&wav, Params::default());
+    println!("{got:?}");
+    assert!(got.len() <= 5, "{} false notes from string noise: {got:?}", got.len());
+}

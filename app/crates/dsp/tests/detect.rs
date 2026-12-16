@@ -19,6 +19,14 @@ struct Pluck {
     mutes: u8,
 }
 
+/// Settings for playing with other strings left ringing. The default pitch strictness
+/// is tuned to ignore fret-hand noise and drops many notes picked over ringing strings
+/// (it can even report the ringing string instead), so these cases test the detector at
+/// the strictness Settings recommends for that style of playing.
+fn ringing_tolerant() -> Params {
+    Params { yin_threshold: nt_dsp::params::RINGING_TOLERANT_YIN_THRESHOLD, ..Params::default() }
+}
+
 fn pl(frame: u64, midi: i32, voice: usize, amp: f32) -> Pluck {
     Pluck { frame, midi, voice, amp, mutes: 0 }
 }
@@ -223,7 +231,7 @@ fn fast_passage_like_real_playing() {
     // (gap between notes, minimum share found, most extra notes allowed)
     for (gap, min_ok, max_extra) in [(0.25f32, 0.95f32, 2usize), (0.11, 0.90, 3)] {
         let (plucks, secs) = passage(sr, gap, true);
-        let ev = run(sr, &plucks, secs, Params::default(), -75.0);
+        let ev = run(sr, &plucks, secs, ringing_tolerant(), -75.0);
         let r = score(sr, &plucks, &ev, &format!("passage {:.0} ms apart, fretted notes muted on release", gap * 1000.0));
         assert!(r.ok as f32 >= min_ok * r.total as f32, "too many misses: {}/{}", r.ok, r.total);
         assert!(r.extra <= max_extra, "too many extra notes: {}", r.extra);
@@ -236,7 +244,7 @@ fn stress_all_strings_ringing() {
     let sr = 48000.0;
     for gap in [0.5f32, 0.25] {
         let (plucks, secs) = passage(sr, gap, false);
-        let ev = run(sr, &plucks, secs, Params::default(), -75.0);
+        let ev = run(sr, &plucks, secs, ringing_tolerant(), -75.0);
         let r = score(sr, &plucks, &ev, &format!("STRESS all strings ringing, {:.0} ms apart", gap * 1000.0));
         assert!(r.ok as f32 >= 0.75 * r.total as f32, "stress case collapsed: {}/{}", r.ok, r.total);
         assert!(r.extra * 8 <= r.total, "stress case: too many extra notes: {}", r.extra);
@@ -254,7 +262,7 @@ fn repicking_a_ringing_note() {
         }
     }
     let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
-    let ev = run(sr, &plucks, secs, Params::default(), -75.0);
+    let ev = run(sr, &plucks, secs, ringing_tolerant(), -75.0);
     let r = score(sr, &plucks, &ev, "re-picking the same note every 220 ms");
     assert_eq!(r.exact, r.total);
 }

@@ -73,7 +73,12 @@ impl Default for Params {
             onset_slow_ms: 40.0,
             min_gap_ms: 40.0,
             attack_skip_ms: 3.0,
-            yin_threshold: 0.15,
+            // Strict, to ignore fret-hand noise: sliding along the neck squeaks loudly and
+            // briefly at a pitch (46 false notes in example-string-noise.wav at 0.15, 4 at
+            // 0.03). Clean single notes read 0.97+ within a few hops and are unaffected;
+            // the cost is notes picked while other strings ring, which may be dropped.
+            // RINGING_TOLERANT_YIN_THRESHOLD is the setting for that style of playing.
+            yin_threshold: 0.03,
             confirmations: 3.0,
             hop_ms: 2.5,
             max_wait_ms: 150.0,
@@ -86,6 +91,10 @@ impl Default for Params {
         }
     }
 }
+
+/// Pitch strictness that copes with other strings ringing under a new note (the old
+/// default). Not used by the detector; the tests and the Settings help refer to it.
+pub const RINGING_TOLERANT_YIN_THRESHOLD: f32 = 0.15;
 
 impl Params {
     /// Wire order for the flat array form. Matches the field order above.

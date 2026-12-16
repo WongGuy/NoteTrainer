@@ -3,7 +3,17 @@
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { synced } from '../lib/settings.svelte';
-  import { board, boardView, endSession, fret, loadHistory, roundMs, setFretboard, startOrResume } from '../lib/fretboard.svelte';
+  import {
+    board,
+    boardView,
+    endSession,
+    fret,
+    loadHistory,
+    resetGuestFretboard,
+    roundMs,
+    setFretboard,
+    startOrResume,
+  } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import { PER_NOTE, SPELLINGS, boxPitchClasses, spellings, type Spelling } from '../../../shared/fretboard';
@@ -21,6 +31,12 @@
   let length = $derived(roundLength(cfg));
   /** The running (or last) round's time limit; null when endless. */
   let limitMs = $derived(roundMs(fret.length));
+  /** The guest reset asks "are you sure?" in place before it erases anything. */
+  let confirmingReset = $state(false);
+  let hasData = $derived(Object.keys(fret.cells).length > 0 || fret.summary != null);
+  $effect(() => {
+    if (inRound || !hasData) confirmingReset = false;
+  });
   const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 
   const secs = (ms: number | null) => (ms == null ? '–' : (ms / 1000).toFixed(2));
@@ -35,10 +51,8 @@
   let startLabel = $derived(fret.phase === 'running' ? 'Resume round' : fret.phase === 'done' ? 'Go again' : 'Start round');
   let hint = $derived(
     length === 'endless'
-      ? 'or press Space. Endless: every note equally often, until you pause and end it.'
-      : fret.phase === 'done'
-        ? 'or press Space. The next round asks more of your slow and missed notes.'
-        : `or press Space. ${LENGTH_WORDS[length][0].toUpperCase()}${LENGTH_WORDS[length].slice(1)}: play each note shown, inside the box.`,
+      ? 'or press Space. Endless: your slow and missed notes come up more often, until you pause and end it.'
+      : `or press Space. ${LENGTH_WORDS[length][0].toUpperCase()}${LENGTH_WORDS[length].slice(1)}: your slow and missed notes come up more often.`,
   );
   let resultTitle = $derived(
     !fret.summary ? '' : fret.summary.length === 'endless' ? 'Session ended' : fret.summary.early ? 'Round ended early' : "Time's up",
@@ -170,8 +184,8 @@
         </div>
       {:else if fret.phase === 'idle'}
         <p class="intro">
-          Play the note shown on a string inside the box. Each of its {notes} notes comes up {PER_NOTE} times per bag, in random
-          order, never twice in a row.
+          Play the note shown on a string inside the box, in random order, never the same note twice in a row. Each bag
+          holds {PER_NOTE} of each of its {notes} notes on average, more of the ones the board shows as slow or missed.
           {length === 'endless' ? 'No timer: pause to end the session.' : `You have ${LENGTH_WORDS[length]}.`}
         </p>
       {/if}
@@ -207,7 +221,20 @@
   </DrillStage>
 
   {#if !account.user && !account.checking}
-    <p class="guest-note muted">Guest: stats last until you close this tab. <a href="#/login">Sign in</a> to keep them.</p>
+    <div class="guest-row">
+      <p class="guest-note muted">Guest: stats last until you close this tab. <a href="#/login">Sign in</a> to keep them.</p>
+      {#if !inRound && hasData}
+        {#if confirmingReset}
+          <span class="reset-confirm" role="group" aria-label="Confirm reset">
+            <span>Erase all fretboard stats in this tab?</span>
+            <button class="ghost small danger" onclick={() => { resetGuestFretboard(); confirmingReset = false; }}>Erase</button>
+            <button class="ghost small" onclick={() => (confirmingReset = false)}>Cancel</button>
+          </span>
+        {:else}
+          <button class="ghost small" onclick={() => (confirmingReset = true)}>Reset fretboard stats</button>
+        {/if}
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -354,8 +381,29 @@
   .count .no {
     color: var(--bad-ink);
   }
+  .guest-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    flex-wrap: wrap;
+  }
   .guest-note {
     font-size: 0.85rem;
     margin: 0;
+  }
+  .reset-confirm {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+  button.small {
+    font-size: 0.85rem;
+    padding: 0.3rem 0.7rem;
+  }
+  button.danger {
+    color: var(--bad-ink);
+    border-color: var(--bad);
   }
 </style>

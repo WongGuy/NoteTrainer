@@ -43,7 +43,7 @@ export interface FretboardConfig {
   length?: RoundLength;
 }
 
-/** Round lengths in minutes, or endless (no timer, never weighted: an even bag every time). */
+/** Round lengths in minutes, or endless (no timer). */
 export const ROUND_LENGTHS = [1, 3, 5, 'endless'] as const;
 export type RoundLength = (typeof ROUND_LENGTHS)[number];
 

@@ -71,28 +71,12 @@
     });
   });
 
-  // The page has had a click or key, so audio may start. Browsers keep this in
-  // navigator.userActivation, which Svelte can't watch: mirror it in state, so
-  // that the first click anywhere (say, on a round length) starts listening.
-  let activated = $state(navigator.userActivation?.hasBeenActive ?? false);
-  $effect(() => {
-    if (activated) return;
-    const on = () => (activated = true);
-    const opts = { capture: true, once: true } as const;
-    window.addEventListener('pointerdown', on, opts);
-    window.addEventListener('keydown', on, opts);
-    return () => {
-      window.removeEventListener('pointerdown', on, opts);
-      window.removeEventListener('keydown', on, opts);
-    };
-  });
-
-  // Listen for the arpeggio without a click when that needs no prompt: the input
-  // is chosen, the page has had a click or key (so audio may start), and for a
-  // browser input the microphone is already allowed.
+  // Listen for the arpeggio from page load, with no click, whenever that needs no
+  // prompt: the input is chosen, and for a browser input the microphone is
+  // already allowed. (The helper needs no click at all; for the microphone, see
+  // BrowserInput: if a browser holds audio until a click, it resumes on the first.)
   $effect(() => {
     if (live || audio.status !== 'off' || audio.released || !local.input) return;
-    if (!activated) return;
     const sel = local.input;
     let cancelled = false;
     void (async () => {

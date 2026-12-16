@@ -1,9 +1,9 @@
 // The Fretboard drill: timed rounds (1, 3 or 5 minutes) or an endless session of
 // single notes inside a box on the neck. Every answer updates its square's
-// rolling stats (newest 30 tries). The first timed round asks every note in the
-// box equally often; "Go again" weights the bag toward the notes that are slow
-// or missed. Endless sessions are never weighted: every bag holds each note the
-// same number of times. Ending from the pause screen shows the results so far.
+// rolling stats (newest 30 tries). Every bag, timed or endless and the first one
+// included, is weighted by those stats as they stand when the bag is drawn,
+// toward the notes that are slow or missed (with no history yet, that is an
+// even bag). Ending from the pause screen shows the results so far.
 
 import { DrillEngine, arrangeNoRepeats, type Rng } from './drill';
 import { DrillSession } from './session.svelte';
@@ -11,14 +11,12 @@ import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
 import { api } from './api';
 import { synced, updateSynced } from './settings.svelte';
-import { flush, guestAttempts, queueAttempt, queueSegment } from './sync';
+import { clearGuestMode, flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
   boxPitchClasses,
-  capForNoRepeats,
   cellForMidi,
   cellKey,
-  evenCounts,
   latest,
   spellings,
   statsByPitchClass,
@@ -51,8 +49,6 @@ const GRACE_MS = 150;
 
 export const fret = $state({
   phase: 'idle' as 'idle' | 'running' | 'done',
-  /** The current round's bag is weighted by the stats (every timed round after the first). */
-  weighted: false,
   /** The current (or last) round's length, fixed when it starts. */
   length: 1 as RoundLength,
   /** Time left in a timed round. */
@@ -88,7 +84,7 @@ function drillFor(box: FretBox, cfg: FretboardConfig): DrillConfig {
 }
 
 /**
- * Each note PER_NOTE times (first round, endless) or weighted by its stats, ordered so
+ * PER_NOTE copies per note on average, weighted by the running stats, ordered so
  * the same note (under either spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
@@ -98,10 +94,7 @@ function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
     names.set(pc, [...(names.get(pc) ?? []), r]);
   }
   const pcs = [...names.keys()];
-  const counts = capForNoRepeats(
-    fret.weighted ? weightedCounts(pcs, statsByPitchClass(roundBox, tries), PER_NOTE, lastPc) : evenCounts(pcs),
-    lastPc,
-  );
+  const counts = weightedCounts(pcs, statsByPitchClass(roundBox, tries), PER_NOTE, lastPc);
   const bag: string[] = [];
   for (const [pc, n] of counts) {
     const options = names.get(pc)!;
@@ -174,8 +167,7 @@ export const board = new DrillSession(
 export const boardView = board.view;
 
 /**
- * Start a round ("Go again" after a round weights a timed round's bag; endless
- * never is), or resume one cut short by lost audio.
+ * Start a round or endless session, or resume one cut short by lost audio.
  */
 export function startOrResume() {
   if (fret.phase === 'running') {
@@ -183,7 +175,6 @@ export function startOrResume() {
     return;
   }
   fret.length = roundLength(fretConfig());
-  fret.weighted = fret.length !== 'endless' && fret.phase === 'done';
   roundBox = { ...fretConfig().box };
   roundAnswers = [];
   board.engine.setConfig(drillFor(roundBox, fretConfig()), performance.now()); // fresh bag, queue and segment
@@ -209,7 +200,7 @@ function endRound(early: boolean) {
   fret.msPlayed = limit == null ? played : Math.min(played, limit);
   fret.previous = fret.summary;
   fret.summary = {
-    ...summarizeRound(roundAnswers, board.engine.session.wrong, fret.weighted),
+    ...summarizeRound(roundAnswers, board.engine.session.wrong),
     length: fret.length,
     early: early || limit == null,
     activeMs: fret.msPlayed,
@@ -254,20 +245,34 @@ export async function loadHistory() {
   }
 }
 
-/** Signed in or out: the stats and rounds shown belong to the new account (or to no one). */
-export function fretboardAccountChanged() {
+/** Back to a fresh, empty board: no round, no results, no square stats. */
+function clearBoard() {
   if (board.hasEngine) {
     board.suspend();
     board.engine.newSegment();
     board.resetSession();
   }
   fret.phase = 'idle';
-  fret.weighted = false;
   fret.summary = null;
   fret.previous = null;
   fret.flash = null;
   tries.clear();
   fret.cells = {};
+}
+
+/** Signed in or out: the stats and rounds shown belong to the new account (or to no one). */
+export function fretboardAccountChanged() {
+  clearBoard();
   loadedFor = undefined;
   void loadHistory();
+}
+
+/**
+ * Guests only: erase every fretboard answer kept in this tab, so the squares,
+ * the bag weights and the round results all start over. Chord-tone answers stay.
+ */
+export function resetGuestFretboard() {
+  if (account.user || fret.phase === 'running') return;
+  clearGuestMode('fretboard');
+  clearBoard();
 }

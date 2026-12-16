@@ -178,6 +178,10 @@ describe('bag weights', () => {
     expect([...weightedCounts(pcs, stats).values()]).toEqual([4, 4, 4, 4]);
   });
 
+  it('gives an even bag before any note has been tried', () => {
+    expect([...weightedCounts([0, 2, 4, 5], new Map()).values()]).toEqual([4, 4, 4, 4]);
+  });
+
   it('asks slow and missed notes more often', () => {
     const pcs = [0, 2, 4, 5, 7, 9];
     const stats = new Map(pcs.map((pc) => [pc, st(1000)]));
@@ -249,9 +253,8 @@ describe('round summary', () => {
         { targetPc: 9, responseMs: 9000, interrupted: true }, // paused: not timed
       ],
       2,
-      false,
     );
-    expect(s).toMatchObject({ answered: 5, wrong: 2, medianMs: 1000, weighted: false });
+    expect(s).toMatchObject({ answered: 5, wrong: 2, medianMs: 1000 });
     expect(s.accuracy).toBeCloseTo(5 / 7);
     expect(s.slowest).toEqual([
       { pc: 4, ms: 2000 },
@@ -261,7 +264,7 @@ describe('round summary', () => {
   });
 
   it('handles an empty round', () => {
-    expect(summarizeRound([], 0, true)).toEqual({ answered: 0, wrong: 0, accuracy: null, medianMs: null, slowest: [], weighted: true });
+    expect(summarizeRound([], 0)).toEqual({ answered: 0, wrong: 0, accuracy: null, medianMs: null, slowest: [] });
   });
 });
 

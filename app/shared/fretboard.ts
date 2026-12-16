@@ -245,16 +245,17 @@ export const PER_NOTE = 4;
 export const MIN_COPIES = 1;
 export const MAX_COPIES = 8;
 
-/** First round: every note the same number of times. */
+/** Every note the same number of times. */
 export function evenCounts(pcs: readonly number[], perNote = PER_NOTE): Map<number, number> {
   return new Map(pcs.map((pc) => [pc, perNote]));
 }
 
 /**
- * Later rounds: the bag keeps its size (`perNote` per note on average), but each
+ * Every bag: the bag keeps its size (`perNote` per note on average), but each
  * note gets copies in proportion to how much it needs work: its average time
  * relative to the other notes, raised by its error rate (a note missed half the
- * time counts double). Notes never tried count as weak. Every note keeps at
+ * time counts double). Notes never tried count as weak, so with no history at
+ * all every note gets the same share. Every note keeps at
  * least MIN_COPIES and at most MAX_COPIES, and no note gets so many that the
  * bag can't be ordered without a back-to-back repeat (see capForNoRepeats;
  * `lastPc` is the note asked just before the bag).
@@ -347,11 +348,9 @@ export interface RoundSummary {
   medianMs: number | null;
   /** Up to three notes with the slowest average this round, slowest first. */
   slowest: { pc: number; ms: number }[];
-  /** This round's bag was weighted by the stats. */
-  weighted: boolean;
 }
 
-export function summarizeRound(answers: readonly RoundAnswer[], wrong: number, weighted: boolean): RoundSummary {
+export function summarizeRound(answers: readonly RoundAnswer[], wrong: number): RoundSummary {
   const timed = answers.filter((a) => !a.interrupted);
   const sorted = timed.map((a) => a.responseMs).sort((a, b) => a - b);
   const mid = sorted.length >> 1;
@@ -368,6 +367,5 @@ export function summarizeRound(answers: readonly RoundAnswer[], wrong: number, w
     accuracy: answers.length + wrong ? answers.length / (answers.length + wrong) : null,
     medianMs: sorted.length ? (sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2) : null,
     slowest: means.length > 1 ? means.sort((a, b) => b.ms - a.ms).slice(0, 3) : [],
-    weighted,
   };
 }

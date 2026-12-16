@@ -59,7 +59,7 @@ export const PARAM_META: ParamMeta[] = [
   { key: 'attackSkipMs', group: 'Pitch', label: 'Skip pick noise', unit: 'ms', min: 0, max: 30, step: 0.5,
     help: 'Ignore this much of the attack before measuring pitch.' },
   { key: 'yinThreshold', group: 'Pitch', label: 'Pitch strictness', min: 0.01, max: 0.6, step: 0.01,
-    help: 'Lower is stricter: fewer misreads, but unclear notes may be missed.' },
+    help: 'How cleanly the sound must repeat to count as a pitch (0 = perfectly). Lower is stricter: the default ignores squeaks from sliding your hand along the neck, but may miss notes picked while other strings ring. If you let strings ring (arpeggios, open strings under a melody), try 0.15.' },
   { key: 'confirmations', group: 'Pitch', label: 'Readings that must agree', min: 1, max: 8, step: 1,
     help: 'Consecutive pitch readings that must agree. 1 is fastest; more is safer.' },
   { key: 'hopMs', group: 'Pitch', label: 'Time between readings', unit: 'ms', min: 0.5, max: 20, step: 0.5,
