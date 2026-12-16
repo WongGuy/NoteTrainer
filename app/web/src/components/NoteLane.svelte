@@ -21,6 +21,8 @@
     x: number;
     scale: number;
     opacity: number;
+    /** How far the color has gone from text (0) to sub (1). */
+    mix: number;
     current: boolean;
     done: boolean;
   }
@@ -58,9 +60,13 @@
     if (u <= U_MIN) return u - (SLOPE * u * u) / 2;
     return U_MIN - (SLOPE * U_MIN * U_MIN) / 2 + MIN_SIZE * (u - U_MIN);
   }
-  /** Opacity of a note still to play, also linear; the lane's right edge fades new ones in. */
+  /** Opacity of a note still to play, 10% less per note; the lane's right edge fades new ones in. */
   function opacityAt(u: number): number {
-    return Math.max(0.3, 1 - (0.6 * Math.max(0, u)) / (VISIBLE - 1));
+    return Math.max(0.3, 1 - 0.1 * Math.max(0, u));
+  }
+  /** Color of a note still to play: text at the hit spot, blending to sub by the last one shown. */
+  function mixAt(u: number): number {
+    return Math.min(1, Math.max(0, u / (VISIBLE - 1)));
   }
 
   const motion = new LaneMotion();
@@ -138,7 +144,7 @@
       const scale = sizeAt(u);
       const opacity = done && u < 0 ? Math.min(1, Math.max(0, 1 + u / 0.8)) : opacityAt(u);
       const x = hitX + spacing * offsetAt(u);
-      next.push({ item, x, scale, opacity, current: item.id === motion.head, done });
+      next.push({ item, x, scale, opacity, mix: mixAt(u), current: item.id === motion.head, done });
     }
 
     if (moving || dirty) tiles = next;
@@ -159,6 +165,7 @@
         class:done={t.done}
         style:transform={`translate3d(calc(${t.x.toFixed(2)}px - 50%), 0, 0) scale(${t.scale.toFixed(4)})`}
         style:opacity={t.opacity.toFixed(3)}
+        style:--mix={`${(t.mix * 100).toFixed(1)}%`}
       >
         <div class="root">{t.item.root}</div>
         {#if hasTones}
@@ -227,17 +234,13 @@
     transform-origin: 50% 100%;
     will-change: transform, opacity;
     text-align: center;
-    color: var(--ink-2);
+    /* --mix follows the note's place in the queue every frame, so no transition here. */
+    color: color-mix(in srgb, var(--ink-2) var(--mix, 100%), var(--ink));
     white-space: nowrap;
-  }
-  .item {
-    transition: color 0.3s ease;
-  }
-  .item.current {
-    color: var(--ink);
   }
   .item.done {
     color: var(--good-ink);
+    transition: color 0.3s ease;
   }
   .root {
     font-size: var(--root);
