@@ -16,8 +16,8 @@
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
-  import { PER_NOTE, SPELLINGS, boxPitchClasses, spellings, type Spelling } from '../../../shared/fretboard';
-  import { COLOR_BY, ROUND_LENGTHS, roundLength, type ColorBy, type RoundLength } from '../../../shared/types';
+  import { FRET_COUNTS, PER_NOTE, SPELLINGS, boxPitchClasses, spellings, type Spelling } from '../../../shared/fretboard';
+  import { COLOR_BY, ROUND_LENGTHS, fretCount, roundLength, type ColorBy, type RoundLength } from '../../../shared/types';
 
   const SPELLING_LABEL: Record<Spelling, string> = { both: '♯ and ♭', sharp: '♯', flat: '♭' };
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
@@ -26,6 +26,7 @@
 
   let cfg = $derived(synced.settings.fretboard);
   let inRound = $derived(fret.phase === 'running');
+  let frets = $derived(fretCount(cfg));
   let notes = $derived(boxPitchClasses(cfg.box).length);
   /** The length the next round will have. */
   let length = $derived(roundLength(cfg));
@@ -95,59 +96,6 @@
 </script>
 
 <div class="page">
-  <section class="panel board-panel" aria-label="Fretboard">
-    <div class="head">
-      <div class="title">
-        <h2>Fretboard</h2>
-        <span class="muted">
-          Box: frets {span(cfg.box.loFret, cfg.box.hiFret)} · strings {span(cfg.box.loString, cfg.box.hiString)} · {notes}
-          {notes === 1 ? 'note' : 'notes'}
-          {#if inRound}<span class="lock">(locked during the round)</span>{/if}
-        </span>
-      </div>
-      <div class="controls">
-        <div class="group" role="group" aria-label="Color the squares by">
-          <span class="lbl">Color</span>
-          {#each COLOR_BY as c}
-            <button class="chip" class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
-              >{COLOR_LABEL[c]}</button
-            >
-          {/each}
-        </div>
-        <div class="group" role="group" aria-label="Name black keys as">
-          <span class="lbl">Names</span>
-          {#each SPELLINGS as sp}
-            <button
-              class="chip"
-              class:sel={cfg.spelling === sp}
-              aria-pressed={cfg.spelling === sp}
-              disabled={inRound}
-              onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
-            >
-          {/each}
-        </div>
-        <label class="check" title={inRound ? 'Hidden during a round' : ''}>
-          <input type="checkbox" checked={cfg.showNames} onchange={(e) => setFretboard({ showNames: e.currentTarget.checked })} />
-          Show note names
-        </label>
-      </div>
-    </div>
-
-    <Fretboard
-      box={cfg.box}
-      onBoxChange={(box) => setFretboard({ box })}
-      locked={inRound}
-      cells={fret.cells}
-      colorBy={cfg.colorBy}
-      showNames={cfg.showNames}
-      spelling={cfg.spelling}
-      flash={fret.flash}
-    />
-    {#if fret.loadError}
-      <p class="error" role="alert">Couldn't load your fretboard history: {fret.loadError}</p>
-    {/if}
-  </section>
-
   <DrillStage
     view={boardView}
     started={inRound}
@@ -220,6 +168,71 @@
     {/snippet}
   </DrillStage>
 
+  <section class="panel board-panel" aria-label="Fretboard">
+    <div class="head">
+      <div class="title">
+        <h2>Fretboard</h2>
+        <span class="muted">
+          Box: frets {span(cfg.box.loFret, cfg.box.hiFret)} · strings {span(cfg.box.loString, cfg.box.hiString)} · {notes}
+          {notes === 1 ? 'note' : 'notes'}
+          {#if inRound}<span class="lock">(locked during the round)</span>{/if}
+        </span>
+      </div>
+      <div class="controls">
+        <label class="group" title={inRound ? 'Locked during the round' : ''}>
+          <span class="lbl">Frets</span>
+          <select
+            class="frets"
+            value={frets}
+            disabled={inRound}
+            onchange={(e) => setFretboard({ frets: Number(e.currentTarget.value) })}
+          >
+            {#each FRET_COUNTS as n}<option value={n}>{n}</option>{/each}
+          </select>
+        </label>
+        <div class="group" role="group" aria-label="Color the squares by">
+          <span class="lbl">Color</span>
+          {#each COLOR_BY as c}
+            <button class="chip" class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
+              >{COLOR_LABEL[c]}</button
+            >
+          {/each}
+        </div>
+        <div class="group" role="group" aria-label="Name black keys as">
+          <span class="lbl">Names</span>
+          {#each SPELLINGS as sp}
+            <button
+              class="chip"
+              class:sel={cfg.spelling === sp}
+              aria-pressed={cfg.spelling === sp}
+              disabled={inRound}
+              onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
+            >
+          {/each}
+        </div>
+        <label class="check" title={inRound ? 'Hidden during a round' : ''}>
+          <input type="checkbox" checked={cfg.showNames} onchange={(e) => setFretboard({ showNames: e.currentTarget.checked })} />
+          Show note names
+        </label>
+      </div>
+    </div>
+
+    <Fretboard
+      box={cfg.box}
+      onBoxChange={(box) => setFretboard({ box })}
+      locked={inRound}
+      cells={fret.cells}
+      colorBy={cfg.colorBy}
+      showNames={cfg.showNames}
+      spelling={cfg.spelling}
+      flash={fret.flash}
+      {frets}
+    />
+    {#if fret.loadError}
+      <p class="error" role="alert">Couldn't load your fretboard history: {fret.loadError}</p>
+    {/if}
+  </section>
+
   {#if !account.user && !account.checking}
     <div class="guest-row">
       <p class="guest-note muted">Guest: stats last until you close this tab. <a href="#/login">Sign in</a> to keep them.</p>
@@ -277,6 +290,10 @@
     display: flex;
     align-items: center;
     gap: 0.3rem;
+  }
+  .frets {
+    padding: 0.25rem 0.4rem;
+    font-size: 0.85rem;
   }
   .lbl {
     font-size: 0.8rem;

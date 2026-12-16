@@ -17,6 +17,7 @@ import {
   boxPitchClasses,
   cellForMidi,
   cellKey,
+  fitBox,
   latest,
   spellings,
   statsByPitchClass,
@@ -29,7 +30,7 @@ import {
   type RoundSummary,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
-import { roundLength, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLength } from '../../../shared/types';
+import { fretCount, roundLength, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLength } from '../../../shared/types';
 
 /** A round's time limit, or null for an endless session. */
 export function roundMs(length: RoundLength): number | null {
@@ -75,7 +76,9 @@ export function fretConfig(): FretboardConfig {
 }
 
 export function setFretboard(patch: Partial<FretboardConfig>) {
-  updateSynced({ fretboard: { ...fretConfig(), ...patch } });
+  const next = { ...fretConfig(), ...patch };
+  // Fewer frets shown: slide the box back onto the board.
+  updateSynced({ fretboard: { ...next, box: fitBox(next.box, fretCount(next)) } });
 }
 
 /** The notes of a box as drill roots: each pitch class under the names it may be shown as. */

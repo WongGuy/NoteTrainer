@@ -5,7 +5,6 @@
   // When a pitch stops it, the two squares that would sound that pitch light up.
   // Keyboard: arrows move the box, Shift+arrows resize it.
   import {
-    FRET_COUNT,
     STANDARD_TUNING,
     boxPitchClasses,
     cellKey,
@@ -32,6 +31,7 @@
     showNames,
     spelling,
     flash = null,
+    frets,
   }: {
     box: FretBox;
     onBoxChange: (box: FretBox) => void;
@@ -42,13 +42,16 @@
     showNames: boolean;
     spelling: Spelling;
     flash?: { key: string; seq: number } | null;
+    /** Highest fret drawn; the box stays at or below it. */
+    frets: number;
   } = $props();
 
   const tuning = STANDARD_TUNING;
   const N = tuning.length;
   const strings = Array.from({ length: N }, (_, i) => i + 1);
-  const frets = Array.from({ length: FRET_COUNT + 1 }, (_, f) => f);
+  let fretList = $derived(Array.from({ length: frets + 1 }, (_, f) => f));
   const MARKERS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
+  let markers = $derived([...MARKERS].filter((m) => m <= frets));
   const DOUBLE = new Set([12, 24]);
 
   // Geometry, in viewBox units.
@@ -61,7 +64,7 @@
   const RIGHT = 4;
   const NUT_X = LABEL_W + OPEN_W;
   const NECK_H = N * ROW_H;
-  const W = NUT_X + FRET_COUNT * FRET_W + RIGHT;
+  let W = $derived(NUT_X + frets * FRET_W + RIGHT);
   const H = TOP + NECK_H + NUMS_H;
   const fx = (f: number) => (f === 0 ? LABEL_W : NUT_X + (f - 1) * FRET_W);
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
@@ -128,7 +131,7 @@
   $effect(() => () => clearTimeout(blockedTimer));
 
   function showBlocks(at: FretBox, want: FretBox, move: boolean) {
-    const blocks = pitchBlocks(at, want, move, tuning);
+    const blocks = pitchBlocks(at, want, move, tuning, frets);
     blocked = blocks.length ? { blocks, move } : null;
   }
 
@@ -142,7 +145,7 @@
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;
     const s = clamp(Math.floor((y - TOP) / ROW_H) + 1, 1, N);
-    const f = x < NUT_X ? 0 : clamp(Math.floor((x - NUT_X) / FRET_W) + 1, 1, FRET_COUNT);
+    const f = x < NUT_X ? 0 : clamp(Math.floor((x - NUT_X) / FRET_W) + 1, 1, frets);
     const over = x >= LABEL_W && x < W - RIGHT && y >= TOP && y < TOP + NECK_H;
     return { s, f, over };
   }
@@ -167,14 +170,14 @@
         const ds = c.s - drag.from.s;
         const df = c.f - drag.from.f;
         want = { loString: b.loString + ds, hiString: b.hiString + ds, loFret: b.loFret + df, hiFret: b.hiFret + df };
-        next = shiftBox(b, ds, df, tuning);
+        next = shiftBox(b, ds, df, tuning, frets);
       } else {
         want = { ...b };
         if (drag.kind.includes('w')) want.loFret = Math.min(c.f, b.hiFret);
         if (drag.kind.includes('e')) want.hiFret = Math.max(c.f, b.loFret);
         if (drag.kind.includes('n')) want.loString = Math.min(c.s, b.hiString);
         if (drag.kind.includes('s')) want.hiString = Math.max(c.s, b.loString);
-        next = stepToward(b, want, tuning);
+        next = stepToward(b, want, tuning, frets);
       }
       showBlocks(next, want, drag.kind === 'move');
       if (!same(next, box)) onBoxChange(next);
@@ -208,7 +211,7 @@
     const want = e.shiftKey
       ? { ...box, hiString: box.hiString + ds, hiFret: box.hiFret + df }
       : { loString: box.loString + ds, hiString: box.hiString + ds, loFret: box.loFret + df, hiFret: box.hiFret + df };
-    const next = e.shiftKey ? stepToward(box, want, tuning) : shiftBox(box, ds, df, tuning);
+    const next = e.shiftKey ? stepToward(box, want, tuning, frets) : shiftBox(box, ds, df, tuning, frets);
     showBlocks(next, want, !e.shiftKey);
     clearTimeout(blockedTimer);
     if (blocked) blockedTimer = setTimeout(() => (blocked = null), 2000);
@@ -269,12 +272,12 @@
     onpointercancel={release}
     onpointerleave={() => (hover = null)}
     role="group"
-    aria-label={`Fretboard, open string to fret ${FRET_COUNT}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}`}
+    aria-label={`Fretboard, open string to fret ${frets}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}`}
   >
     <!-- Neck (the open-string column stays on the plain surface, left of the nut). -->
     <g aria-hidden="true">
-      <rect x={NUT_X} y={TOP} width={FRET_COUNT * FRET_W} height={NECK_H} class="neck" />
-      {#each [...MARKERS] as m}
+      <rect x={NUT_X} y={TOP} width={frets * FRET_W} height={NECK_H} class="neck" />
+      {#each markers as m}
         {#if DOUBLE.has(m)}
           <circle cx={fx(m) + FRET_W / 2} cy={sy(2) + ROW_H} r="5" class="inlay" />
           <circle cx={fx(m) + FRET_W / 2} cy={sy(5)} r="5" class="inlay" />
@@ -282,7 +285,7 @@
           <circle cx={fx(m) + FRET_W / 2} cy={sy(4)} r="5" class="inlay" />
         {/if}
       {/each}
-      {#each frets.slice(1) as f}
+      {#each fretList.slice(1) as f}
         <line x1={fx(f) + FRET_W} x2={fx(f) + FRET_W} y1={TOP} y2={TOP + NECK_H} class="wire" />
       {/each}
       {#each strings as s}
@@ -300,7 +303,7 @@
 
       <!-- Squares. -->
       {#each strings as s}
-        {#each frets as f}
+        {#each fretList as f}
           {@const st = cells[cellKey(s, f)]}
           {@const k = step(st)}
           {@const dark = k != null && k >= DARK_TEXT_FROM}
@@ -330,7 +333,7 @@
       {/if}
 
       <!-- Fret numbers. -->
-      {#each frets as f}
+      {#each fretList as f}
         <text x={fx(f) + fw(f) / 2} y={TOP + NECK_H + 16} class="fnum" class:marker={MARKERS.has(f)}>{f}</text>
       {/each}
     </g>

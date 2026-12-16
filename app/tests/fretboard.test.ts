@@ -10,6 +10,7 @@ import {
   cellForMidi,
   cellKey,
   evenCounts,
+  fitBox,
   pitchAt,
   pitchBlocks,
   repeatedPitches,
@@ -25,7 +26,7 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
-import { isFretboardConfig, DEFAULT_FRETBOARD, roundLength } from '../shared/types';
+import { isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength } from '../shared/types';
 import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
 const box = (loString: number, hiString: number, loFret: number, hiFret: number): FretBox => ({ loString, hiString, loFret, hiFret });
@@ -285,6 +286,24 @@ describe('settings', () => {
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: 2 })).toBe(false);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: '1' })).toBe(false);
     expect(roundLength(DEFAULT_FRETBOARD)).toBe(1);
+  });
+
+  it('takes a fret count of 12, 19, 20, 21, 22 or 24, and reads a missing one as 22', () => {
+    expect(fretCount(DEFAULT_FRETBOARD)).toBe(22);
+    for (const frets of [12, 19, 20, 21, 22, 24]) {
+      expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, frets })).toBe(true);
+      expect(fretCount({ ...DEFAULT_FRETBOARD, frets })).toBe(frets);
+    }
+    for (const frets of [11, 15, 18, 23, 25, 21.5, '22']) expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, frets })).toBe(false);
+  });
+
+  it('slides the box back onto a shorter neck, keeping its size and no repeats', () => {
+    const b = box(1, 6, 20, 23);
+    expect(fitBox(b, 24)).toBe(b);
+    const fitted = fitBox(b, 22);
+    expect(fitted).toEqual(box(1, 6, 19, 22));
+    expect(validBox(fitted, undefined, 22)).toBe(true);
+    expect(shiftBox(fitted, 0, 3, undefined, 22)).toEqual(fitted); // already at the last fret shown
   });
 });
 

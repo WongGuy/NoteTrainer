@@ -6,8 +6,16 @@ import { FLAT_NAMES, SHARP_NAMES, mod12 } from './theory';
 
 /** Open-string MIDI pitches from the lowest string up: E2 A2 D3 G3 B3 E4. */
 export const STANDARD_TUNING: readonly number[] = [40, 45, 50, 55, 59, 64];
-/** Highest fret drawn and drillable (fret 0 is the open string). */
+/** Most frets the board can show (fret 0 is the open string). */
 export const FRET_COUNT = 24;
+/** Fret counts the user can pick for the board, the largest being FRET_COUNT. */
+export const FRET_COUNTS: readonly number[] = [12, 19, 20, 21, 22, 24];
+/** Frets shown until the user picks a number. */
+export const DEFAULT_FRETS = 22;
+
+export function isFretCount(v: unknown): v is number {
+  return typeof v === 'number' && FRET_COUNTS.includes(v);
+}
 
 /**
  * A rectangle of the neck, edges included. Strings are numbered as guitarists
@@ -81,6 +89,18 @@ export function repeatedPitches(box: FretBox, tuning: readonly number[] = STANDA
 
 export function isFretBox(v: unknown): v is FretBox {
   return !!v && typeof v === 'object' && validBox(v as FretBox);
+}
+
+/**
+ * Slide the box toward the nut until it ends at or below fret `frets`, keeping
+ * its size. A sideways shift raises every pitch by the same amount, so a box
+ * with no repeated pitch stays that way. Returns the same box if it already fits.
+ */
+export function fitBox(box: FretBox, frets: number): FretBox {
+  const over = box.hiFret - frets;
+  if (over <= 0) return box;
+  const d = Math.min(over, box.loFret);
+  return { ...box, loFret: box.loFret - d, hiFret: box.hiFret - d };
 }
 
 /** The square inside the box that sounds this pitch, if any. */

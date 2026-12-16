@@ -1,6 +1,6 @@
 // Records exchanged between the web app and the Worker.
 
-import { DEFAULT_BOX, isFretBox, isSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
+import { DEFAULT_BOX, DEFAULT_FRETS, isFretBox, isFretCount, isSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
 
 /** Which drill a record comes from. Records made before the fretboard drill have none: chord tones. */
 export const DRILL_MODES = ['chords', 'fretboard'] as const;
@@ -41,6 +41,12 @@ export interface FretboardConfig {
   showNames: boolean;
   /** How long a round lasts. Added later: missing means one minute (see roundLength). */
   length?: RoundLength;
+  /** Frets drawn on the board. Added later: missing means DEFAULT_FRETS (see fretCount). */
+  frets?: number;
+}
+
+export function fretCount(c: FretboardConfig): number {
+  return isFretCount(c.frets) ? c.frets : DEFAULT_FRETS;
 }
 
 /** Round lengths in minutes, or endless (no timer). */
@@ -66,7 +72,8 @@ export function isFretboardConfig(v: unknown): v is FretboardConfig {
     typeof c.colorBy === 'string' &&
     (COLOR_BY as readonly string[]).includes(c.colorBy) &&
     typeof c.showNames === 'boolean' &&
-    (c.length === undefined || isRoundLength(c.length))
+    (c.length === undefined || isRoundLength(c.length)) &&
+    (c.frets === undefined || isFretCount(c.frets))
   );
 }
 

@@ -5,7 +5,8 @@ import { api } from './api';
 import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
-import { DEFAULT_SYNCED, type SyncedSettings } from '../../../shared/types';
+import { fitBox } from '../../../shared/fretboard';
+import { DEFAULT_SYNCED, fretCount, type SyncedSettings } from '../../../shared/types';
 
 export type InputSelection =
   | { kind: 'browser'; deviceId: string; label: string; channel: number }
@@ -57,8 +58,15 @@ export function resetParams(sel: InputSelection | null) {
   save('nt.params', local.params);
 }
 
+/** Fill in defaults and keep the practice box on the frets shown (saved boxes may predate the fret count). */
+function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
+  const s = { ...DEFAULT_SYNCED, ...saved };
+  const box = fitBox(s.fretboard.box, fretCount(s.fretboard));
+  return box === s.fretboard.box ? s : { ...s, fretboard: { ...s.fretboard, box } };
+}
+
 export const synced = $state({
-  settings: { ...DEFAULT_SYNCED, ...load<Partial<SyncedSettings>>('nt.synced', {}) },
+  settings: withDefaults(load<Partial<SyncedSettings>>('nt.synced', {})),
   updatedAt: load<number>('nt.syncedAt', 0),
 });
 
@@ -90,7 +98,7 @@ async function pushSynced() {
 export async function loadSynced(preferServer = false) {
   const res = await api<{ settings: SyncedSettings | null; updatedAt: number }>('GET', '/api/settings');
   if (res.settings && (preferServer || res.updatedAt >= synced.updatedAt)) {
-    synced.settings = { ...DEFAULT_SYNCED, ...res.settings };
+    synced.settings = withDefaults(res.settings);
     synced.updatedAt = res.updatedAt;
     save('nt.synced', synced.settings);
     save('nt.syncedAt', synced.updatedAt);
