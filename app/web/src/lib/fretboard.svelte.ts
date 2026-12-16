@@ -1,4 +1,5 @@
-// The Fretboard drill: timed rounds (1, 3 or 5 minutes) or an endless session of
+// The Fretboard drill: timed rounds (1, 3 or 5 minutes), rounds of a set number
+// of right notes, or an endless session of
 // single notes inside a box on the neck. Every answer updates its square's
 // rolling stats (newest 30 tries). Every bag, timed or endless and the first one
 // included, is weighted by those stats as they stand when the bag is drawn,
@@ -34,17 +35,22 @@ import {
   type Spelling,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
-import { fretCount, roundLength, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLength } from '../../../shared/types';
+import { fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLimit } from '../../../shared/types';
 
-/** A round's time limit, or null for an endless session. */
-export function roundMs(length: RoundLength): number | null {
-  return length === 'endless' ? null : length * 60_000;
+/** A round's time limit, or null for a notes or endless session. */
+export function roundMs(limit: RoundLimit): number | null {
+  return limit.goal === 'time' ? limit.length * 60_000 : null;
+}
+
+/** A round's number of right notes, or null for a timed or endless session. */
+export function noteGoal(limit: RoundLimit): number | null {
+  return limit.goal === 'notes' ? limit.length : null;
 }
 
 /** A finished round or session: the summary plus how it ran. */
 export type RoundResult = RoundSummary & {
-  length: RoundLength;
-  /** Ended from the pause screen before the time was up (always, for endless). */
+  limit: RoundLimit;
+  /** Ended from the pause screen before the time was up or the notes were played (always, for endless). */
   early: boolean;
   /** Time spent playing (pauses left out). */
   activeMs: number;
@@ -57,8 +63,10 @@ const GRACE_MS = 150;
 
 export const fret = $state({
   phase: 'idle' as 'idle' | 'running' | 'done',
-  /** The current (or last) round's length, fixed when it starts. */
-  length: 1 as RoundLength,
+  /** The current (or last) round's limit, fixed when it starts. */
+  limit: { goal: 'time', length: 1 } as RoundLimit,
+  /** Right notes so far in the round. */
+  right: 0,
   /** Time left in a timed round. */
   msLeft: 60_000,
   /** Time played so far (shown by endless sessions). */
@@ -172,7 +180,7 @@ export const board = new DrillSession(
   {
     accepts: (ev) => {
       if (fret.phase !== 'running') return false;
-      const limit = roundMs(fret.length);
+      const limit = roundMs(fret.limit);
       if (limit != null && board.engine.activeMs(ev.pluckMs) > limit) {
         endRound(false);
         return false;
@@ -185,6 +193,9 @@ export const board = new DrillSession(
       if (out.kind === 'correct') {
         const a = out.attempt;
         roundEvents.push({ t, name: a.root, midi: a.midi ?? 0, ok: true, ms: a.responseMs, interrupted: a.interrupted });
+        fret.right++;
+        const goal = noteGoal(fret.limit);
+        if (goal != null && fret.right >= goal) endRound(false);
       } else if (out.kind === 'wrong') {
         roundEvents.push({ t, name: out.target.root, midi: out.midi, ok: false });
       }
@@ -204,7 +215,8 @@ export function startOrResume() {
     return;
   }
   if (!canStart()) return;
-  fret.length = roundLength(fretConfig());
+  fret.limit = roundLimit(fretConfig());
+  fret.right = 0;
   roundBox = { ...fretConfig().box };
   roundSpelling = fretConfig().spelling;
   roundEvents = [];
@@ -212,7 +224,7 @@ export function startOrResume() {
   board.resetSession();
   board.start();
   fret.phase = 'running';
-  fret.msLeft = roundMs(fret.length) ?? 0;
+  fret.msLeft = roundMs(fret.limit) ?? 0;
   fret.msPlayed = 0;
 }
 
@@ -224,15 +236,15 @@ export function endSession() {
 function endRound(early: boolean) {
   if (fret.phase !== 'running') return;
   board.suspend();
-  const limit = roundMs(fret.length);
+  const limit = roundMs(fret.limit);
   const played = board.engine.activeMs(performance.now());
   fret.phase = 'done';
   fret.msLeft = 0;
   fret.msPlayed = limit == null ? played : Math.min(played, limit);
   fret.summary = {
     ...summarizeRound(roundEvents, fret.msPlayed),
-    length: fret.length,
-    early: early || limit == null,
+    limit: fret.limit,
+    early: early || fret.limit.goal === 'endless',
     activeMs: fret.msPlayed,
     box: { ...roundBox },
     spelling: roundSpelling,
@@ -243,7 +255,7 @@ setInterval(() => {
   if (fret.phase !== 'running' || !board.hasEngine) return;
   const used = board.engine.activeMs(performance.now());
   fret.msPlayed = used;
-  const limit = roundMs(fret.length);
+  const limit = roundMs(fret.limit);
   if (limit == null) return;
   fret.msLeft = Math.max(0, limit - used);
   if (used >= limit + GRACE_MS) endRound(false);

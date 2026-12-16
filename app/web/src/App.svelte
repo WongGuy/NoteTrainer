@@ -3,7 +3,7 @@
   import { api, ApiError } from './lib/api';
   import { account } from './lib/account.svelte';
   import { clearSyncedCache, loadSynced, synced } from './lib/settings.svelte';
-  import { applyTheme, themeOf } from './lib/themes';
+  import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged } from './lib/fretboard.svelte';
@@ -31,7 +31,7 @@
   /** Where to go back to after signing in. */
   let returnTo = $state<Route>('fretboard');
 
-  $effect(() => applyTheme(themeOf(synced.settings.theme)));
+  $effect(() => applyTheme(activeTheme(synced.settings)));
 
   function readRoute(): Route {
     const raw = location.hash.replace(/^#\/?/, '');

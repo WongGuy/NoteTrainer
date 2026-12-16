@@ -3,23 +3,21 @@
 // extra error) plus `good`, the color of a right answer. app.css maps the
 // app's own color names onto these; nothing else in the app picks colors.
 
-import { DEFAULT_THEME, isThemeId, type ThemeId } from '../../../shared/types';
+import {
+  DEFAULT_THEME,
+  THEME_COLOR_KEYS,
+  isThemeColors,
+  isThemeId,
+  type SyncedSettings,
+  type ThemeColors,
+  type ThemeId,
+} from '../../../shared/types';
 import { ai } from '../../../shared/ai';
 
-export interface Theme {
+export interface Theme extends ThemeColors {
   name: string;
   /** Light themes need a different color-scheme for form controls and scrollbars. */
   light: boolean;
-  bg: string;
-  main: string;
-  caret: string;
-  sub: string;
-  subAlt: string;
-  text: string;
-  error: string;
-  errorExtra: string;
-  /** A right answer. */
-  good: string;
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
@@ -69,6 +67,41 @@ export const THEMES: Record<ThemeId, Theme> = {
 };
 
 export const themeOf = (id: unknown): Theme => THEMES[isThemeId(id) ? id : DEFAULT_THEME];
+
+/** Just the colors of a theme. */
+export const colorsOf = (t: Theme): ThemeColors =>
+  Object.fromEntries(THEME_COLOR_KEYS.map((k) => [k, t[k]])) as ThemeColors;
+
+/** The user's own colors as a theme: light when black text reads better than white on its background. */
+export const customTheme = (c: ThemeColors): Theme => ({
+  ...c,
+  name: ai('Custom'),
+  light: contrast(c.bg, '#000000') > contrast(c.bg, '#ffffff'),
+});
+
+/** The theme the settings pick (a custom choice with no saved colors falls back to the default). */
+export const activeTheme = (s: Pick<SyncedSettings, 'theme' | 'customTheme'>): Theme =>
+  s.theme === 'custom' && s.customTheme ? customTheme(s.customTheme) : themeOf(s.theme);
+
+// --- Sharing ---------------------------------------------------------------
+// A custom theme travels in a link as ?theme=323437-e2b714-..., the colors in
+// THEME_COLOR_KEYS order.
+
+export const shareLink = (c: ThemeColors) =>
+  `${location.origin}${location.pathname}?theme=${THEME_COLOR_KEYS.map((k) => c[k].slice(1)).join('-')}#/settings`;
+
+export function parseShared(param: string | null): ThemeColors | null {
+  const parts = param?.toLowerCase().split('-') ?? [];
+  const c = Object.fromEntries(THEME_COLOR_KEYS.map((k, i) => [k, `#${parts[i]}`]));
+  return parts.length === THEME_COLOR_KEYS.length && isThemeColors(c) ? c : null;
+}
+
+/** Read typed text as a #rrggbb color ("#abc", "ABC123" and so on), or null. */
+export function parseHex(text: string): string | null {
+  let h = text.trim().toLowerCase().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/.test(h)) h = [...h].map((x) => x + x).join('');
+  return /^[0-9a-f]{6}$/.test(h) ? `#${h}` : null;
+}
 
 // --- Heat ramp -------------------------------------------------------------
 // The fretboard colors squares on a 7-step ramp from the main color (fast,

@@ -6,8 +6,8 @@ import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, toSpelling } from '../../../shared/fretboard';
-import { DEFAULT_SYNCED, fretCount, type SyncedSettings, type ThemeId } from '../../../shared/types';
-import { applyTheme, themeOf } from './themes';
+import { DEFAULT_SYNCED, fretCount, type SyncedSettings, type ThemeChoice, type ThemeColors } from '../../../shared/types';
+import { activeTheme, applyTheme, parseShared } from './themes';
 
 export type InputSelection =
   | { kind: 'browser'; deviceId: string; label: string; channel: number }
@@ -75,11 +75,13 @@ export const synced = $state({
   updatedAt: load<number>('nt.syncedAt', 0),
 });
 
-// Color the page before the first paint (App.svelte follows later changes).
-applyTheme(themeOf(synced.settings.theme));
-
-export function setTheme(theme: ThemeId) {
+export function setTheme(theme: ThemeChoice) {
   updateSynced({ theme });
+}
+
+/** Use these colors as the custom theme (and switch to it). */
+export function setCustomTheme(customTheme: ThemeColors) {
+  updateSynced({ theme: 'custom', customTheme });
 }
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,6 +94,21 @@ export function updateSynced(patch: Partial<SyncedSettings>) {
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(pushSynced, 800);
 }
+
+// A shared theme link (?theme=...) becomes this user's custom theme. The
+// address loses the parameter so a reload doesn't apply it again.
+{
+  const url = new URL(location.href);
+  const shared = parseShared(url.searchParams.get('theme'));
+  if (url.searchParams.has('theme')) {
+    url.searchParams.delete('theme');
+    history.replaceState(history.state, '', url);
+  }
+  if (shared) setCustomTheme(shared);
+}
+
+// Color the page before the first paint (App.svelte follows later changes).
+applyTheme(activeTheme(synced.settings));
 
 async function pushSynced() {
   if (isGuest()) return; // guests keep these on this computer only
@@ -111,7 +128,11 @@ export async function loadSynced(preferServer = false) {
   const res = await api<{ settings: SyncedSettings | null; updatedAt: number }>('GET', '/api/settings');
   if (res.settings && (preferServer || res.updatedAt >= synced.updatedAt)) {
     // An account saved before themes existed keeps the theme in use here.
-    synced.settings = withDefaults({ ...res.settings, theme: res.settings.theme ?? synced.settings.theme });
+    synced.settings = withDefaults({
+      ...res.settings,
+      theme: res.settings.theme ?? synced.settings.theme,
+      customTheme: res.settings.customTheme ?? synced.settings.customTheme,
+    });
     synced.updatedAt = res.updatedAt;
     save('nt.synced', synced.settings);
     save('nt.syncedAt', synced.updatedAt);
@@ -126,10 +147,11 @@ export async function loadSynced(preferServer = false) {
  * stays: the page shouldn't change color under the user as they sign out.
  */
 export function clearSyncedCache() {
-  const theme = synced.settings.theme;
-  synced.settings = theme ? { ...DEFAULT_SYNCED, theme } : DEFAULT_SYNCED;
+  const { theme, customTheme } = synced.settings;
+  const kept = { ...(theme && { theme }), ...(customTheme && { customTheme }) };
+  synced.settings = { ...DEFAULT_SYNCED, ...kept };
   synced.updatedAt = 0;
   localStorage.removeItem('nt.syncedAt');
-  if (theme) save('nt.synced', { theme });
+  if (theme || customTheme) save('nt.synced', kept);
   else localStorage.removeItem('nt.synced');
 }

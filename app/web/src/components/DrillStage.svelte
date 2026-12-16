@@ -201,6 +201,7 @@
     gap: 0.35rem;
     min-width: 16rem;
     padding: 1.1rem 2.5rem 0.9rem;
+    margin: 1.6rem 0;
   }
   .start-label {
     font-size: 1.8rem;

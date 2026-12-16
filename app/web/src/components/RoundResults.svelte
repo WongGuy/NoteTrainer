@@ -3,6 +3,7 @@
   // accuracy big on the left, speed over the round beside them, a row of smaller
   // stats under both, and the notes asked in order behind a toggle (hidden for
   // each new result).
+  import { ai } from '../../../shared/ai';
   import type { RoundResult } from '../lib/fretboard.svelte';
   import type { Spelling } from '../../../shared/fretboard';
   import { pcName } from '../../../shared/theory';
@@ -168,7 +169,13 @@
   <div class="row">
     <div class="stat">
       <span class="k">session</span>
-      <span class="sub">{result.length === 'endless' ? 'endless' : `${result.length} min`}</span>
+      <span class="sub"
+        >{result.limit.goal === 'endless'
+          ? 'endless'
+          : result.limit.goal === 'time'
+            ? `${result.limit.length} min`
+            : ai(`${result.limit.length} notes`)}</span
+      >
       <span class="sub">{SPELLING_WORDS[result.spelling]}</span>
       <span class="sub">frets {span(result.box.loFret, result.box.hiFret)} · strings {strings(result.box.loString, result.box.hiString)}</span>
     </div>
@@ -189,7 +196,7 @@
     <div class="stat">
       <span class="k">time</span>
       <span class="v num">{clock(Math.round(result.activeMs / 1000))}</span>
-      {#if result.early && result.length !== 'endless'}<span class="sub muted">ended early</span>{/if}
+      {#if result.early && result.limit.goal !== 'endless'}<span class="sub muted">ended early</span>{/if}
     </div>
   </div>
 

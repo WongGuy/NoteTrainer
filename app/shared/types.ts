@@ -39,8 +39,13 @@ export interface FretboardConfig {
   colorBy: ColorBy;
   /** Print note names on the squares (never during a round). */
   showNames: boolean;
-  /** How long a round lasts. Added later: missing means one minute (see roundLength). */
-  length?: RoundLength;
+  /** How long a timed round lasts. Added later: missing means one minute (see roundLength).
+   *  Saved as 'endless' (with no goal) before Endless became a goal of its own. */
+  length?: RoundLength | 'endless';
+  /** What ends a session: the clock, a number of right notes, or nothing. Added later: missing means time (see roundLimit). */
+  goal?: RoundGoal;
+  /** Right notes in a notes session. Added later: missing means the first of NOTE_COUNTS (see roundLimit). */
+  notes?: NoteCount;
   /** Frets drawn on the board. Added later: missing means DEFAULT_FRETS (see fretCount). */
   frets?: number;
   /** Split black-key squares into a sharp half and a flat half, each with its own stats. Added later: missing means off. */
@@ -51,8 +56,8 @@ export function fretCount(c: FretboardConfig): number {
   return isFretCount(c.frets) ? c.frets : DEFAULT_FRETS;
 }
 
-/** Round lengths in minutes, or endless (no timer). */
-export const ROUND_LENGTHS = [1, 3, 5, 'endless'] as const;
+/** Timed round lengths in minutes. */
+export const ROUND_LENGTHS = [1, 3, 5] as const;
 export type RoundLength = (typeof ROUND_LENGTHS)[number];
 
 export function isRoundLength(v: unknown): v is RoundLength {
@@ -61,6 +66,32 @@ export function isRoundLength(v: unknown): v is RoundLength {
 
 export function roundLength(c: FretboardConfig): RoundLength {
   return isRoundLength(c.length) ? c.length : 1;
+}
+
+/** What ends a session: its time limit, a number of right notes, or only End session. */
+export const ROUND_GOALS = ['time', 'notes', 'endless'] as const;
+export type RoundGoal = (typeof ROUND_GOALS)[number];
+
+export function isRoundGoal(v: unknown): v is RoundGoal {
+  return (ROUND_GOALS as readonly unknown[]).includes(v);
+}
+
+/** Notes sessions: right notes to play. */
+export const NOTE_COUNTS = [25, 50, 100] as const;
+export type NoteCount = (typeof NOTE_COUNTS)[number];
+
+export function isNoteCount(v: unknown): v is NoteCount {
+  return (NOTE_COUNTS as readonly unknown[]).includes(v);
+}
+
+/** How a session ends: after minutes, after right notes, or never. */
+export type RoundLimit = { goal: 'time'; length: RoundLength } | { goal: 'notes'; length: NoteCount } | { goal: 'endless' };
+
+export function roundLimit(c: FretboardConfig): RoundLimit {
+  const goal = c.goal ?? (c.length === 'endless' ? 'endless' : 'time');
+  if (goal === 'endless') return { goal };
+  if (goal === 'notes') return { goal, length: isNoteCount(c.notes) ? c.notes : NOTE_COUNTS[0] };
+  return { goal, length: roundLength(c) };
 }
 
 export const DEFAULT_FRETBOARD: FretboardConfig = { box: DEFAULT_BOX, spelling: 'all', colorBy: 'speed', showNames: false };
@@ -74,7 +105,9 @@ export function isFretboardConfig(v: unknown): v is FretboardConfig {
     typeof c.colorBy === 'string' &&
     (COLOR_BY as readonly string[]).includes(c.colorBy) &&
     typeof c.showNames === 'boolean' &&
-    (c.length === undefined || isRoundLength(c.length)) &&
+    (c.length === undefined || c.length === 'endless' || isRoundLength(c.length)) &&
+    (c.goal === undefined || isRoundGoal(c.goal)) &&
+    (c.notes === undefined || isNoteCount(c.notes)) &&
     (c.frets === undefined || isFretCount(c.frets)) &&
     (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean')
   );
@@ -90,7 +123,9 @@ export interface SyncedSettings {
   autoPause: boolean;
   autoPauseSec: number;
   /** Added later: older saved settings leave it out (the default applies). */
-  theme?: ThemeId;
+  theme?: ThemeChoice;
+  /** The user's own colors, used when `theme` is 'custom'. */
+  customTheme?: ThemeColors;
 }
 
 /** Color themes (their colors live in web/src/lib/themes.ts). */
@@ -98,6 +133,20 @@ export const THEME_IDS = ['monkeytype', 'car_bumper', 'pickled_onion'] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 export const DEFAULT_THEME: ThemeId = 'monkeytype';
 export const isThemeId = (v: unknown): v is ThemeId => (THEME_IDS as readonly unknown[]).includes(v);
+/** A preset, or the user's own colors (`customTheme`). */
+export type ThemeChoice = ThemeId | 'custom';
+export const isThemeChoice = (v: unknown): v is ThemeChoice => v === 'custom' || isThemeId(v);
+
+/** The colors every theme sets, in Monkeytype's order (plus `good`). */
+export const THEME_COLOR_KEYS = ['bg', 'main', 'caret', 'sub', 'subAlt', 'text', 'error', 'errorExtra', 'good'] as const;
+export type ThemeColorKey = (typeof THEME_COLOR_KEYS)[number];
+export type ThemeColors = Record<ThemeColorKey, string>;
+export const isHexColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
+export function isThemeColors(v: unknown): v is ThemeColors {
+  if (!v || typeof v !== 'object') return false;
+  const c = v as Record<string, unknown>;
+  return Object.keys(c).length === THEME_COLOR_KEYS.length && THEME_COLOR_KEYS.every((k) => isHexColor(c[k]));
+}
 
 export const AUTO_PAUSE_MIN_SEC = 2;
 export const AUTO_PAUSE_MAX_SEC = 60;

@@ -27,7 +27,7 @@
   } from '../../../shared/fretboard';
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
   import type { ColorBy } from '../../../shared/types';
-  import { HEAT_STEPS, heatOf, themeOf } from '../lib/themes';
+  import { HEAT_STEPS, activeTheme, heatOf } from '../lib/themes';
   import { synced } from '../lib/settings.svelte';
 
   let {
@@ -79,6 +79,8 @@
   const NUT_X = LABEL_W + OPEN_W;
   const NECK_H = N * ROW_H;
   let W = $derived(NUT_X + frets * FRET_W + RIGHT);
+  /** Width of a 20-fret board: its height is the tallest the board gets, so fewer frets only make it narrower. */
+  const MAX_H_W = NUT_X + 20 * FRET_W + RIGHT;
   const H = TOP + NECK_H + NUMS_H;
   const fx = (f: number) => (f === 0 ? LABEL_W : NUT_X + (f - 1) * FRET_W);
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
@@ -88,7 +90,7 @@
   // background: the brighter and more saturated, the faster / more accurate.
   const STEPS = Array.from({ length: HEAT_STEPS }, (_, i) => `var(--heat-${i})`);
   /** Per step: text on it in the background color (otherwise the text color). */
-  let BG_INK = $derived(heatOf(themeOf(synced.settings.theme)).bgInk);
+  let BG_INK = $derived(heatOf(activeTheme(synced.settings)).bgInk);
   /**
    * A square with fewer than a full window of tries is filled faintly: its color
    * is only a first guess. Faint fills stay dark enough for white text.
@@ -357,6 +359,7 @@
   <svg
     bind:this={svgEl}
     viewBox={`0 0 ${W} ${H}`}
+    style:width={`${Math.min(100, (100 * W) / MAX_H_W)}%`}
     class:dragging={drag}
     onpointermove={onMove}
     onpointerup={release}
@@ -617,6 +620,7 @@
     display: block;
     width: 100%;
     height: auto;
+    margin: 0 auto;
     user-select: none;
     touch-action: none;
   }

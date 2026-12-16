@@ -132,6 +132,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await page.getByRole('button', { name: 'Toggle note history' }).click();
     await expect(page.locator('.results .note')).toHaveCount(3);
     // Back to one-minute rounds for the next run.
+    await page.getByRole('button', { name: 'Time', exact: true }).click();
     await page.getByRole('group', { name: 'Session length in minutes' }).getByRole('button', { name: '1', exact: true }).click();
   } finally {
     g.close();

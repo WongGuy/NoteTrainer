@@ -11,6 +11,7 @@
     resetParams,
     setHelperPort,
     setInput,
+    setCustomTheme,
     setParam,
     setTheme,
     synced,
@@ -20,8 +21,8 @@
   import Meter from '../components/Meter.svelte';
   import Scope from '../components/Scope.svelte';
   import { midiName } from '../../../shared/theory';
-  import { DEFAULT_THEME, THEME_IDS } from '../../../shared/types';
-  import { THEMES } from '../lib/themes';
+  import { DEFAULT_THEME, THEME_COLOR_KEYS, THEME_IDS, type ThemeColorKey } from '../../../shared/types';
+  import { THEMES, activeTheme, colorsOf, parseHex, shareLink } from '../lib/themes';
   import { AUTO_PAUSE_MAX_SEC, AUTO_PAUSE_MIN_SEC } from '../../../shared/types';
 
   let source = $state<'browser' | 'helper'>(local.input?.kind ?? 'browser');
@@ -108,6 +109,40 @@
   function setAutoPauseSec(v: number) {
     if (!Number.isFinite(v)) return;
     updateSynced({ autoPauseSec: Math.min(AUTO_PAUSE_MAX_SEC, Math.max(AUTO_PAUSE_MIN_SEC, Math.round(v))) });
+  }
+
+  // Custom theme
+  const COLOR_LABEL: Record<ThemeColorKey, string> = {
+    bg: ai('background'),
+    main: ai('main'),
+    caret: ai('caret'),
+    sub: ai('sub'),
+    subAlt: ai('sub alt'),
+    text: ai('text'),
+    error: ai('error'),
+    errorExtra: ai('extra error'),
+    good: ai('correct'),
+  };
+  let custom = $derived(synced.settings.customTheme ?? colorsOf(activeTheme(synced.settings)));
+  let customOn = $derived(synced.settings.theme === 'custom');
+  let copied = $state(false);
+  /** The link, shown when the clipboard can't be written. */
+  let linkText = $state('');
+
+  function setColor(k: ThemeColorKey, v: string) {
+    setCustomTheme({ ...custom, [k]: v });
+  }
+
+  async function copyLink() {
+    const link = shareLink(custom);
+    try {
+      await navigator.clipboard.writeText(link);
+      linkText = '';
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {
+      linkText = link;
+    }
   }
 
   const groups = [ai('Picks'), ai('Pitch'), ai('Range'), ai('Safety net')] as const;
@@ -392,7 +427,56 @@
           <span class="dots" aria-hidden="true"><i style:background={t.main}></i><i style:background={t.sub}></i><i style:background={t.text}></i></span>
         </button>
       {/each}
+      <button
+        class="theme"
+        class:on={customOn}
+        aria-pressed={customOn}
+        style:--t-bg={custom.bg}
+        style:--t-main={custom.main}
+        style:--t-sub={custom.sub}
+        style:--t-text={custom.text}
+        onclick={() => setCustomTheme(custom)}
+      >
+        <span class="theme-name">{ai('Custom')}</span>
+        <span class="dots" aria-hidden="true"><i style:background={custom.main}></i><i style:background={custom.sub}></i><i style:background={custom.text}></i></span>
+      </button>
     </div>
+    {#if customOn}
+      <div class="colors">
+        {#each THEME_COLOR_KEYS as k}
+          <div class="color">
+            <span>{COLOR_LABEL[k]}</span>
+            <div class="pick">
+              <input type="color" value={custom[k]} oninput={(e) => setColor(k, e.currentTarget.value)} aria-label={COLOR_LABEL[k]} />
+              <input
+                type="text"
+                value={custom[k]}
+                maxlength="7"
+                spellcheck="false"
+                aria-label={ai(`${COLOR_LABEL[k]} hex`)}
+                onchange={(e) => {
+                  const v = parseHex(e.currentTarget.value);
+                  if (v) setColor(k, v);
+                  e.currentTarget.value = v ?? custom[k];
+                }}
+              />
+            </div>
+          </div>
+        {/each}
+      </div>
+      <div class="form">
+        <span class="seg" role="group" aria-label={ai('Load preset')}>
+          {#each THEME_IDS as id}
+            <button onclick={() => setCustomTheme(colorsOf(THEMES[id]))}>{THEMES[id].name}</button>
+          {/each}
+        </span>
+        <button onclick={copyLink}>{copied ? ai('Copied') : ai('Copy Link')}</button>
+        {#if linkText}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="link" readonly value={linkText} aria-label={ai('Theme link')} autofocus onfocus={(e) => e.currentTarget.select()} />
+        {/if}
+      </div>
+    {/if}
   </section>
 </div>
 
@@ -445,6 +529,61 @@
     box-shadow:
       0 0 0 0.1rem var(--bg-color),
       0 0 0 0.25rem var(--main-color);
+  }
+  .colors {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.8rem 1.2rem;
+    margin-top: 1.5rem;
+  }
+  .color {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+    color: var(--ink-2);
+  }
+  .pick {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .pick input[type='text'] {
+    width: 6.5rem;
+  }
+  .pick input[type='color'] {
+    width: 2.6rem;
+    height: auto;
+    padding: 0.3rem;
+    cursor: pointer;
+  }
+  .pick input[type='color']::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+  .pick input[type='color']::-webkit-color-swatch {
+    border: none;
+    border-radius: calc(var(--roundness) / 2);
+  }
+  .pick input[type='color']::-moz-color-swatch {
+    border: none;
+    border-radius: calc(var(--roundness) / 2);
+  }
+  .link {
+    flex: 1;
+    min-width: 16rem;
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--sub-alt-color);
+    border-radius: var(--roundness);
+    padding: 0 0.3rem;
+  }
+  .seg button {
+    background: transparent;
+    color: var(--sub-color);
+  }
+  .seg button:hover {
+    background: transparent;
+    color: var(--text-color);
   }
   .dots {
     display: flex;

@@ -21,7 +21,8 @@ import {
   AUTO_PAUSE_MIN_SEC,
   isDrillMode,
   isFretboardConfig,
-  isThemeId,
+  isThemeChoice,
+  isThemeColors,
   isToneOrder,
   type AttemptRecord,
   type FretboardHistory,
@@ -185,7 +186,8 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.autoPauseSec === undefined ||
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
     (v.fretboard === undefined || isFretboardConfig(v.fretboard)) &&
-    (v.theme === undefined || isThemeId(v.theme))
+    (v.theme === undefined || isThemeChoice(v.theme)) &&
+    (v.customTheme === undefined || isThemeColors(v.customTheme))
   );
 }
 

@@ -34,7 +34,7 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
-import { isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength } from '../shared/types';
+import { isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength, roundLimit } from '../shared/types';
 import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
 const box = (loString: number, hiString: number, loFret: number, hiFret: number): FretBox => ({ loString, hiString, loFret, hiFret });
@@ -429,13 +429,29 @@ describe('settings', () => {
   });
 
   it('takes a round length, and reads a missing one as one minute', () => {
-    for (const length of [1, 3, 5, 'endless'] as const) {
+    for (const length of [1, 3, 5] as const) {
       expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length })).toBe(true);
       expect(roundLength({ ...DEFAULT_FRETBOARD, length })).toBe(length);
     }
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: 2 })).toBe(false);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: '1' })).toBe(false);
     expect(roundLength(DEFAULT_FRETBOARD)).toBe(1);
+  });
+
+  it('ends by time, notes or never, and reads a missing note count as 25', () => {
+    expect(roundLimit(DEFAULT_FRETBOARD)).toEqual({ goal: 'time', length: 1 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes' })).toEqual({ goal: 'notes', length: 25 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 50, length: 5 })).toEqual({ goal: 'notes', length: 50 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'time', notes: 100, length: 5 })).toEqual({ goal: 'time', length: 5 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'endless', length: 5 })).toEqual({ goal: 'endless' });
+    // Saved before Endless was a goal: an endless length means endless, and picking Time again starts at one minute.
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: 'endless' })).toBe(true);
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, length: 'endless' })).toEqual({ goal: 'endless' });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, length: 'endless', goal: 'time' })).toEqual({ goal: 'time', length: 1 });
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 'endless' })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 50 })).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'count' })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 30 })).toBe(false);
   });
 
   it('takes a fret count of 12, 19, 20, 21, 22 or 24, and reads a missing one as 22', () => {

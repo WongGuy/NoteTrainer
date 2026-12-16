@@ -11,6 +11,7 @@
     endSession,
     fret,
     loadHistory,
+    noteGoal,
     resetGuestFretboard,
     roundMs,
     setFretboard,
@@ -20,7 +21,16 @@
   import Fretboard from '../components/Fretboard.svelte';
   import RoundResults from '../components/RoundResults.svelte';
   import { FRET_COUNTS, SPELLINGS, type Spelling } from '../../../shared/fretboard';
-  import { COLOR_BY, ROUND_LENGTHS, fretCount, roundLength, type ColorBy, type RoundLength } from '../../../shared/types';
+  import {
+    COLOR_BY,
+    NOTE_COUNTS,
+    ROUND_GOALS,
+    ROUND_LENGTHS,
+    fretCount,
+    roundLimit,
+    type ColorBy,
+    type RoundGoal,
+  } from '../../../shared/types';
 
   const SPELLING_LABEL: Record<Spelling, string> = { natural: '♮', flat: '♭', sharp: '♯', all: 'All' };
   /** Tooltip and screen-reader name; "All" goes by its own label. */
@@ -30,16 +40,18 @@
     sharp: 'Accidentals as sharps',
   };
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
-  const LENGTH_LABEL: Record<RoundLength, string> = { 1: '1', 3: '3', 5: '5', endless: 'Endless' };
+  const GOAL_LABEL: Record<RoundGoal, string> = { time: ai('Time'), notes: ai('Notes'), endless: 'Endless' };
 
   let cfg = $derived(synced.settings.fretboard);
   let inRound = $derived(fret.phase === 'running');
   let frets = $derived(fretCount(cfg));
   let startable = $derived(canStart(cfg));
-  /** The length the next round will have. */
-  let length = $derived(roundLength(cfg));
-  /** The running (or last) round's time limit; null when endless. */
-  let limitMs = $derived(roundMs(fret.length));
+  /** How the next round will end. */
+  let next = $derived(roundLimit(cfg));
+  /** The running (or last) round's time limit; null for notes or endless. */
+  let limitMs = $derived(roundMs(fret.limit));
+  /** The running (or last) round's right notes to play; null for time or endless. */
+  let goal = $derived(noteGoal(fret.limit));
   /** The guest reset asks "are you sure?" in place before it erases anything. */
   let confirmingReset = $state(false);
   let hasData = $derived(Object.keys(fret.cells).length > 0 || fret.summary != null);
@@ -87,15 +99,42 @@
         <p class="intro warn" role="status">Box contains no notes that match your settings.</p>
       {/if}
       {#if fret.phase !== 'running'}
-        <div class="group" role="group" aria-label="Session length in minutes">
-          <span class="lbl">Time (min)</span>
-          <span class="seg">
-            {#each ROUND_LENGTHS as l}
-              <button class:sel={length === l} aria-pressed={length === l} onclick={() => setFretboard({ length: l })}
-                >{LENGTH_LABEL[l]}</button
+        <div class="top">
+          <span class="seg left" role="group" aria-label="Notes to drill">
+            {#each SPELLINGS as sp}
+              <button
+                class:sel={cfg.spelling === sp}
+                aria-pressed={cfg.spelling === sp}
+                title={SPELLING_TITLE[sp]}
+                aria-label={SPELLING_TITLE[sp]}
+                onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
               >
             {/each}
           </span>
+          <span class="seg mid" role="group" aria-label={ai('Session ends by')}>
+            {#each ROUND_GOALS as g}
+              <button class:sel={next.goal === g} aria-pressed={next.goal === g} onclick={() => setFretboard({ goal: g })}
+                >{GOAL_LABEL[g]}</button
+              >
+            {/each}
+          </span>
+          {#if next.goal === 'time'}
+            <span class="seg right" role="group" aria-label="Session length in minutes">
+              {#each ROUND_LENGTHS as l}
+                <button class:sel={next.length === l} aria-pressed={next.length === l} onclick={() => setFretboard({ length: l })}
+                  >{l}</button
+                >
+              {/each}
+            </span>
+          {:else if next.goal === 'notes'}
+            <span class="seg right" role="group" aria-label={ai('Session length in notes')}>
+              {#each NOTE_COUNTS as n}
+                <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => setFretboard({ notes: n })}
+                  >{n}</button
+                >
+              {/each}
+            </span>
+          {/if}
         </div>
       {/if}
     {/snippet}
@@ -107,6 +146,9 @@
       >
         {#if limitMs == null}
           <span class="clock num">{clock(fret.msPlayed, false)}</span>
+          {#if goal != null}
+            <span class="track"><span class="fill" style:width={`${(100 * Math.min(fret.right, goal)) / goal}%`}></span></span>
+          {/if}
         {:else}
           <span class="clock num">{clock(fret.msLeft)}</span>
           <span class="track"><span class="fill" style:width={`${(100 * fret.msLeft) / limitMs}%`}></span></span>
@@ -137,20 +179,6 @@
           {#each COLOR_BY as c}
             <button class="chip" class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
               >{COLOR_LABEL[c]}</button
-            >
-          {/each}
-        </div>
-        <div class="group" role="group" aria-label="Notes to drill">
-          <span class="lbl">Notes</span>
-          {#each SPELLINGS as sp}
-            <button
-              class="chip"
-              class:sel={cfg.spelling === sp}
-              aria-pressed={cfg.spelling === sp}
-              title={SPELLING_TITLE[sp]}
-              aria-label={SPELLING_TITLE[sp]}
-              disabled={inRound}
-              onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
             >
           {/each}
         </div>
@@ -292,18 +320,36 @@
     transform: translateX(0.9rem);
     background: var(--bg-color);
   }
-  /* Round length: one bar of options, the chosen one in the main color. */
+  /* The goal bar stays centered above Start; the bars beside it come and go without moving it. */
+  .top {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    column-gap: 1.6rem;
+  }
+  .top .left {
+    grid-column: 1;
+    justify-self: end;
+  }
+  .top .mid {
+    grid-column: 2;
+  }
+  .top .right {
+    grid-column: 3;
+    justify-self: start;
+  }
+  /* A bar of options, the chosen one in the main color. */
   .seg {
     display: inline-flex;
     background: var(--sub-alt-color);
     border-radius: var(--roundness);
-    padding: 0 0.3rem;
+    padding: 0 0.6rem;
   }
   .seg button {
     background: transparent;
     color: var(--sub-color);
-    font-size: 0.85rem;
-    padding: 0.4em 0.65em;
+    font-size: 0.9rem;
+    padding: 0.75em 0.7em;
   }
   .seg button:hover {
     background: transparent;
