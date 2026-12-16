@@ -16,7 +16,8 @@ import {
   type SegmentRecord,
 } from '../../../shared/types';
 
-export const QUEUE_LEN = 4;
+/** Notes queued ahead: the current one, five more on screen, and one sliding in. */
+export const QUEUE_LEN = 7;
 export const DEFAULT_AUTO_PAUSE_MS = autoPauseMs(DEFAULT_SYNCED)!;
 /** Notes starting this soon after the pick that resumed belong to that pick. */
 export const RESUME_PICK_MS = 50;
@@ -24,6 +25,8 @@ export const RESUME_PICK_MS = 50;
 export type Rng = () => number;
 
 export interface QueueItem {
+  /** Position in the stream of notes asked: one more than the item before it. */
+  id: number;
   root: string;
   tones: string[];
 }
@@ -180,6 +183,7 @@ export class DrillEngine {
   private segment!: SegmentRecord;
   private segmentSent = false;
   private bag: string[] = [];
+  private nextId = 0;
   private lastPc: number | null = null;
   private becameCurrentMs = 0;
   private lastActivityMs = 0;
@@ -255,7 +259,7 @@ export class DrillEngine {
     const tones = [...this.config.intervals];
     if (this.config.order === 'descending') tones.reverse();
     else if (this.config.order === 'random') shuffle(tones, this.rng);
-    return { root, tones };
+    return { id: this.nextId++, root, tones };
   }
 
   private resetAttempt(nowMs: number) {

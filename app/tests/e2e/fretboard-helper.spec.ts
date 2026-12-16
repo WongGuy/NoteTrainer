@@ -105,12 +105,12 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     for (let i = 0; i < 3; i++) {
       const t = await target(page);
       await g.pluck(t.cell.midi);
-      await expect(page.locator('.fb.ok')).toBeVisible();
+      await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
     }
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
     await expect(page.getByText('Session ended')).toBeVisible();
-    await expect(tile(page, 'Answered')).toHaveText(/^[3-9]$/);
+    await expect(tile(page, 'Answered')).toHaveText('3');
     // Back to one-minute rounds for the next run.
     await page.getByRole('button', { name: '1 min' }).click();
   } finally {

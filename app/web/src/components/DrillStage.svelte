@@ -1,11 +1,13 @@
 <script lang="ts">
   // The stage every drill page shares: start screen, paused screen, the queue of
-  // notes to play (big current note, next ones smaller) and the detected-note bar.
+  // notes to play (a scrolling lane, see NoteLane.svelte) and the detected-note bar.
   // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, going up)
   // on the start screen also starts, so you need not reach for the keyboard.
   import type { Snippet } from 'svelte';
   import { audio, onDetector, startAudio } from '../lib/audio/engine.svelte';
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
+  import NoteLane from './NoteLane.svelte';
+  import { laneRootPx } from '../lib/lane';
   import { local, synced } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
 
@@ -18,7 +20,6 @@
     endLabel = 'End session',
     startLabel = 'Start practice',
     hint = 'or press Space. Pick the note shown, anywhere on the neck.',
-    compact = false,
     intro,
     status,
   }: {
@@ -33,8 +34,6 @@
     endLabel?: string;
     startLabel?: string;
     hint?: string;
-    /** Shorter stage, for pages with more above it. */
-    compact?: boolean;
     /** Shown above the start button (e.g. the last round's results). */
     intro?: Snippet;
     /** Shown in the bottom bar while the drill runs (e.g. a round timer). */
@@ -43,7 +42,14 @@
 
   let live = $derived(started && audio.status === 'running');
 
+  // The stage is as tall as the running drill needs (the note lane plus the
+  // detected-note bar) on every page and screen, so it doesn't jump on Start.
+  let stageWidth = $state(0);
+  let rootPx = $derived(laneRootPx(stageWidth - 45));
+
   async function begin() {
+    // The click that pressed Start may already be starting audio (see below): wait for it.
+    for (let i = 0; audio.status === 'starting' && i < 250; i++) await new Promise((r) => setTimeout(r, 20));
     if (audio.status !== 'running') await startAudio();
     if (audio.status === 'running') onStart();
   }
@@ -65,12 +71,28 @@
     });
   });
 
+  // The page has had a click or key, so audio may start. Browsers keep this in
+  // navigator.userActivation, which Svelte can't watch: mirror it in state, so
+  // that the first click anywhere (say, on a round length) starts listening.
+  let activated = $state(navigator.userActivation?.hasBeenActive ?? false);
+  $effect(() => {
+    if (activated) return;
+    const on = () => (activated = true);
+    const opts = { capture: true, once: true } as const;
+    window.addEventListener('pointerdown', on, opts);
+    window.addEventListener('keydown', on, opts);
+    return () => {
+      window.removeEventListener('pointerdown', on, opts);
+      window.removeEventListener('keydown', on, opts);
+    };
+  });
+
   // Listen for the arpeggio without a click when that needs no prompt: the input
   // is chosen, the page has had a click or key (so audio may start), and for a
   // browser input the microphone is already allowed.
   $effect(() => {
     if (live || audio.status !== 'off' || audio.released || !local.input) return;
-    if (!navigator.userActivation?.hasBeenActive) return;
+    if (!activated) return;
     const sel = local.input;
     let cancelled = false;
     void (async () => {
@@ -97,7 +119,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="stage panel" class:compact>
+<div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
   {#if !live}
     <div class="start">
       {#if !local.input}
@@ -135,20 +157,7 @@
       </div>
     </div>
   {:else}
-    <div class="queue" aria-live="polite">
-      {#each view.queue as item, qi (qi + item.root)}
-        <div class="item" class:current={qi === 0}>
-          <div class="root">{item.root}</div>
-          {#if item.tones.length > 1 || item.tones[0] !== '1'}
-            <div class="tones">
-              {#each item.tones as tone, ti}
-                <span class:done={qi === 0 && ti < view.toneIdx} class:now={qi === 0 && ti === view.toneIdx}>{tone}</span>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/each}
-    </div>
+    <NoteLane queue={view.queue} toneIdx={view.toneIdx} />
   {/if}
 
   {#if live}
@@ -174,15 +183,13 @@
 </div>
 
 <style>
+  /* Height of the running drill: padding, the note lane (see NoteLane.svelte)
+     and the bottom bar. --root is the lane's note size, from the stage's width. */
   .stage {
-    min-height: 420px;
+    min-height: calc(2.4rem + var(--root) + 2rem + 1rem + 2.6rem);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 1.5rem;
-  }
-  .stage.compact {
-    min-height: 320px;
     padding: 1.2rem 1.5rem;
   }
   .start {
@@ -236,9 +243,6 @@
     gap: 0.6rem;
     background: none;
     border: none;
-    padding: 3rem;
-  }
-  .compact .paused {
     padding: 1.5rem;
   }
   .pause-actions {
@@ -258,68 +262,22 @@
     font-weight: 700;
     color: var(--ink-2);
   }
-  .queue {
-    display: grid;
-    grid-template-columns: 2.2fr 1fr 1fr 1fr;
-    align-items: end;
-    gap: 1rem;
-    flex: 1;
-  }
-  .item {
-    text-align: center;
-    color: var(--ink-3);
-  }
-  .item .root {
-    font-size: clamp(2.5rem, 6vw, 4.5rem);
-    font-weight: 700;
-    line-height: 1;
-  }
-  .item.current {
-    color: var(--ink);
-  }
-  .item.current .root {
-    font-size: clamp(6rem, 18vw, 12rem);
-    letter-spacing: -0.04em;
-  }
-  .compact .item .root {
-    font-size: clamp(2rem, 5vw, 3.5rem);
-  }
-  .compact .item.current .root {
-    font-size: clamp(4.5rem, 12vw, 8.5rem);
-  }
-  .tones {
-    display: flex;
-    justify-content: center;
-    gap: 0.6rem;
-    margin-top: 0.6rem;
-    font-size: 1.1rem;
-    font-weight: 600;
-  }
-  .current .tones {
-    font-size: clamp(1.4rem, 3vw, 2.2rem);
-  }
-  .tones .done {
-    color: var(--ink-3);
-    text-decoration: line-through;
-  }
-  .tones .now {
-    color: var(--accent-ink);
-    border-bottom: 3px solid var(--accent);
-  }
   .bottom {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-    margin-top: 1.5rem;
-  }
-  .compact .bottom {
     margin-top: 1rem;
   }
   .detected {
+    flex: 1;
+    min-width: 0;
     font-size: 1.8rem;
     font-weight: 700;
     min-height: 2.6rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .fb {
     display: inline-flex;

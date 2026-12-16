@@ -95,7 +95,7 @@ export class DrillSession {
     const v = this.view;
     v.paused = e.paused;
     v.autoPaused = e.autoPausedNow;
-    v.queue = e.queue.map((q) => ({ root: q.root, tones: [...q.tones] }));
+    v.queue = e.queue.map((q) => ({ id: q.id, root: q.root, tones: [...q.tones] }));
     v.toneIdx = e.toneIdx;
     v.correct = e.session.correct;
     v.wrong = e.session.wrong;

@@ -142,7 +142,6 @@
     onEnd={endSession}
     {startLabel}
     {hint}
-    compact
   >
     {#snippet intro()}
       {#if fret.phase === 'done' && fret.summary}

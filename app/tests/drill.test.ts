@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, type EngineOptions } from '../web/src/lib/drill';
+import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, QUEUE_LEN, type EngineOptions, type QueueItem } from '../web/src/lib/drill';
 import { DEFAULT_BOX, cellForMidi } from '../shared/fretboard';
 import { mod12 } from '../shared/theory';
 import { pitchClass, targetPc } from '../shared/theory';
@@ -122,7 +122,7 @@ describe('DrillEngine', () => {
   it('times each answer from the previous correct pick', () => {
     const { e, attempts, segments } = engine(['C', 'E', 'G'], ['1', '3', '5']);
     e.start(1000);
-    expect(e.queue).toHaveLength(4);
+    expect(e.queue).toHaveLength(QUEUE_LEN);
     const t1 = e.current;
     expect(t1.interval).toBe('1');
     expect(e.onNote(m(t1.pc), 1800, 1820).kind).toBe('correct');
@@ -161,20 +161,20 @@ describe('DrillEngine', () => {
 
   it('asks tones ascending by default', () => {
     const { e } = engine(['C', 'D'], ['5', '1', '3']);
-    expect(e.queue.map((q) => q.tones)).toEqual(Array(4).fill(['1', '3', '5']));
+    expect(e.queue.map((q) => q.tones)).toEqual(Array(QUEUE_LEN).fill(['1', '3', '5']));
     expect(e.drill.order).toBe('ascending');
   });
 
   it('asks tones descending', () => {
     const { e } = engine(['C', 'D'], ['1', '3', '5'], 1, 'descending');
-    expect(e.queue.map((q) => q.tones)).toEqual(Array(4).fill(['5', '3', '1']));
+    expect(e.queue.map((q) => q.tones)).toEqual(Array(QUEUE_LEN).fill(['5', '3', '1']));
     expect(e.current.interval).toBe('5');
   });
 
   it('shuffles tones per root in random order', () => {
     const tones = ['1', 'b3', '5', 'b7'];
     const { e } = engine(['C', 'D', 'E'], tones, 3, 'random');
-    for (let i = 0; i < 20; i++) e.queue.push((e as unknown as { nextItem(): { root: string; tones: string[] } }).nextItem());
+    for (let i = 0; i < 20; i++) e.queue.push((e as unknown as { nextItem(): QueueItem }).nextItem());
     for (const q of e.queue) expect([...q.tones].sort()).toEqual([...tones].sort());
     expect(new Set(e.queue.map((q) => q.tones.join(' '))).size).toBeGreaterThan(1);
   });
@@ -280,7 +280,7 @@ describe('DrillEngine with fretboard rules', () => {
 
   it('uses the bag it is given, repeats included', () => {
     const { e } = engine(['C', 'D'], ['1'], 1, undefined, { makeBag: () => ['D', 'D', 'C'] });
-    expect(e.queue.map((q) => q.root)).toEqual(['D', 'D', 'C', 'D']);
+    expect(e.queue.map((q) => q.root)).toEqual(Array.from({ length: QUEUE_LEN }, (_, i) => ['D', 'D', 'C'][i % 3]));
   });
 
   it('records the square played, and refuses the right note outside the box', () => {
