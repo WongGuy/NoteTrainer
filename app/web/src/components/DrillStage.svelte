@@ -20,6 +20,7 @@
     endLabel = 'End session',
     startLabel = 'Start practice',
     hint = 'or press Space. Pick the note shown, anywhere on the neck.',
+    startDisabled = false,
     intro,
     status,
   }: {
@@ -34,6 +35,8 @@
     endLabel?: string;
     startLabel?: string;
     hint?: string;
+    /** Nothing to drill yet: the start button is greyed out (onStart must still refuse). */
+    startDisabled?: boolean;
     /** Shown above the start button (e.g. the last round's results). */
     intro?: Snippet;
     /** Shown in the bottom bar while the drill runs (e.g. a round timer). */
@@ -111,7 +114,7 @@
         <a class="button" href="#/settings">Open Settings</a>
       {:else}
         {@render intro?.()}
-        <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
+        <button class="primary big" onclick={begin} disabled={audio.status === 'starting' || startDisabled}>
           {audio.status === 'starting' ? 'Starting…' : startLabel}
         </button>
         <p class="muted">{hint}</p>

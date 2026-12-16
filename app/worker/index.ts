@@ -13,7 +13,7 @@ import {
   type SessionUser,
 } from './auth';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
-import { FRET_COUNT, STATS_WINDOW, STANDARD_TUNING, isFretBox, type FretTry } from '../shared/fretboard';
+import { FRET_COUNT, STATS_WINDOW, STANDARD_TUNING, inBox, isFretBox, type FretTry } from '../shared/fretboard';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
 import {
   AUTO_PAUSE_MAX_SEC,
@@ -261,8 +261,10 @@ function validAttempt(a: AttemptRecord): boolean {
         a.string! <= STANDARD_TUNING.length &&
         Number.isInteger(a.fret) &&
         a.fret! >= 0 &&
-        a.fret! <= FRET_COUNT
-      : a.string === undefined && a.fret === undefined)
+        a.fret! <= FRET_COUNT &&
+        // Added later: the box the note was played in, which holds the square played.
+        (a.box === undefined || (isFretBox(a.box) && inBox(a.box, a.string!, a.fret!)))
+      : a.string === undefined && a.fret === undefined && a.box === undefined)
   );
 }
 
@@ -293,8 +295,8 @@ async function sync(req: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         `INSERT OR IGNORE INTO attempts
          (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count, source,
-          mode, midi, string_no, fret)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         user.id,
         a.id,
@@ -313,6 +315,10 @@ async function sync(req: Request, env: Env): Promise<Response> {
         a.midi ?? null,
         a.string ?? null,
         a.fret ?? null,
+        a.box?.loString ?? null,
+        a.box?.hiString ?? null,
+        a.box?.loFret ?? null,
+        a.box?.hiFret ?? null,
       ),
     );
   }
@@ -339,22 +345,23 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   return json(computeStats(results, range, tzOffsetMin));
 }
 
-/** The fretboard drill's history: each square's newest tries, for its rolling averages. */
+/** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart), for its rolling averages. */
 async function fretboard(req: Request, env: Env): Promise<Response> {
   const user = await requireUser(env, req);
   const { results } = await env.DB.prepare(
-    `SELECT string_no, fret, at, response_ms, interrupted, wrong_count FROM (
-       SELECT string_no, fret, at, response_ms, interrupted, wrong_count,
-              ROW_NUMBER() OVER (PARTITION BY string_no, fret ORDER BY at DESC) AS rn
+    `SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count FROM (
+       SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count,
+              ROW_NUMBER() OVER (PARTITION BY string_no, fret, root ORDER BY at DESC) AS rn
        FROM attempts
        WHERE user_id = ? AND mode = 'fretboard' AND string_no IS NOT NULL AND fret IS NOT NULL
      ) WHERE rn <= ?`,
   )
     .bind(user.id, STATS_WINDOW)
-    .all<{ string_no: number; fret: number; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
+    .all<{ string_no: number; fret: number; root: string; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
   const tries: FretTry[] = results.map((r) => ({
     string: r.string_no,
     fret: r.fret,
+    name: r.root,
     at: r.at,
     ms: r.response_ms,
     interrupted: !!r.interrupted,

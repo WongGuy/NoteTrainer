@@ -5,7 +5,7 @@ import { api } from './api';
 import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
-import { fitBox } from '../../../shared/fretboard';
+import { fitBox, toSpelling } from '../../../shared/fretboard';
 import { DEFAULT_SYNCED, fretCount, type SyncedSettings } from '../../../shared/types';
 
 export type InputSelection =
@@ -58,11 +58,15 @@ export function resetParams(sel: InputSelection | null) {
   save('nt.params', local.params);
 }
 
-/** Fill in defaults and keep the practice box on the frets shown (saved boxes may predate the fret count). */
+/**
+ * Fill in defaults, keep the practice box on the frets shown (saved boxes may
+ * predate the fret count), and read an old 'both' spelling as 'all'.
+ */
 function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
   const s = { ...DEFAULT_SYNCED, ...saved };
   const box = fitBox(s.fretboard.box, fretCount(s.fretboard));
-  return box === s.fretboard.box ? s : { ...s, fretboard: { ...s.fretboard, box } };
+  const spelling = toSpelling(s.fretboard.spelling);
+  return box === s.fretboard.box && spelling === s.fretboard.spelling ? s : { ...s, fretboard: { ...s.fretboard, box, spelling } };
 }
 
 export const synced = $state({

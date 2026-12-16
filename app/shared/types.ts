@@ -1,6 +1,6 @@
 // Records exchanged between the web app and the Worker.
 
-import { DEFAULT_BOX, DEFAULT_FRETS, isFretBox, isFretCount, isSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
+import { DEFAULT_BOX, DEFAULT_FRETS, isFretBox, isFretCount, isSavedSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
 
 /** Which drill a record comes from. Records made before the fretboard drill have none: chord tones. */
 export const DRILL_MODES = ['chords', 'fretboard'] as const;
@@ -34,7 +34,7 @@ export type ColorBy = (typeof COLOR_BY)[number];
 /** Fretboard drill choices. */
 export interface FretboardConfig {
   box: FretBox;
-  /** How black-key notes are named in the prompt. */
+  /** Which notes are asked, and how black keys are named (saved before naturals-only as 'both' for 'all': see toSpelling). */
   spelling: Spelling;
   colorBy: ColorBy;
   /** Print note names on the squares (never during a round). */
@@ -43,6 +43,8 @@ export interface FretboardConfig {
   length?: RoundLength;
   /** Frets drawn on the board. Added later: missing means DEFAULT_FRETS (see fretCount). */
   frets?: number;
+  /** Split black-key squares into a sharp half and a flat half, each with its own stats. Added later: missing means off. */
+  splitSpellings?: boolean;
 }
 
 export function fretCount(c: FretboardConfig): number {
@@ -61,19 +63,20 @@ export function roundLength(c: FretboardConfig): RoundLength {
   return isRoundLength(c.length) ? c.length : 1;
 }
 
-export const DEFAULT_FRETBOARD: FretboardConfig = { box: DEFAULT_BOX, spelling: 'both', colorBy: 'speed', showNames: false };
+export const DEFAULT_FRETBOARD: FretboardConfig = { box: DEFAULT_BOX, spelling: 'all', colorBy: 'speed', showNames: false };
 
 export function isFretboardConfig(v: unknown): v is FretboardConfig {
   if (!v || typeof v !== 'object') return false;
   const c = v as FretboardConfig;
   return (
     isFretBox(c.box) &&
-    isSpelling(c.spelling) &&
+    isSavedSpelling(c.spelling) &&
     typeof c.colorBy === 'string' &&
     (COLOR_BY as readonly string[]).includes(c.colorBy) &&
     typeof c.showNames === 'boolean' &&
     (c.length === undefined || isRoundLength(c.length)) &&
-    (c.frets === undefined || isFretCount(c.frets))
+    (c.frets === undefined || isFretCount(c.frets)) &&
+    (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean')
   );
 }
 
@@ -146,6 +149,8 @@ export interface AttemptRecord {
   /** Fretboard drill: the square played, as string (1 = highest) and fret. */
   string?: number;
   fret?: number;
+  /** Fretboard drill: the box the note was played in (added later; older answers have it on their segment only). */
+  box?: FretBox;
 }
 
 export interface SyncRequest {
@@ -173,7 +178,7 @@ export interface StatsDay {
   accuracy: number | null;
 }
 
-/** The fretboard's history: the newest tries of each square (GET /api/fretboard). */
+/** The fretboard's history: the newest tries of each square under each name it was asked as (GET /api/fretboard). */
 export interface FretboardHistory {
   tries: FretTry[];
 }

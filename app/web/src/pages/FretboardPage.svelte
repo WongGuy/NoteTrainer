@@ -6,6 +6,7 @@
   import {
     board,
     boardView,
+    canStart,
     endSession,
     fret,
     loadHistory,
@@ -16,10 +17,16 @@
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
-  import { FRET_COUNTS, PER_NOTE, SPELLINGS, boxPitchClasses, spellings, type Spelling } from '../../../shared/fretboard';
+  import { FRET_COUNTS, PER_NOTE, SPELLINGS, drillPitchClasses, type Spelling } from '../../../shared/fretboard';
   import { COLOR_BY, ROUND_LENGTHS, fretCount, roundLength, type ColorBy, type RoundLength } from '../../../shared/types';
 
-  const SPELLING_LABEL: Record<Spelling, string> = { both: '♯ and ♭', sharp: '♯', flat: '♭' };
+  const SPELLING_LABEL: Record<Spelling, string> = { natural: '♮', flat: '♭', sharp: '♯', all: 'All' };
+  const SPELLING_TITLE: Record<Spelling, string> = {
+    natural: 'Naturals only',
+    flat: 'Every note, black keys as flats',
+    sharp: 'Every note, black keys as sharps',
+    all: 'Every note, black keys as sharps and as flats',
+  };
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
   const LENGTH_LABEL: Record<RoundLength, string> = { 1: '1 min', 3: '3 min', 5: '5 min', endless: 'Endless' };
   const LENGTH_WORDS: Record<RoundLength, string> = { 1: 'one minute', 3: 'three minutes', 5: 'five minutes', endless: '' };
@@ -27,7 +34,9 @@
   let cfg = $derived(synced.settings.fretboard);
   let inRound = $derived(fret.phase === 'running');
   let frets = $derived(fretCount(cfg));
-  let notes = $derived(boxPitchClasses(cfg.box).length);
+  /** Notes in the box that the chosen note set asks. */
+  let notes = $derived(drillPitchClasses(cfg.box, cfg.spelling).length);
+  let startable = $derived(canStart(cfg));
   /** The length the next round will have. */
   let length = $derived(roundLength(cfg));
   /** The running (or last) round's time limit; null when endless. */
@@ -47,7 +56,6 @@
     const s = up ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   };
-  const noteName = (pc: number) => spellings(pc, cfg.spelling).join('/');
 
   let startLabel = $derived(fret.phase === 'running' ? 'Resume round' : fret.phase === 'done' ? 'Go again' : 'Start round');
   let hint = $derived(
@@ -104,6 +112,7 @@
     onEnd={endSession}
     {startLabel}
     {hint}
+    startDisabled={fret.phase !== 'running' && !startable}
   >
     {#snippet intro()}
       {#if fret.phase === 'done' && fret.summary}
@@ -120,7 +129,7 @@
           {#if s.slowest.length}
             <p class="line">
               <span class="muted">Slowest:</span>
-              {#each s.slowest as n, i}{i ? ' · ' : ' '}<strong>{noteName(n.pc)}</strong> {secs(n.ms)} s{/each}
+              {#each s.slowest as n, i}{i ? ' · ' : ' '}<strong>{n.name}</strong> {secs(n.ms)} s{/each}
             </p>
           {/if}
           {#if delta}
@@ -130,11 +139,19 @@
             </p>
           {/if}
         </div>
+      {:else if fret.phase === 'idle' && !startable}
+        <p class="intro warn" role="status">
+          The box holds no natural notes. Move or grow it, or pick another note set, to start.
+        </p>
       {:else if fret.phase === 'idle'}
         <p class="intro">
           Play the note shown on a string inside the box, in random order, never the same note twice in a row. Each bag
           holds {PER_NOTE} of each of its {notes} notes on average, more of the ones the board shows as slow or missed.
           {length === 'endless' ? 'No timer: pause to end the session.' : `You have ${LENGTH_WORDS[length]}.`}
+        </p>
+      {:else if !startable}
+        <p class="intro warn" role="status">
+          The box holds no natural notes. Move or grow it, or pick another note set, to go again.
         </p>
       {/if}
       {#if fret.phase !== 'running'}
@@ -198,13 +215,15 @@
             >
           {/each}
         </div>
-        <div class="group" role="group" aria-label="Name black keys as">
-          <span class="lbl">Names</span>
+        <div class="group" role="group" aria-label="Notes to drill">
+          <span class="lbl">Notes</span>
           {#each SPELLINGS as sp}
             <button
               class="chip"
               class:sel={cfg.spelling === sp}
               aria-pressed={cfg.spelling === sp}
+              title={SPELLING_TITLE[sp]}
+              aria-label={SPELLING_TITLE[sp]}
               disabled={inRound}
               onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
             >
@@ -214,6 +233,14 @@
           <input type="checkbox" checked={cfg.showNames} onchange={(e) => setFretboard({ showNames: e.currentTarget.checked })} />
           Show note names
         </label>
+        <label class="check" title="Split each black-key square into a sharp half (left) and a flat half (right), each with its own stats">
+          <input
+            type="checkbox"
+            checked={cfg.splitSpellings ?? false}
+            onchange={(e) => setFretboard({ splitSpellings: e.currentTarget.checked })}
+          />
+          Split ♯ / ♭
+        </label>
       </div>
     </div>
 
@@ -222,6 +249,8 @@
       onBoxChange={(box) => setFretboard({ box })}
       locked={inRound}
       cells={fret.cells}
+      spelled={fret.spelled}
+      split={cfg.splitSpellings ?? false}
       colorBy={cfg.colorBy}
       showNames={cfg.showNames}
       spelling={cfg.spelling}
@@ -316,6 +345,9 @@
     max-width: 34rem;
     margin: 0;
     color: var(--ink-2);
+  }
+  .intro.warn {
+    color: var(--bad-ink);
   }
   .results {
     display: flex;

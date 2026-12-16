@@ -2,7 +2,7 @@
 // stats, and how the next bag of notes is weighted. Shared by the web app and
 // the Worker; pure functions only.
 
-import { FLAT_NAMES, SHARP_NAMES, mod12 } from './theory';
+import { FLAT_NAMES, SHARP_NAMES, mod12, pitchClass } from './theory';
 
 /** Open-string MIDI pitches from the lowest string up: E2 A2 D3 G3 B3 E4. */
 export const STANDARD_TUNING: readonly number[] = [40, 45, 50, 55, 59, 64];
@@ -202,19 +202,50 @@ export function pitchBlocks(
   return blocks;
 }
 
-export const SPELLINGS = ['both', 'sharp', 'flat'] as const;
+/**
+ * Which notes the drill asks: the naturals only, or every note with black keys
+ * named as flats, as sharps, or under both names.
+ */
+export const SPELLINGS = ['natural', 'flat', 'sharp', 'all'] as const;
 export type Spelling = (typeof SPELLINGS)[number];
+
+/** What 'all' was saved as before naturals-only was added. */
+const LEGACY_ALL = 'both';
 
 export function isSpelling(v: unknown): v is Spelling {
   return typeof v === 'string' && (SPELLINGS as readonly string[]).includes(v);
 }
 
-/** Names a pitch class may be shown as: a black key gets its sharp, its flat, or both. */
+/** A saved spelling, including the old name for 'all'. */
+export function isSavedSpelling(v: unknown): boolean {
+  return isSpelling(v) || v === LEGACY_ALL;
+}
+
+/** A saved spelling read as a current one (old 'both' is 'all'). */
+export function toSpelling(v: unknown): Spelling {
+  return isSpelling(v) ? v : 'all';
+}
+
+/**
+ * Names a pitch class is asked as: a black key gets its flat, its sharp, both,
+ * or none at all when only naturals are drilled.
+ */
 export function spellings(pc: number, spelling: Spelling): string[] {
   const s = SHARP_NAMES[mod12(pc)];
   const f = FLAT_NAMES[mod12(pc)];
   if (s === f) return [s];
-  return spelling === 'sharp' ? [s] : spelling === 'flat' ? [f] : [s, f];
+  return spelling === 'natural' ? [] : spelling === 'sharp' ? [s] : spelling === 'flat' ? [f] : [s, f];
+}
+
+/** Names to print for a pitch class: as asked, or both names for a black key the drill leaves out. */
+export function labelNames(pc: number, spelling: Spelling): string[] {
+  const asked = spellings(pc, spelling);
+  return asked.length ? asked : spellings(pc, 'all');
+}
+
+/** Pitch classes of the box that the drill asks, ascending. */
+export function drillPitchClasses(box: FretBox, spelling: Spelling, tuning: readonly number[] = STANDARD_TUNING): number[] {
+  return boxPitchClasses(box, tuning).filter((pc) => spellings(pc, spelling).length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +257,8 @@ export const STATS_WINDOW = 30;
 export interface FretTry {
   string: number;
   fret: number;
+  /** The name the note was asked as: A# and Bb keep separate stats. */
+  name: string;
   at: number;
   ms: number;
   /** Paused during this try: left out of the average time. */
@@ -258,6 +291,48 @@ export function summarize(tries: readonly FretTry[]): CellStats {
   };
 }
 
+/** Names a pitch class can be asked under: one for a natural, sharp then flat for a black key. */
+export function enharmonicNames(pc: number): string[] {
+  const s = SHARP_NAMES[mod12(pc)];
+  const f = FLAT_NAMES[mod12(pc)];
+  return s === f ? [s] : [s, f];
+}
+
+/** A square's tries under one name: '2:6/A#' and '2:6/Bb' are kept apart. */
+export function spelledKey(string: number, fret: number, name: string): string {
+  return `${cellKey(string, fret)}/${name}`;
+}
+
+/** Every try of a square, whatever name it was asked under. */
+export function cellTries(
+  string: number,
+  fret: number,
+  tries: ReadonlyMap<string, readonly FretTry[]>,
+  tuning: readonly number[] = STANDARD_TUNING,
+): FretTry[] {
+  return enharmonicNames(pitchAt(string, fret, tuning)).flatMap((n) => tries.get(spelledKey(string, fret, n)) ?? []);
+}
+
+/**
+ * Stats per note name, pooling the box's squares that sound it (newest 30 tries
+ * across them). Tries are keyed by spelledKey; A# and Bb come out separately.
+ */
+export function statsBySpelling(
+  box: FretBox,
+  tries: ReadonlyMap<string, readonly FretTry[]>,
+  tuning: readonly number[] = STANDARD_TUNING,
+): Map<string, CellStats> {
+  const pooled = new Map<string, FretTry[]>();
+  for (const c of boxCells(box, tuning)) {
+    for (const name of enharmonicNames(c.midi)) {
+      let list = pooled.get(name);
+      if (!list) pooled.set(name, (list = []));
+      list.push(...(tries.get(spelledKey(c.string, c.fret, name)) ?? []));
+    }
+  }
+  return new Map([...pooled].map(([name, list]) => [name, summarize(list)]));
+}
+
 // ---------------------------------------------------------------------------
 // The bag: which notes come up, how often.
 
@@ -271,39 +346,105 @@ export function evenCounts(pcs: readonly number[], perNote = PER_NOTE): Map<numb
 }
 
 /**
- * Every bag: the bag keeps its size (`perNote` per note on average), but each
- * note gets copies in proportion to how much it needs work: its average time
- * relative to the other notes, raised by its error rate (a note missed half the
- * time counts double). Notes never tried count as weak, so with no history at
- * all every note gets the same share. Every note keeps at
- * least MIN_COPIES and at most MAX_COPIES, and no note gets so many that the
- * bag can't be ordered without a back-to-back repeat (see capForNoRepeats;
- * `lastPc` is the note asked just before the bag).
+ * How much each note needs work: its average time relative to the other notes,
+ * raised by its error rate (a note missed half the time counts double). Notes
+ * never tried count as weak (at least 1.5, and no less than the weakest note
+ * tried), so with no history at all every note weighs the same.
  */
+export function needWeights<K>(keys: readonly K[], stats: ReadonlyMap<K, CellStats>): Map<K, number> {
+  const known = keys.filter((k) => (stats.get(k)?.n ?? 0) > 0);
+  const timed = known.filter((k) => stats.get(k)!.meanMs != null);
+  const refMs = timed.length ? timed.reduce((s, k) => s + stats.get(k)!.meanMs!, 0) / timed.length : 1;
+  const weight = new Map<K, number>();
+  for (const k of known) {
+    const st = stats.get(k)!;
+    weight.set(k, (st.meanMs == null ? 1 : st.meanMs / refMs) * (1 + 2 * st.errorRate));
+  }
+  const unknownWeight = Math.max(1.5, ...weight.values());
+  for (const k of keys) if (!weight.has(k)) weight.set(k, unknownWeight);
+  return weight;
+}
+
+/**
+ * Copies per note from its weight: the bag keeps its size (`perNote` per note
+ * on average), every note keeps at least MIN_COPIES and at most MAX_COPIES, and
+ * no note gets so many that the bag can't be ordered without a back-to-back
+ * repeat (see capForNoRepeats; `lastPc` is the note asked just before the bag).
+ */
+function countsFromWeights(
+  pcs: readonly number[],
+  weight: ReadonlyMap<number, number>,
+  perNote: number,
+  lastPc: number | null,
+): Map<number, number> {
+  const total = perNote * pcs.length;
+  const sum = pcs.reduce((s, pc) => s + weight.get(pc)!, 0);
+  return capForNoRepeats(
+    new Map(pcs.map((pc) => [pc, Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round((total * weight.get(pc)!) / sum)))])),
+    lastPc,
+  );
+}
+
+/** Every bag, by pitch class: each note gets copies in proportion to its need weight (see needWeights). */
 export function weightedCounts(
   pcs: readonly number[],
   stats: ReadonlyMap<number, CellStats>,
   perNote = PER_NOTE,
   lastPc: number | null = null,
 ): Map<number, number> {
-  const known = pcs.filter((pc) => (stats.get(pc)?.n ?? 0) > 0);
-  const timed = known.filter((pc) => stats.get(pc)!.meanMs != null);
-  const refMs = timed.length ? timed.reduce((s, pc) => s + stats.get(pc)!.meanMs!, 0) / timed.length : 1;
-  const weight = new Map<number, number>();
-  for (const pc of known) {
-    const st = stats.get(pc)!;
-    weight.set(pc, (st.meanMs == null ? 1 : st.meanMs / refMs) * (1 + 2 * st.errorRate));
+  return countsFromWeights(pcs, needWeights(pcs, stats), perNote, lastPc);
+}
+
+/**
+ * Every bag, by note name, so a slow B♭ comes up more as B♭ than as A♯. Each
+ * name gets a need weight from its own stats. A pitch class's share of the bag
+ * comes from the mean weight of the names it is asked under (so a black key
+ * asked both ways takes the same share as a natural), then its copies are split
+ * between those names by weight, each name keeping at least one copy when there
+ * are two or more. A single copy goes to one name at random, by weight.
+ */
+export function spelledCounts(
+  names: readonly string[],
+  stats: ReadonlyMap<string, CellStats>,
+  perNote = PER_NOTE,
+  lastPc: number | null = null,
+  rng: () => number = Math.random,
+): Map<string, number> {
+  const weight = needWeights(names, stats);
+  const byPc = new Map<number, string[]>();
+  for (const n of names) {
+    const pc = pitchClass(n);
+    byPc.set(pc, [...(byPc.get(pc) ?? []), n]);
   }
-  const unknownWeight = Math.max(1.5, ...weight.values());
-  for (const pc of pcs) if (!weight.has(pc)) weight.set(pc, unknownWeight);
-  const total = perNote * pcs.length;
-  const sum = [...weight.values()].reduce((s, w) => s + w, 0);
-  return capForNoRepeats(
-    new Map(
-      pcs.map((pc) => [pc, Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round((total * weight.get(pc)!) / sum)))]),
-    ),
-    lastPc,
-  );
+  const pcWeight = new Map([...byPc].map(([pc, ns]) => [pc, ns.reduce((s, n) => s + weight.get(n)!, 0) / ns.length]));
+  const out = new Map<string, number>();
+  for (const [pc, copies] of countsFromWeights([...byPc.keys()], pcWeight, perNote, lastPc)) {
+    const ns = byPc.get(pc)!;
+    if (ns.length === 1) {
+      out.set(ns[0], copies);
+      continue;
+    }
+    const sum = ns.reduce((s, n) => s + weight.get(n)!, 0);
+    if (copies < ns.length) {
+      // Too few copies for every name: hand them out at random, by weight.
+      for (const n of ns) out.set(n, 0);
+      for (let i = 0; i < copies; i++) {
+        let r = rng() * sum;
+        const pick = ns.find((n) => (r -= weight.get(n)!) < 0) ?? ns[ns.length - 1];
+        out.set(pick, out.get(pick)! + 1);
+      }
+      continue;
+    }
+    let left = copies;
+    ns.forEach((n, i) => {
+      const rest = ns.length - 1 - i;
+      const share = i === ns.length - 1 ? left : Math.round((copies * weight.get(n)!) / sum);
+      const c = Math.min(left - rest, Math.max(1, share));
+      out.set(n, c);
+      left -= c;
+    });
+  }
+  return out;
 }
 
 /**
@@ -335,27 +476,12 @@ export function capForNoRepeats(counts: ReadonlyMap<number, number>, lastPc: num
   }
 }
 
-/** Stats per pitch class, pooling the box's squares that sound it (newest 30 tries across them). */
-export function statsByPitchClass(
-  box: FretBox,
-  triesByCell: ReadonlyMap<string, readonly FretTry[]>,
-  tuning: readonly number[] = STANDARD_TUNING,
-): Map<number, CellStats> {
-  const pooled = new Map<number, FretTry[]>();
-  for (const c of boxCells(box, tuning)) {
-    const pc = mod12(c.midi);
-    let list = pooled.get(pc);
-    if (!list) pooled.set(pc, (list = []));
-    list.push(...(triesByCell.get(cellKey(c.string, c.fret)) ?? []));
-  }
-  return new Map([...pooled].map(([pc, list]) => [pc, summarize(list)]));
-}
-
 // ---------------------------------------------------------------------------
 // End-of-round summary.
 
 export interface RoundAnswer {
-  targetPc: number;
+  /** The name the note was asked as. */
+  root: string;
   responseMs: number;
   interrupted: boolean;
 }
@@ -366,21 +492,21 @@ export interface RoundSummary {
   /** Right picks over all picks, 0..1. */
   accuracy: number | null;
   medianMs: number | null;
-  /** Up to three notes with the slowest average this round, slowest first. */
-  slowest: { pc: number; ms: number }[];
+  /** Up to three notes with the slowest average this round, slowest first; A# and Bb apart. */
+  slowest: { name: string; ms: number }[];
 }
 
 export function summarizeRound(answers: readonly RoundAnswer[], wrong: number): RoundSummary {
   const timed = answers.filter((a) => !a.interrupted);
   const sorted = timed.map((a) => a.responseMs).sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  const byPc = new Map<number, number[]>();
+  const byName = new Map<string, number[]>();
   for (const a of timed) {
-    let list = byPc.get(a.targetPc);
-    if (!list) byPc.set(a.targetPc, (list = []));
+    let list = byName.get(a.root);
+    if (!list) byName.set(a.root, (list = []));
     list.push(a.responseMs);
   }
-  const means = [...byPc].map(([pc, ms]) => ({ pc, ms: ms.reduce((s, v) => s + v, 0) / ms.length }));
+  const means = [...byName].map(([name, ms]) => ({ name, ms: ms.reduce((s, v) => s + v, 0) / ms.length }));
   return {
     answered: answers.length,
     wrong,

@@ -14,16 +14,18 @@ import { synced, updateSynced } from './settings.svelte';
 import { clearGuestMode, flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
-  boxPitchClasses,
   cellForMidi,
   cellKey,
+  cellTries,
+  drillPitchClasses,
   fitBox,
   latest,
+  spelledCounts,
+  spelledKey,
   spellings,
-  statsByPitchClass,
+  statsBySpelling,
   summarize,
   summarizeRound,
-  weightedCounts,
   type CellStats,
   type FretBox,
   type FretTry,
@@ -58,14 +60,16 @@ export const fret = $state({
   msPlayed: 0,
   summary: null as RoundResult | null,
   previous: null as RoundResult | null,
-  /** Rolling stats per square, keyed by cellKey(string, fret). */
+  /** Rolling stats per square, both names pooled, keyed by cellKey(string, fret). */
   cells: {} as Record<string, CellStats>,
+  /** Rolling stats per square and name asked (A# and Bb apart), keyed by spelledKey(string, fret, name). */
+  spelled: {} as Record<string, CellStats>,
   /** The square just answered, so the board can flash it. */
   flash: null as { key: string; seq: number } | null,
   loadError: '',
 });
 
-/** Newest tries per square (at most STATS_WINDOW each). */
+/** Newest tries per square and name asked, keyed by spelledKey (at most STATS_WINDOW each). */
 const tries = new Map<string, FretTry[]>();
 /** The box as it was when the round started (it can't change mid-round). */
 let roundBox: FretBox = { ...synced.settings.fretboard.box };
@@ -81,51 +85,58 @@ export function setFretboard(patch: Partial<FretboardConfig>) {
   updateSynced({ fretboard: { ...next, box: fitBox(next.box, fretCount(next)) } });
 }
 
-/** The notes of a box as drill roots: each pitch class under the names it may be shown as. */
+/** The notes of a box as drill roots: each pitch class asked, under the names it may be shown as. */
 function drillFor(box: FretBox, cfg: FretboardConfig): DrillConfig {
-  return { roots: boxPitchClasses(box).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
+  return { roots: drillPitchClasses(box, cfg.spelling).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
+}
+
+/** The box holds at least one note the chosen note set asks. */
+export function canStart(cfg: FretboardConfig = fretConfig()): boolean {
+  return drillPitchClasses(cfg.box, cfg.spelling).length > 0;
 }
 
 /**
- * PER_NOTE copies per note on average, weighted by the running stats, ordered so
- * the same note (under either spelling) never comes twice in a row.
+ * PER_NOTE copies per note on average, weighted by the running stats of each
+ * name (a slow B♭ comes up more as B♭), ordered so the same note (under either
+ * spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  const names = new Map<number, string[]>();
-  for (const r of roots) {
-    const pc = pitchClass(r);
-    names.set(pc, [...(names.get(pc) ?? []), r]);
-  }
-  const pcs = [...names.keys()];
-  const counts = weightedCounts(pcs, statsByPitchClass(roundBox, tries), PER_NOTE, lastPc);
-  const bag: string[] = [];
-  for (const [pc, n] of counts) {
-    const options = names.get(pc)!;
-    for (let i = 0; i < n; i++) bag.push(options[Math.floor(rng() * options.length)]);
-  }
+  const counts = spelledCounts(roots, statsBySpelling(roundBox, tries), PER_NOTE, lastPc, rng);
+  const bag = [...counts].flatMap(([name, n]) => Array<string>(n).fill(name));
   return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
 }
 
 function setTries(list: readonly FretTry[]) {
   tries.clear();
   for (const t of list) {
-    const k = cellKey(t.string, t.fret);
+    const k = spelledKey(t.string, t.fret, t.name);
     const seen = tries.get(k) ?? [];
     if (!seen.some((s) => s.at === t.at)) tries.set(k, [...seen, t]);
   }
   for (const [k, l] of tries) tries.set(k, latest(l));
-  fret.cells = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(l)]));
+  fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(l)]));
+  const squares = new Map(list.map((t) => [cellKey(t.string, t.fret), t]));
+  fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, tries))]));
 }
 
 function addTry(t: FretTry) {
-  const k = cellKey(t.string, t.fret);
+  const k = spelledKey(t.string, t.fret, t.name);
   const list = latest([...(tries.get(k) ?? []), t]);
   tries.set(k, list);
-  fret.cells[k] = summarize(list);
+  fret.spelled[k] = summarize(list);
+  fret.cells[cellKey(t.string, t.fret)] = summarize(cellTries(t.string, t.fret, tries));
 }
 
 function toTry(a: AttemptRecord): FretTry {
-  return { string: a.string!, fret: a.fret!, at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length };
+  return {
+    string: a.string!,
+    fret: a.fret!,
+    name: a.root,
+    at: a.at,
+    ms: a.responseMs,
+    interrupted: a.interrupted,
+    wrong: a.wrong.length,
+  };
 }
 
 function onAttempt(a: AttemptRecord) {
@@ -143,10 +154,11 @@ export const board = new DrillSession(
       mode: 'fretboard',
       makeBag,
       // The right note, in an octave the box holds: the octave says which square was played.
+      // Each answer also keeps the box it was played in.
       judge: (midi, target) => {
         if (mod12(midi) !== target.pc) return null;
         const c = cellForMidi(roundBox, midi);
-        return c ? { string: c.string, fret: c.fret } : null;
+        return c ? { string: c.string, fret: c.fret, box: { ...roundBox } } : null;
       },
       segmentInfo: () => ({ box: { ...roundBox } }),
       onAttempt,
@@ -177,6 +189,7 @@ export function startOrResume() {
     if (board.view.paused) board.togglePause();
     return;
   }
+  if (!canStart()) return;
   fret.length = roundLength(fretConfig());
   roundBox = { ...fretConfig().box };
   roundAnswers = [];
@@ -261,6 +274,7 @@ function clearBoard() {
   fret.flash = null;
   tries.clear();
   fret.cells = {};
+  fret.spelled = {};
 }
 
 /** Signed in or out: the stats and rounds shown belong to the new account (or to no one). */

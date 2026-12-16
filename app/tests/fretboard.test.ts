@@ -16,7 +16,14 @@ import {
   repeatedPitches,
   shiftBox,
   spellings,
-  statsByPitchClass,
+  labelNames,
+  drillPitchClasses,
+  toSpelling,
+  cellTries,
+  enharmonicNames,
+  spelledCounts,
+  spelledKey,
+  statsBySpelling,
   stepToward,
   summarize,
   summarizeRound,
@@ -121,16 +128,38 @@ describe('box limits', () => {
 
 describe('spellings', () => {
   it('names black keys by the chosen accidental', () => {
-    expect(spellings(1, 'both')).toEqual(['C#', 'Db']);
+    expect(spellings(1, 'all')).toEqual(['C#', 'Db']);
     expect(spellings(1, 'sharp')).toEqual(['C#']);
     expect(spellings(1, 'flat')).toEqual(['Db']);
     expect(spellings(0, 'flat')).toEqual(['C']);
   });
+
+  it('leaves black keys out of naturals, but still labels them', () => {
+    expect(spellings(1, 'natural')).toEqual([]);
+    expect(spellings(0, 'natural')).toEqual(['C']);
+    expect(labelNames(1, 'natural')).toEqual(['C#', 'Db']);
+    expect(labelNames(1, 'flat')).toEqual(['Db']);
+  });
+
+  it('drills only the notes the set asks', () => {
+    // Frets 5-8: every pitch class.
+    expect(drillPitchClasses(DEFAULT_BOX, 'all')).toHaveLength(12);
+    expect(drillPitchClasses(DEFAULT_BOX, 'natural')).toEqual([0, 2, 4, 5, 7, 9, 11]);
+    // Fret 11 on all six strings is all black keys.
+    expect(drillPitchClasses(box(1, 6, 11, 11), 'natural')).toEqual([]);
+    expect(drillPitchClasses(box(1, 6, 11, 11), 'sharp')).toHaveLength(5);
+  });
+
+  it("reads the old 'both' as 'all'", () => {
+    expect(toSpelling('both')).toBe('all');
+    expect(toSpelling('natural')).toBe('natural');
+  });
 });
 
-const t = (at: number, ms: number, wrong = 0, interrupted = false, string = 6, fret = 5): FretTry => ({
+const t = (at: number, ms: number, wrong = 0, interrupted = false, string = 6, fret = 5, name = 'A'): FretTry => ({
   string,
   fret,
+  name,
   at,
   ms,
   wrong,
@@ -157,12 +186,26 @@ describe('rolling stats', () => {
   it('pools squares of the same note in the box', () => {
     // Frets 0-3 hold E on the open low E string and on the D string's 2nd fret.
     const b = box(4, 6, 0, 3);
-    const byCell = new Map([
-      [cellKey(6, 0), [t(1, 1000, 0, false, 6, 0)]],
-      [cellKey(4, 2), [t(2, 3000, 1, false, 4, 2)]],
+    const tries = new Map([
+      [spelledKey(6, 0, 'E'), [t(1, 1000, 0, false, 6, 0, 'E')]],
+      [spelledKey(4, 2, 'E'), [t(2, 3000, 1, false, 4, 2, 'E')]],
     ]);
-    const e = statsByPitchClass(b, byCell).get(4)!;
+    const e = statsBySpelling(b, tries).get('E')!;
     expect(e).toEqual({ n: 2, meanMs: 2000, errorRate: 0.5 });
+  });
+
+  it('keeps the two names of a black key apart, and pools them for the square', () => {
+    // String 5, fret 1 is A#2 / Bb2.
+    expect(enharmonicNames(10)).toEqual(['A#', 'Bb']);
+    expect(enharmonicNames(9)).toEqual(['A']);
+    const tries = new Map([
+      [spelledKey(5, 1, 'A#'), [t(1, 600, 0, false, 5, 1, 'A#'), t(2, 800, 0, false, 5, 1, 'A#')]],
+      [spelledKey(5, 1, 'Bb'), [t(3, 2000, 1, false, 5, 1, 'Bb')]],
+    ]);
+    const byName = statsBySpelling(box(4, 6, 0, 3), tries);
+    expect(byName.get('A#')).toEqual({ n: 2, meanMs: 700, errorRate: 0 });
+    expect(byName.get('Bb')).toEqual({ n: 1, meanMs: 2000, errorRate: 1 });
+    expect(summarize(cellTries(5, 1, tries))).toEqual({ n: 3, meanMs: 3400 / 3, errorRate: 1 / 3 });
   });
 });
 
@@ -243,24 +286,68 @@ describe('bag weights', () => {
   });
 });
 
+describe('bag weights by name', () => {
+  const st = (meanMs: number | null, errorRate = 0, n = 10): CellStats => ({ n, meanMs, errorRate });
+  const names = ['C', 'C#', 'Db', 'D', 'A#', 'Bb'];
+  const total = (c: Map<string, number>) => [...c.values()].reduce((a, b) => a + b, 0);
+
+  it('gives a black key asked both ways the same share as a natural, split evenly when equal', () => {
+    const c = spelledCounts(names, new Map(names.map((n) => [n, st(1000)])));
+    expect(c.get('C')).toBe(4);
+    expect(c.get('C#')! + c.get('Db')!).toBe(4);
+    expect(c.get('C#')).toBe(2);
+    expect(total(c)).toBe(16);
+  });
+
+  it('asks the slow name of a black key more often than the fast one', () => {
+    const stats = new Map(names.map((n) => [n, st(1000)]));
+    stats.set('Bb', st(3000));
+    stats.set('A#', st(800));
+    const c = spelledCounts(names, stats);
+    expect(c.get('Bb')!).toBeGreaterThan(c.get('A#')!);
+    expect(c.get('A#')!).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never orders a bag that must repeat a pitch, whichever names it holds', () => {
+    let seed = 11;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let trial = 0; trial < 500; trial++) {
+      const stats = new Map(names.map((n) => [n, st(200 + rng() * 20_000, rng() < 0.5 ? 0 : rng())]));
+      const lastPc = rng() < 0.3 ? null : [0, 1, 2, 10][Math.floor(rng() * 4)];
+      const c = spelledCounts(names, stats, PER_NOTE, lastPc, rng);
+      const byPc = new Map<number, number>();
+      for (const [n, k] of c) {
+        const pc = { C: 0, 'C#': 1, Db: 1, D: 2, 'A#': 10, Bb: 10 }[n as 'C']!;
+        byPc.set(pc, (byPc.get(pc) ?? 0) + k);
+      }
+      expect(minRepeats(byPc, lastPc)).toBe(0);
+    }
+  });
+
+  it('works with one name per note (sharps or flats only)', () => {
+    const c = spelledCounts(['C', 'Db', 'D'], new Map());
+    expect([...c.values()]).toEqual([4, 4, 4]);
+  });
+});
+
 describe('round summary', () => {
   it('counts answers, wrong notes and the slowest notes', () => {
     const s = summarizeRound(
       [
-        { targetPc: 0, responseMs: 800, interrupted: false },
-        { targetPc: 0, responseMs: 1200, interrupted: false },
-        { targetPc: 4, responseMs: 2000, interrupted: false },
-        { targetPc: 7, responseMs: 600, interrupted: false },
-        { targetPc: 9, responseMs: 9000, interrupted: true }, // paused: not timed
+        { root: 'C', responseMs: 800, interrupted: false },
+        { root: 'C', responseMs: 1200, interrupted: false },
+        { root: 'Bb', responseMs: 2000, interrupted: false },
+        { root: 'A#', responseMs: 600, interrupted: false },
+        { root: 'A', responseMs: 9000, interrupted: true }, // paused: not timed
       ],
       2,
     );
     expect(s).toMatchObject({ answered: 5, wrong: 2, medianMs: 1000 });
     expect(s.accuracy).toBeCloseTo(5 / 7);
     expect(s.slowest).toEqual([
-      { pc: 4, ms: 2000 },
-      { pc: 0, ms: 1000 },
-      { pc: 7, ms: 600 },
+      { name: 'Bb', ms: 2000 },
+      { name: 'C', ms: 1000 },
+      { name: 'A#', ms: 600 },
     ]);
   });
 
@@ -273,8 +360,13 @@ describe('settings', () => {
   it('validates the fretboard settings', () => {
     expect(isFretboardConfig(DEFAULT_FRETBOARD)).toBe(true);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, box: box(1, 6, 5, 9) })).toBe(false);
-    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, spelling: 'natural' })).toBe(false);
+    for (const spelling of ['natural', 'flat', 'sharp', 'all', 'both']) {
+      expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, spelling })).toBe(true);
+    }
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, spelling: 'double' })).toBe(false);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, colorBy: 'time' })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, splitSpellings: true })).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, splitSpellings: 'yes' })).toBe(false);
     expect(isFretboardConfig(null)).toBe(false);
   });
 

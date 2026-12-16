@@ -4,14 +4,20 @@
   // drag an edge or corner to resize it; it never grows to hold a pitch twice.
   // When a pitch stops it, the two squares that would sound that pitch light up.
   // Keyboard: arrows move the box, Shift+arrows resize it.
+  // With `split` on, each black-key square is cut along a slanted line: the
+  // sharp's stats on the left, the flat's on the right.
   import {
     STANDARD_TUNING,
-    boxPitchClasses,
+    STATS_WINDOW,
     cellKey,
+    drillPitchClasses,
+    enharmonicNames,
     inBox,
+    labelNames,
     pitchAt,
     pitchBlocks,
     shiftBox,
+    spelledKey,
     spellings,
     stepToward,
     type CellStats,
@@ -19,7 +25,7 @@
     type PitchBlock,
     type Spelling,
   } from '../../../shared/fretboard';
-  import { SHARP_NAMES, midiName, mod12 } from '../../../shared/theory';
+  import { FLAT_NAMES, SHARP_NAMES, midiName, mod12 } from '../../../shared/theory';
   import type { ColorBy } from '../../../shared/types';
 
   let {
@@ -27,6 +33,8 @@
     onBoxChange,
     locked = false,
     cells,
+    spelled = {},
+    split = false,
     colorBy,
     showNames,
     spelling,
@@ -38,6 +46,10 @@
     /** A round is running: the box stays put, names and tooltips are hidden. */
     locked?: boolean;
     cells: Record<string, CellStats>;
+    /** Stats per square and name asked, keyed by spelledKey: the halves of a split square. */
+    spelled?: Record<string, CellStats>;
+    /** Split black-key squares into a sharp half (left) and a flat half (right). */
+    split?: boolean;
     colorBy: ColorBy;
     showNames: boolean;
     spelling: Spelling;
@@ -76,6 +88,11 @@
   const STEPS = ['#0f4a96', '#1b64be', '#257de0', '#519ced', '#84b9f3', '#b6d5f8', '#cce3fd'];
   /** Steps from here on are light enough for dark text (APCA). */
   const DARK_TEXT_FROM = 4;
+  /**
+   * A square with fewer than a full window of tries is filled faintly: its color
+   * is only a first guess. Faint fills stay dark enough for white text.
+   */
+  const FAINT_OPACITY = 0.35;
   // Average ms per note, upper bounds: 80, 60, 50, 40, 30 and 20 notes per minute.
   const SPEED_EDGES = [750, 1000, 1200, 1500, 2000, 3000];
   // Error rate (1 − accuracy), upper bounds: 100%, 95%, 90%, 80%, 70% and 50% accurate.
@@ -106,19 +123,83 @@
   const npm = (ms: number | null) => (ms == null || ms <= 0 ? '–' : `${Math.round(60000 / ms)}`);
   /** Accuracy (100% best) from the error rate. */
   const acc = (errorRate: number) => `${Math.round((1 - errorRate) * 100)}%`;
-  const noteName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
+  const noteName = (s: number, f: number) => labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/');
+  /** The note set asks this square's note (naturals-only leaves the black keys out). */
+  const asked = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).length > 0;
   const stringName = (s: number) => SHARP_NAMES[mod12(pitchAt(s, 0, tuning))];
   /** Note and octave, in the chosen spelling (the first one when both are shown): A3, B♭4. */
-  const pitchLabel = (midi: number) => `${spellings(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
+  const pitchLabel = (midi: number) => `${labelNames(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
 
   let names = $derived(showNames && !locked);
+
+  // Split squares. The cut runs like a backslash, leaning SLANT_DEG off vertical
+  // through the square's centre: the sharp half is wide at the bottom, the flat
+  // half wide at the top, so each half's numbers sit in its wide end.
+  const SLANT_DEG = 30;
+  /** Space left between the two halves' fills, each side of the cut. */
+  const HALF_GAP = 1.2;
+  const isBlack = (s: number, f: number) => {
+    const pc = mod12(pitchAt(s, f, tuning));
+    return SHARP_NAMES[pc] !== FLAT_NAMES[pc];
+  };
+  /**
+   * Draw this square split: split view is on, it is a black key, and at least one
+   * of its names has tries. With none yet it is drawn whole, like a natural, with
+   * its two names centred (A#/Bb).
+   */
+  const drawSplit = (s: number, f: number) =>
+    split &&
+    isBlack(s, f) &&
+    enharmonicNames(pitchAt(s, f, tuning)).some((n) => (spelled[spelledKey(s, f, n)]?.n ?? 0) > 0);
+  /** The note set asks this name. */
+  const askedName = (s: number, f: number, name: string) => spellings(mod12(pitchAt(s, f, tuning)), spelling).includes(name);
+
+  /** A split square's two halves: fill outlines, the cut, and where each line of text goes. */
+  function halves(s: number, f: number) {
+    const x0 = fx(f) + 2;
+    const x1 = fx(f) + fw(f) - 2;
+    const y0 = sy(s) + 2;
+    const y1 = sy(s) + ROW_H - 2;
+    const h = y1 - y0;
+    const cx = (x0 + x1) / 2;
+    const d = (h / 2) * Math.tan((SLANT_DEG * Math.PI) / 180);
+    const xt = cx - d;
+    const xb = cx + d;
+    /** Where the cut crosses height y. */
+    const cut = (y: number) => xt + ((y - y0) / h) * (xb - xt);
+    const g = HALF_GAP;
+    /** Centre of a half at text baseline y (font size fs), between the square's side and the cut. */
+    const mid = (left: boolean, y: number, fs: number) => {
+      const c = cut(y - fs * 0.35);
+      return left ? (x0 + c - g) / 2 : (c + g + x1) / 2;
+    };
+    const pc = mod12(pitchAt(s, f, tuning));
+    return {
+      cut: { x1: xt, y1: y0, x2: xb, y2: y1 },
+      box: { x: x0, y: y0, w: x1 - x0, h },
+      sides: [
+        {
+          name: SHARP_NAMES[pc],
+          points: `${x0},${y0} ${xt - g},${y0} ${xb - g},${y1} ${x0},${y1}`,
+          // Narrow top: name; wide bottom: speed, then accuracy.
+          text: { name: { x: mid(true, y0 + 9, 8.5), y: y0 + 9 }, time: { x: mid(true, y0 + 23, 11), y: y0 + 23 }, err: { x: mid(true, y0 + 33, 8.5), y: y0 + 33 } },
+        },
+        {
+          name: FLAT_NAMES[pc],
+          points: `${xt + g},${y0} ${x1},${y0} ${x1},${y1} ${xb + g},${y1}`,
+          // Wide top: accuracy, then speed; narrow bottom: name.
+          text: { err: { x: mid(false, y0 + 9, 8.5), y: y0 + 9 }, time: { x: mid(false, y0 + 21, 11), y: y0 + 21 }, name: { x: mid(false, y0 + 33, 8.5), y: y0 + 33 } },
+        },
+      ],
+    };
+  }
 
   // Box rectangle.
   let bx = $derived(fx(box.loFret));
   let bw = $derived(fx(box.hiFret) + fw(box.hiFret) - bx);
   let by = $derived(sy(box.loString));
   let bh = $derived((box.hiString - box.loString + 1) * ROW_H);
-  let noteCount = $derived(boxPitchClasses(box, tuning).length);
+  let noteCount = $derived(drillPitchClasses(box, spelling, tuning).length);
 
   type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
   let svgEl: SVGSVGElement;
@@ -250,11 +331,17 @@
     if (!hover || drag || locked) return null;
     const st = cells[cellKey(hover.s, hover.f)];
     const midi = pitchAt(hover.s, hover.f, tuning);
+    const line = (st: CellStats | undefined) =>
+      st?.n
+        ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}${st.n < STATS_WINDOW ? ` (faint until ${STATS_WINDOW})` : ''}`
+        : 'No tries yet';
+    const names = [SHARP_NAMES, FLAT_NAMES].map((l) => l[mod12(midi)]);
     return {
       title: `${noteName(hover.s, hover.f)} (${midiName(midi)}) · string ${hover.s}, ${hover.f === 0 ? 'open' : `fret ${hover.f}`}`,
-      body: st?.n
-        ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
-        : 'No tries yet',
+      body:
+        drawSplit(hover.s, hover.f)
+          ? names.map((n) => `${n}: ${line(spelled[spelledKey(hover!.s, hover!.f, n)])}`)
+          : [line(st)],
       x: hover.x,
       y: hover.y,
       flip: hover.x > wrapEl.clientWidth - 280,
@@ -272,8 +359,15 @@
     onpointercancel={release}
     onpointerleave={() => (hover = null)}
     role="group"
-    aria-label={`Fretboard, open string to fret ${frets}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}`}
+    aria-label={`Fretboard, open string to fret ${frets}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}${split ? ', black keys split into a sharp half and a flat half' : ''}`}
   >
+    <defs>
+      <!-- Rounds the corners of a split square's halves (the clipped group always spans the whole square). -->
+      <clipPath id="cell-round" clipPathUnits="objectBoundingBox">
+        <rect width="1" height="1" rx="0.1" ry="0.11" />
+      </clipPath>
+    </defs>
+
     <!-- Neck (the open-string column stays on the plain surface, left of the nut). -->
     <g aria-hidden="true">
       <rect x={NUT_X} y={TOP} width={frets * FRET_W} height={NECK_H} class="neck" />
@@ -306,11 +400,52 @@
         {#each fretList as f}
           {@const st = cells[cellKey(s, f)]}
           {@const k = step(st)}
-          {@const dark = k != null && k >= DARK_TEXT_FROM}
+          {@const faint = k != null && st.n < STATS_WINDOW}
+          {@const dark = k != null && !faint && k >= DARK_TEXT_FROM}
           {@const cx = fx(f) + fw(f) / 2}
-          <g class="cell" class:out={!inBox(box, s, f)} data-cell={cellKey(s, f)}>
+          {#if drawSplit(s, f)}
+            {@const hv = halves(s, f)}
+            <g class="cell split" class:out={!inBox(box, s, f)} data-cell={cellKey(s, f)}>
+              <line {...hv.cut} class="cut" />
+              {#each hv.sides as side, i}
+                {@const hst = spelled[spelledKey(s, f, side.name)]}
+                {@const hk = step(hst)}
+                {@const hfaint = hk != null && hst.n < STATS_WINDOW}
+                {@const hdark = hk != null && !hfaint && hk >= DARK_TEXT_FROM}
+                <g
+                  class="half"
+                  class:out={inBox(box, s, f) && !askedName(s, f, side.name)}
+                  class:faint={hfaint}
+                  data-half={spelledKey(s, f, side.name)}
+                >
+                  {#if hk != null}
+                    <g clip-path="url(#cell-round)">
+                      <rect x={hv.box.x} y={hv.box.y} width={hv.box.w} height={hv.box.h} fill="none" />
+                      <polygon points={side.points} fill={STEPS[hk]} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
+                    </g>
+                  {/if}
+                  {#if names}
+                    <text {...side.text.name} class="name half-name" class:on-fill={hk != null} class:dark={hdark}>{side.name}</text>
+                  {/if}
+                  {#if hst?.n}
+                    <text {...side.text.time} class="time half-time" class:on-fill={hk != null} class:dark={hdark}>{npm(hst.meanMs)}</text>
+                    <text {...side.text.err} class="err half-err" class:on-fill={hk != null} class:dark={hdark}>{acc(hst.errorRate)}</text>
+                  {/if}
+                </g>
+              {/each}
+            </g>
+          {:else}
+          <g class="cell" class:out={!inBox(box, s, f) || !asked(s, f)} class:faint data-cell={cellKey(s, f)}>
             {#if k != null}
-              <rect x={fx(f) + 2} y={sy(s) + 2} width={fw(f) - 4} height={ROW_H - 4} rx="4" fill={STEPS[k]} />
+              <rect
+                x={fx(f) + 2}
+                y={sy(s) + 2}
+                width={fw(f) - 4}
+                height={ROW_H - 4}
+                rx="4"
+                fill={STEPS[k]}
+                fill-opacity={faint ? FAINT_OPACITY : 1}
+              />
             {/if}
             {#if names}
               <text x={cx} y={st?.n ? sy(s) + 11 : sy(s) + ROW_H / 2 + 4} class="name" class:on-fill={k != null} class:dark
@@ -322,6 +457,7 @@
               <text x={cx} y={sy(s) + (names ? 35 : 32)} class="err" class:on-fill={k != null} class:dark>{acc(st.errorRate)}</text>
             {/if}
           </g>
+          {/if}
         {/each}
       {/each}
 
@@ -414,7 +550,7 @@
   {#if tip}
     <div class="tip" style:left={`${tip.x}px`} style:top={`${tip.y}px`} class:flip={tip.flip} role="tooltip">
       <strong>{tip.title}</strong>
-      <span>{tip.body}</span>
+      {#each tip.body as b}<span>{b}</span>{/each}
     </div>
   {/if}
 </div>
@@ -432,9 +568,22 @@
     {/each}
   </span>
   <span class="swatch-cell none">
+    <span class="swatch faint" style:background={STEPS[3]} style:opacity={FAINT_OPACITY}></span>
+    <span class="lab">Under {STATS_WINDOW} tries</span>
+  </span>
+  <span class="swatch-cell none">
     <span class="swatch empty"></span>
     <span class="lab">No tries yet</span>
   </span>
+  {#if split}
+    <span class="swatch-cell none split-key">
+      <svg viewBox="0 0 40 20" class="split-swatch" aria-hidden="true">
+        <polygon points="0,0 12.5,0 25.5,20 0,20" fill={STEPS[2]} />
+        <polygon points="15.5,0 40,0 40,20 28.5,20" fill={STEPS[5]} />
+      </svg>
+      <span class="lab">Black keys: ♯ left, ♭ right</span>
+    </span>
+  {/if}
 </div>
 
 <style>
@@ -473,8 +622,22 @@
     font-weight: 600;
     text-anchor: middle;
   }
-  .cell.out {
+  .cell.out,
+  .half.out {
     opacity: 0.38;
+  }
+  .cut {
+    stroke: var(--axis);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+  }
+  /* Smaller than a whole square's text (more specific than .name, .time, .err below). */
+  .half .half-name,
+  .half .half-err {
+    font-size: 8.5px;
+  }
+  .half .half-time {
+    font-size: 11px;
   }
   .cell text {
     text-anchor: middle;
@@ -664,6 +827,9 @@
   .ramp .swatch-cell:first-child .swatch {
     border-radius: 4px 3px 3px 4px;
   }
+  .swatch.faint {
+    width: 1.6rem;
+  }
   .swatch.empty {
     width: 1.6rem;
     background: var(--surface-2);
@@ -671,5 +837,10 @@
   }
   .lab {
     font-variant-numeric: tabular-nums;
+  }
+  .split-swatch {
+    width: 1.6rem;
+    height: 0.8rem;
+    border-radius: 3px;
   }
 </style>
