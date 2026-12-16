@@ -379,7 +379,7 @@
   {#if clipping}
     <p class="clip" role="alert">
       {ai(
-        "⚠ Clipping: the input is hitting full scale before it reaches NoteTrainer. Turn down the gain on your audio interface (the input gain here comes after clipping and can't undo it).",
+        "⚠ Clipping: the input is hitting full scale before it reaches Turtlepick. Turn down the gain on your audio interface (the input gain here comes after clipping and can't undo it).",
       )}
     </p>
   {/if}

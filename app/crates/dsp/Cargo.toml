@@ -1,6 +1,6 @@
 [package]
 name = "nt-dsp"
-description = "Onset-gated monophonic pitch detection for NoteTrainer (shared by the browser and the ASIO helper)"
+description = "Onset-gated monophonic pitch detection for Turtlepick (shared by the browser and the ASIO helper)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

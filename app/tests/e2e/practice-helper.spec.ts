@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { targetPc } from '../../shared/theory';
-import { guitar, register, tile, useHelper } from './fixtures';
+import { guitar, register, tile, useHelper, userMenu } from './fixtures';
 
 async function currentTarget(page: Page) {
   const root = (await page.locator('.item.current .root').textContent())!.trim();
@@ -74,7 +74,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
   }
 
   // Stats include this session (synced to the server first).
-  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
+  await userMenu(page, 'User Stats');
   await expect(tile(page, 'Answered')).toHaveText('10');
   await expect(tile(page, 'Wrong notes')).toHaveText('1');
   await expect(tile(page, 'Timeouts (auto-pauses)')).toHaveText('1');

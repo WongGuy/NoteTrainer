@@ -27,6 +27,12 @@ export async function register(page: Page) {
   return u;
 }
 
+/** Signed in: hover the username, then pick from its menu ("User Stats", "Account Settings", "Sign Out"). */
+export async function userMenu(page: Page, item: string) {
+  await page.locator('header .user').hover();
+  await page.locator('header .menu').getByText(item, { exact: true }).click();
+}
+
 /** A tile's value on the Chord Tones, Fretboard or Stats page, by its caption. */
 export function tile(page: Page, caption: string) {
   return page
@@ -79,7 +85,7 @@ export async function guitar() {
 /** Connect the helper's fake device and choose it as the input. */
 export async function useHelper(page: Page) {
   await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
-  await page.getByRole('tab', { name: /ASIO helper/ }).click();
+  await page.getByRole('button', { name: /ASIO helper/ }).click();
   await page.getByLabel('Helper port').fill(String(HELPER_PORT));
   await page.getByRole('button', { name: /^(Connect|Reconnect)$/ }).click();
   await expect(page.getByText('Connected (fake test device)')).toBeVisible();

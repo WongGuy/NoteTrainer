@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, noteCounts, register, stat, tile, useHelper } from './fixtures';
+import { guitar, noteCounts, register, stat, tile, useHelper, userMenu } from './fixtures';
 
 type Guitar = Awaited<ReturnType<typeof guitar>>;
 
@@ -142,6 +142,6 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
   await page.reload();
   await expect(page.locator('[data-cell] .time').first()).toBeVisible();
   // ...and the Stats page stays about chord tones.
-  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
+  await userMenu(page, 'User Stats');
   await expect(tile(page, 'Answered')).toHaveText('0');
 });

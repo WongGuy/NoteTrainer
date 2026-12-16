@@ -51,7 +51,7 @@ impl Server {
 async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> Result<(), String> {
     let mut origin = None::<String>;
     let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        // Browsers always send Origin; refuse pages that are not NoteTrainer.
+        // Browsers always send Origin; refuse pages that are not Turtlepick.
         // (Local programs without an Origin could reach the device directly anyway.)
         if let Some(o) = req.headers().get("origin").and_then(|v| v.to_str().ok()) {
             origin = Some(o.to_string());

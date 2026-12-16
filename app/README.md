@@ -1,4 +1,4 @@
-# NoteTrainer
+# Turtlepick
 
 Learn the guitar fretboard by ear and by hand. The site shows a note (or a root
 and its chord tones); you pick it on the neck; it hears what you played and

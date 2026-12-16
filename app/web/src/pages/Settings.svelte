@@ -1,6 +1,9 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { fade } from 'svelte/transition';
+  import SettingsSection from '../components/SettingsSection.svelte';
+  import SettingRow from '../components/SettingRow.svelte';
   import { audio, applyParams, defaultParams, startAudio, stopAudio } from '../lib/audio/engine.svelte';
   import { listBrowserInputs, type BrowserDevice } from '../lib/audio/browser';
   import { probeHelper, type HelperHello } from '../lib/audio/helper';
@@ -20,6 +23,8 @@
   } from '../lib/settings.svelte';
   import Meter from '../components/Meter.svelte';
   import Scope from '../components/Scope.svelte';
+  import ThemePreview from '../components/ThemePreview.svelte';
+  import ColorPicker from '../components/ColorPicker.svelte';
   import { midiName } from '../../../shared/theory';
   import { DEFAULT_THEME, THEME_COLOR_KEYS, THEME_IDS, type ThemeColorKey } from '../../../shared/types';
   import { THEMES, activeTheme, colorsOf, parseHex, shareLink } from '../lib/themes';
@@ -120,11 +125,29 @@
     subAlt: ai('sub alt'),
     text: ai('text'),
     error: ai('error'),
-    errorExtra: ai('extra error'),
     good: ai('correct'),
   };
-  let custom = $derived(synced.settings.customTheme ?? colorsOf(activeTheme(synced.settings)));
+  // The colors in use: Custom starts from whatever theme was picked last.
+  let custom = $derived(colorsOf(activeTheme(synced.settings)));
   let customOn = $derived(synced.settings.theme === 'custom');
+  let themeEl = $state<HTMLElement>();
+
+  async function pickCustom() {
+    if (!customOn) setCustomTheme(custom);
+    await tick();
+    revealBottom(themeEl);
+  }
+
+  /** Scroll just far enough to show the bottom of `el`, never past its top. */
+  function revealBottom(el: HTMLElement | undefined) {
+    if (!el) return;
+    const margin = 32;
+    const r = el.getBoundingClientRect();
+    const over = r.bottom + margin - innerHeight;
+    if (over <= 0) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollBy({ top: Math.min(over, Math.max(0, r.top - margin)), behavior: reduce ? 'auto' : 'smooth' });
+  }
   let copied = $state(false);
   /** The link, shown when the clipboard can't be written. */
   let linkText = $state('');
@@ -145,6 +168,17 @@
     }
   }
 
+  // Quick nav, as on Monkeytype's settings page. Icon paths are Lucide's (ISC).
+  const SECTIONS = [
+    { id: 'group_input', title: ai('Input'), icon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3' },
+    { id: 'group_live', title: ai('Live'), icon: 'M22 12h-4l-3 9L9 3l-3 9H2' },
+    { id: 'group_detection', title: ai('Detection'), icon: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4' },
+    { id: 'group_practice', title: ai('Practice'), icon: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
+    { id: 'group_theme', title: ai('Theme'), icon: 'M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.5 0 1.2-1.3 2.2-3 2.2zM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01' },
+  ];
+  const title = (id: string) => SECTIONS.find((s) => s.id === id)!.title;
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+
   const groups = [ai('Picks'), ai('Pitch'), ai('Range'), ai('Safety net')] as const;
   const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
 
@@ -158,459 +192,435 @@
   });
 </script>
 
+{#snippet changedTag(m: ParamMeta)}
+  {#if defaults && overrides[m.key] !== undefined && overrides[m.key] !== defaults[m.key]}
+    <span class="changed" title={ai(`Default ${defaults[m.key]}`)}>{ai('changed')}</span>
+  {/if}
+{/snippet}
+
+{#snippet slider(m: ParamMeta)}
+  {@const v = value(m)}
+  <div class="slider">
+    <input type="range" min={m.min} max={m.max} step={m.step} value={v} oninput={(e) => change(m, Number(e.currentTarget.value))} aria-label={m.label} />
+    <input type="number" min={m.min} max={m.max} step={m.step} value={v} onchange={(e) => change(m, Number(e.currentTarget.value))} aria-label={ai(`${m.label} value`)} />
+    <span class="unit">{m.unit ?? ''}</span>
+  </div>
+{/snippet}
+
 <div class="settings">
-  <section class="panel">
-    <h2>{ai('Input')}</h2>
-    <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={source === 'browser'} class:sel={source === 'browser'} onclick={() => (source = 'browser')}>
-        {ai('Browser audio')}
+  <div class="quick-nav">
+    {#each SECTIONS as s}
+      <button class="ghost" onclick={() => jump(s.id)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.icon} /></svg>
+        {s.title}
       </button>
-      <button
-        role="tab"
-        aria-selected={source === 'helper'}
-        class:sel={source === 'helper'}
-        onclick={() => {
-          source = 'helper';
-          if (!hello) void connectHelper();
-        }}
-      >
-        {ai('ASIO helper (Windows, lowest latency)')}
-      </button>
-    </div>
+    {/each}
+  </div>
 
-    {#if source === 'browser'}
-      <div class="form">
-        <label>
-          {ai('Device')}
-          <select bind:value={deviceId}>
-            {#each devices as d}<option value={d.deviceId}>{d.label}</option>{/each}
-          </select>
-        </label>
-        <label>
-          {ai('Channel')}
-          <select bind:value={channel}>
-            <option value={0}>{ai('Left / 1st input of the pair')}</option>
-            <option value={1}>{ai('Right / 2nd input of the pair')}</option>
-          </select>
-        </label>
-        {#if needsPermission || devices.length === 0}
-          <button onclick={() => refreshDevices(true)}>{ai('Allow microphone access to see device names')}</button>
-        {/if}
-      </div>
-      <p class="muted small">
-        {ai('Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your guitar is on.')}
-      </p>
-    {:else}
-      <div class="form">
-        <label>
-          {ai('Helper port')}
-          <input type="number" bind:value={port} min="1024" max="65535" style="width: 7rem" />
-        </label>
-        <button onclick={connectHelper} disabled={probing}>{probing ? ai('Connecting…') : hello ? ai('Reconnect') : ai('Connect')}</button>
-        {#if hello}
-          <span class="muted">{ai('Connected')}{hello.fake ? ai(' (fake test device)') : ''}</span>
-        {/if}
-      </div>
-      {#if probeError}
-        <p class="error">{probeError}</p>
-        <p class="muted small">
-          {ai('Download')} <code>nt-helper.exe</code> {ai("from the project's")}
-          <a href="https://github.com/WongGuy/NoteTrainer/releases" target="_blank" rel="noopener">{ai('GitHub releases')}</a>
-          {ai('and run it. Chrome will ask once whether this site may connect to apps on your computer: allow it.')}
-        </p>
-      {/if}
-      {#if hello}
-        <div class="form">
-          <label>
-            {ai('ASIO device')}
-            <select bind:value={helperDevice} onchange={() => (helperChannel = 0)}>
-              {#each hello.devices as d}<option value={d.name}>{ai(`${d.name} (${d.inputs} in)`)}</option>{/each}
-            </select>
-          </label>
-          <label>
-            {ai('Input')}
-            <select bind:value={helperChannel}>
-              {#each Array.from({ length: selectedHelperDevice?.inputs ?? 1 }, (_, i) => i) as i}
-                <option value={i}>{ai(`Input ${i + 1}`)}</option>
-              {/each}
-            </select>
-          </label>
-          <label>
-            {ai('Buffer size')}
-            <select bind:value={bufferSize}>
-              <option value={null}>{ai('Driver setting')}</option>
-              {#each [32, 48, 64, 96, 128, 256, 512] as b}
-                {#if !selectedHelperDevice?.bufferSize || (b >= selectedHelperDevice.bufferSize.min && b <= selectedHelperDevice.bufferSize.max)}
-                  <option value={b}>{ai(`${b} frames`)}</option>
-                {/if}
-              {/each}
-            </select>
-          </label>
-        </div>
-      {/if}
-    {/if}
-    <div class="form">
-      <button class="primary" onclick={useInput} disabled={!chosen() || audio.status === 'starting'}>{ai('Use this input')}</button>
-      {#if audio.status === 'running'}<button onclick={() => stopAudio()}>{ai('Stop audio')}</button>{/if}
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="head">
-      <h2>{ai('Live')}</h2>
-      <span class="muted small">{ai('What the detector hears. Play a few notes, then set the two dashed lines.')}</span>
-    </div>
-    {#if audio.status === 'running' && audio.info}
-      <div class="live">
-        <div class="levels">
-          <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
-          <p class="muted small num">{ai(`Level ${audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate`)}</p>
-          <div class="knob">
-            <div class="kl">
-              <span>{gainMeta.label}</span>
-              {#if defaults && overrides.inputGainDb !== undefined && overrides.inputGainDb !== defaults.inputGainDb}
-                <span class="changed" title={ai(`Default ${defaults.inputGainDb}`)}>{ai('changed')}</span>
-              {/if}
-            </div>
-            <div class="slider">
-              <input type="range" min={gainMeta.min} max={gainMeta.max} step={gainMeta.step} value={value(gainMeta)}
-                oninput={(e) => change(gainMeta, Number(e.currentTarget.value))} aria-label={gainMeta.label} />
-              <input type="number" min={gainMeta.min} max={gainMeta.max} step={gainMeta.step} value={value(gainMeta)}
-                onchange={(e) => change(gainMeta, Number(e.currentTarget.value))} aria-label={ai(`${gainMeta.label} value`)} />
-              <span class="unit">dB</span>
-            </div>
-            <p class="help">{gainMeta.help}</p>
+  <div>
+    <SettingsSection id="group_input" title={title('group_input')}>
+      <SettingRow title={ai('Source')}>
+        {#snippet inputs()}
+          <div class="opts">
+            <button aria-pressed={source === 'browser'} onclick={() => (source = 'browser')}>{ai('Browser audio')}</button>
+            <button
+              aria-pressed={source === 'helper'}
+              onclick={() => {
+                source = 'helper';
+                if (!hello) void connectHelper();
+              }}
+            >
+              {ai('ASIO helper (Windows, lowest latency)')}
+            </button>
           </div>
-        </div>
-        <dl class="num">
-          <dt>{ai('Last note')}</dt>
-          <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
-          <dt>{ai('Detector delay (pick → note)')}</dt>
-          <dd>{ai(`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
-          <dt>{ai('Delivery to page')}</dt>
-          <dd>{ai(`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
-          <dt>{ai('Input')}</dt>
-          <dd>
-            {audio.info.label} · {audio.info.sampleRate} Hz{audio.info.blockFrames ? ai(` · ${audio.info.blockFrames} frames`) : ''}
-            {audio.info.inputLatencyMs != null ? ai(` · input latency ${audio.info.inputLatencyMs.toFixed(1)} ms`) : ''}
-          </dd>
-          {#if audio.info.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
-        </dl>
-      </div>
-      {#if defaults}
-        <Scope
-          sampleRate={audio.info.sampleRate}
-          gateDb={value(gateMeta)}
-          onsetDb={value(onsetMeta)}
-          onGate={(v) => change(gateMeta, v)}
-          onOnset={(v) => change(onsetMeta, v)}
-        />
-      {/if}
-    {:else if audio.status === 'error'}
-      <p class="error">{audio.error}</p>
-    {:else}
-      <p class="muted">{ai('Audio is off. Choose an input above.')}</p>
-    {/if}
-  </section>
+        {/snippet}
+      </SettingRow>
 
-  <section class="panel">
-    <div class="head">
-      <h2>{ai('Detection')}</h2>
-      <span class="muted small"
-        >{ai('Saved on this computer for')} {current ? (current.kind === 'browser' ? current.label : current.device) : ai('no input')}</span
-      >
-      <button class="ghost" onclick={() => { resetParams(current); void applyParams(); }}>{ai('Reset to defaults')}</button>
-    </div>
-    {#if defaults}
-      {#each groups as g}
-        <h3>{g}</h3>
-        <div class="knobs">
-          {#each PARAM_META.filter((m) => m.group === g) as m}
-            {@const v = value(m)}
-            {@const changed = overrides[m.key] !== undefined && overrides[m.key] !== defaults[m.key]}
-            <div class="knob">
-              <div class="kl">
-                <span>{m.label}</span>
-                {#if changed}<span class="changed" title={ai(`Default ${defaults[m.key]}`)}>{ai('changed')}</span>{/if}
-              </div>
-              {#if m.toggle}
-                <label class="switch">
-                  <input type="checkbox" checked={v >= 0.5} onchange={(e) => change(m, e.currentTarget.checked ? 1 : 0)} />
-                  {v >= 0.5 ? ai('On') : ai('Off')}
-                </label>
-              {:else}
-                <div class="slider">
-                  <input type="range" min={m.min} max={m.max} step={m.step} value={v} oninput={(e) => change(m, Number(e.currentTarget.value))} aria-label={m.label} />
-                  <input type="number" min={m.min} max={m.max} step={m.step} value={v} onchange={(e) => change(m, Number(e.currentTarget.value))} aria-label={ai(`${m.label} value`)} />
-                  <span class="unit">{m.unit ?? ''}</span>
-                </div>
-              {/if}
-              <p class="help">{m.help}</p>
-            </div>
-          {/each}
-        </div>
-      {/each}
-    {:else}
-      <p class="muted">{ai('Loading detector…')}</p>
-    {/if}
-  </section>
-  <section class="panel">
-    <div class="head">
-      <h2>{ai('Tuning reference')}</h2>
-      <span class="muted small">{ai('Follows your account')}</span>
-    </div>
-    <div class="form">
-      <label>
-        A4
-        <input type="number" min="400" max="480" step="1" value={synced.settings.a4Hz} onchange={(e) => setA4(Number(e.currentTarget.value))} style="width: 6rem" />
-      </label>
-      <span class="muted">Hz</span>
-      {#each [432, 438, 440, 442, 444] as a}
-        <button class:sel={synced.settings.a4Hz === a} onclick={() => setA4(a)}>{a}</button>
-      {/each}
-    </div>
-  </section>
-  <section class="panel">
-    <div class="head">
-      <h2>{ai('Auto-pause')}</h2>
-      <span class="muted small">{ai('Follows your account')}</span>
-    </div>
-    <div class="form">
-      <label class="switch">
-        <input type="checkbox" checked={synced.settings.autoPause} onchange={(e) => updateSynced({ autoPause: e.currentTarget.checked })} />
-        {ai('Pause practice when no notes are played')}
-      </label>
-    </div>
-    <div class="form">
-      <label>
-        {ai('Pause after')}
-        <input
-          type="number"
-          min={AUTO_PAUSE_MIN_SEC}
-          max={AUTO_PAUSE_MAX_SEC}
-          step="1"
-          value={synced.settings.autoPauseSec}
-          disabled={!synced.settings.autoPause}
-          onchange={(e) => setAutoPauseSec(Number(e.currentTarget.value))}
-          style="width: 6rem"
-        />
-      </label>
-      <span class="muted">{ai('seconds')}</span>
-      {#each [5, 10, 15, 30] as s}
-        <button class:sel={synced.settings.autoPauseSec === s} disabled={!synced.settings.autoPause} onclick={() => setAutoPauseSec(s)}>{s} s</button>
-      {/each}
-    </div>
-    <p class="help">
-      {ai('The answer that was waiting when the pause started counts as a timeout and is left out of your times.')}
-    </p>
-  </section>
-  <section class="panel">
-    <div class="head">
-      <h2>{ai('Theme')}</h2>
-      <span class="muted small">{ai('Follows your account')}</span>
-    </div>
-    <div class="themes" role="group" aria-label={ai('Theme')}>
-      {#each THEME_IDS as id}
-        {@const t = THEMES[id]}
-        {@const on = (synced.settings.theme ?? DEFAULT_THEME) === id}
-        <button
-          class="theme"
-          class:on
-          aria-pressed={on}
-          style:--t-bg={t.bg}
-          style:--t-main={t.main}
-          style:--t-sub={t.sub}
-          style:--t-text={t.text}
-          onclick={() => setTheme(id)}
+      {#if source === 'browser'}
+        <SettingRow
+          title={ai('Device')}
+          description={ai('Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your guitar is on.')}
         >
-          <span class="theme-name">{t.name}</span>
-          <span class="dots" aria-hidden="true"><i style:background={t.main}></i><i style:background={t.sub}></i><i style:background={t.text}></i></span>
-        </button>
-      {/each}
-      <button
-        class="theme"
-        class:on={customOn}
-        aria-pressed={customOn}
-        style:--t-bg={custom.bg}
-        style:--t-main={custom.main}
-        style:--t-sub={custom.sub}
-        style:--t-text={custom.text}
-        onclick={() => setCustomTheme(custom)}
-      >
-        <span class="theme-name">{ai('Custom')}</span>
-        <span class="dots" aria-hidden="true"><i style:background={custom.main}></i><i style:background={custom.sub}></i><i style:background={custom.text}></i></span>
-      </button>
-    </div>
-    {#if customOn}
-      <div class="colors">
-        {#each THEME_COLOR_KEYS as k}
-          <div class="color">
-            <span>{COLOR_LABEL[k]}</span>
-            <div class="pick">
-              <input type="color" value={custom[k]} oninput={(e) => setColor(k, e.currentTarget.value)} aria-label={COLOR_LABEL[k]} />
-              <input
-                type="text"
-                value={custom[k]}
-                maxlength="7"
-                spellcheck="false"
-                aria-label={ai(`${COLOR_LABEL[k]} hex`)}
-                onchange={(e) => {
-                  const v = parseHex(e.currentTarget.value);
-                  if (v) setColor(k, v);
-                  e.currentTarget.value = v ?? custom[k];
-                }}
-              />
+          {#snippet inputs()}
+            <select bind:value={deviceId} aria-label={ai('Device')}>
+              {#each devices as d}<option value={d.deviceId}>{d.label}</option>{/each}
+            </select>
+            {#if needsPermission || devices.length === 0}
+              <button onclick={() => refreshDevices(true)}>{ai('Allow microphone access to see device names')}</button>
+            {/if}
+          {/snippet}
+        </SettingRow>
+        <SettingRow title={ai('Channel')}>
+          {#snippet inputs()}
+            <select bind:value={channel} aria-label={ai('Channel')}>
+              <option value={0}>{ai('Left / 1st input of the pair')}</option>
+              <option value={1}>{ai('Right / 2nd input of the pair')}</option>
+            </select>
+          {/snippet}
+        </SettingRow>
+      {:else}
+        <SettingRow title={ai('Helper port')}>
+          {#snippet description()}
+            {#if probeError}
+              <p class="error">{probeError}</p>
+              <p class="muted">
+                {ai('Download')} <code>nt-helper.exe</code> {ai("from the project's")}
+                <a href="https://github.com/WongGuy/NoteTrainer/releases" target="_blank" rel="noopener">{ai('GitHub releases')}</a>
+                {ai('and run it. Chrome will ask once whether this site may connect to apps on your computer: allow it.')}
+              </p>
+            {:else if hello}
+              <span class="muted">{ai('Connected')}{hello.fake ? ai(' (fake test device)') : ''}</span>
+            {/if}
+          {/snippet}
+          {#snippet inputs()}
+            <div class="pair">
+              <input type="number" bind:value={port} min="1024" max="65535" aria-label={ai('Helper port')} />
+              <button onclick={connectHelper} disabled={probing}>{probing ? ai('Connecting…') : hello ? ai('Reconnect') : ai('Connect')}</button>
             </div>
-          </div>
-        {/each}
-      </div>
-      <div class="form">
-        <span class="seg" role="group" aria-label={ai('Load preset')}>
-          {#each THEME_IDS as id}
-            <button onclick={() => setCustomTheme(colorsOf(THEMES[id]))}>{THEMES[id].name}</button>
-          {/each}
-        </span>
-        <button onclick={copyLink}>{copied ? ai('Copied') : ai('Copy Link')}</button>
-        {#if linkText}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input class="link" readonly value={linkText} aria-label={ai('Theme link')} autofocus onfocus={(e) => e.currentTarget.select()} />
+          {/snippet}
+        </SettingRow>
+        {#if hello}
+          <SettingRow title={ai('ASIO device')}>
+            {#snippet inputs()}
+              <select bind:value={helperDevice} onchange={() => (helperChannel = 0)} aria-label={ai('ASIO device')}>
+                {#each hello!.devices as d}<option value={d.name}>{ai(`${d.name} (${d.inputs} in)`)}</option>{/each}
+              </select>
+            {/snippet}
+          </SettingRow>
+          <SettingRow title={ai('Input')}>
+            {#snippet inputs()}
+              <select bind:value={helperChannel} aria-label={ai('Input')}>
+                {#each Array.from({ length: selectedHelperDevice?.inputs ?? 1 }, (_, i) => i) as i}
+                  <option value={i}>{ai(`Input ${i + 1}`)}</option>
+                {/each}
+              </select>
+            {/snippet}
+          </SettingRow>
+          <SettingRow title={ai('Buffer size')}>
+            {#snippet inputs()}
+              <select bind:value={bufferSize} aria-label={ai('Buffer size')}>
+                <option value={null}>{ai('Driver setting')}</option>
+                {#each [32, 48, 64, 96, 128, 256, 512] as b}
+                  {#if !selectedHelperDevice?.bufferSize || (b >= selectedHelperDevice.bufferSize.min && b <= selectedHelperDevice.bufferSize.max)}
+                    <option value={b}>{ai(`${b} frames`)}</option>
+                  {/if}
+                {/each}
+              </select>
+            {/snippet}
+          </SettingRow>
         {/if}
+      {/if}
+
+      <SettingRow>
+        {#snippet inputs()}
+          <div class="opts">
+            <button class="primary" onclick={useInput} disabled={!chosen() || audio.status === 'starting'}>{ai('Use this input')}</button>
+            {#if audio.status === 'running'}<button onclick={() => stopAudio()}>{ai('Stop audio')}</button>{/if}
+          </div>
+        {/snippet}
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection id="group_live" title={title('group_live')}>
+      {#if audio.status === 'running' && audio.info}
+        <SettingRow title={gainMeta.label} description={gainMeta.help}>
+          {#snippet badge()}{@render changedTag(gainMeta)}{/snippet}
+          {#snippet inputs()}{@render slider(gainMeta)}{/snippet}
+        </SettingRow>
+        <SettingRow description={ai('What the detector hears. Play a few notes, then set the two dashed lines.')}>
+          {#snippet full()}
+            <div class="live">
+              <div class="levels">
+                <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
+                <p class="muted num">{ai(`Level ${audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate`)}</p>
+              </div>
+              <dl class="num">
+                <dt>{ai('Last note')}</dt>
+                <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
+                <dt>{ai('Detector delay (pick → note)')}</dt>
+                <dd>{ai(`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+                <dt>{ai('Delivery to page')}</dt>
+                <dd>{ai(`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+                <dt>{ai('Input')}</dt>
+                <dd>
+                  {audio.info!.label} · {audio.info!.sampleRate} Hz{audio.info!.blockFrames ? ai(` · ${audio.info!.blockFrames} frames`) : ''}
+                  {audio.info!.inputLatencyMs != null ? ai(` · input latency ${audio.info!.inputLatencyMs.toFixed(1)} ms`) : ''}
+                </dd>
+                {#if audio.info!.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
+              </dl>
+            </div>
+            {#if defaults}
+              <Scope
+                sampleRate={audio.info!.sampleRate}
+                gateDb={value(gateMeta)}
+                onsetDb={value(onsetMeta)}
+                onGate={(v) => change(gateMeta, v)}
+                onOnset={(v) => change(onsetMeta, v)}
+              />
+            {/if}
+          {/snippet}
+        </SettingRow>
+      {:else if audio.status === 'error'}
+        <p class="error">{audio.error}</p>
+      {:else}
+        <p class="muted">{ai('Audio is off. Choose an input above.')}</p>
+      {/if}
+    </SettingsSection>
+
+    <SettingsSection id="group_detection" title={title('group_detection')}>
+      <SettingRow title={ai('Reset to defaults')}>
+        {#snippet description()}
+          {ai('Saved on this computer for')} {current ? (current.kind === 'browser' ? current.label : current.device) : ai('no input')}
+        {/snippet}
+        {#snippet inputs()}
+          <button onclick={() => { resetParams(current); void applyParams(); }}>{ai('Reset to defaults')}</button>
+        {/snippet}
+      </SettingRow>
+      {#if defaults}
+        {#each groups as g}
+          <h4 class="subgroup">{g}</h4>
+          {#each PARAM_META.filter((m) => m.group === g) as m}
+            <SettingRow title={m.label} description={m.help}>
+              {#snippet badge()}{@render changedTag(m)}{/snippet}
+              {#snippet inputs()}
+                {#if m.toggle}
+                  {@const on = value(m) >= 0.5}
+                  <div class="opts">
+                    <button aria-pressed={!on} onclick={() => change(m, 0)}>{ai('Off')}</button>
+                    <button aria-pressed={on} onclick={() => change(m, 1)}>{ai('On')}</button>
+                  </div>
+                {:else}
+                  {@render slider(m)}
+                {/if}
+              {/snippet}
+            </SettingRow>
+          {/each}
+        {/each}
+      {:else}
+        <p class="muted">{ai('Loading detector…')}</p>
+      {/if}
+    </SettingsSection>
+
+    <SettingsSection id="group_practice" title={title('group_practice')}>
+      <SettingRow title={ai('Tuning reference')} description={ai('Follows your account')}>
+        {#snippet inputs()}
+          <div class="opts">
+            {#each [432, 438, 440, 442, 444] as a}
+              <button aria-pressed={synced.settings.a4Hz === a} onclick={() => setA4(a)}>{a}</button>
+            {/each}
+          </div>
+          <div class="pair">
+            <input type="number" min="400" max="480" step="1" value={synced.settings.a4Hz} onchange={(e) => setA4(Number(e.currentTarget.value))} aria-label="A4" />
+            <span class="unit">Hz</span>
+          </div>
+        {/snippet}
+      </SettingRow>
+      <SettingRow title={ai('Auto-pause')} description={ai('Pause practice when no notes are played')}>
+        {#snippet inputs()}
+          <div class="opts">
+            <button aria-pressed={!synced.settings.autoPause} onclick={() => updateSynced({ autoPause: false })}>{ai('Off')}</button>
+            <button aria-pressed={synced.settings.autoPause} onclick={() => updateSynced({ autoPause: true })}>{ai('On')}</button>
+          </div>
+        {/snippet}
+      </SettingRow>
+      <SettingRow
+        title={ai('Pause after')}
+        description={ai('The answer that was waiting when the pause started counts as a timeout and is left out of your times.')}
+      >
+        {#snippet inputs()}
+          <div class="opts">
+            {#each [5, 10, 15, 30] as s}
+              <button aria-pressed={synced.settings.autoPauseSec === s} disabled={!synced.settings.autoPause} onclick={() => setAutoPauseSec(s)}>{s} s</button>
+            {/each}
+          </div>
+          <div class="pair">
+            <input
+              type="number"
+              min={AUTO_PAUSE_MIN_SEC}
+              max={AUTO_PAUSE_MAX_SEC}
+              step="1"
+              value={synced.settings.autoPauseSec}
+              disabled={!synced.settings.autoPause}
+              onchange={(e) => setAutoPauseSec(Number(e.currentTarget.value))}
+              aria-label={ai('Pause after')}
+            />
+            <span class="unit">{ai('seconds')}</span>
+          </div>
+        {/snippet}
+      </SettingRow>
+    </SettingsSection>
+
+    <SettingsSection id="group_theme" title={title('group_theme')}>
+      <div bind:this={themeEl}>
+        <SettingRow title={ai('Theme')} description={ai('Follows your account')}>
+          {#snippet full()}
+            <div class="themes" role="group" aria-label={ai('Theme')}>
+              {#each THEME_IDS as id}
+                {@const t = THEMES[id]}
+                {@const on = (synced.settings.theme ?? DEFAULT_THEME) === id}
+                <button
+                  class="theme"
+                  class:on
+                  aria-pressed={on}
+                  style:--t-bg={t.bg}
+                  style:--t-main={t.main}
+                  style:--t-sub={t.sub}
+                  style:--t-text={t.text}
+                  onclick={() => setTheme(id)}
+                >
+                  <span class="theme-name">{t.name}</span>
+                  <span class="bubbles" aria-hidden="true"><i style:background={t.main}></i><i style:background={t.sub}></i><i style:background={t.text}></i></span>
+                </button>
+              {/each}
+              <button
+                class="theme custom"
+                class:on={customOn}
+                aria-pressed={customOn}
+                style:--t-bg={custom.bg}
+                style:--t-main={custom.main}
+                style:--t-sub={custom.sub}
+                style:--t-text={custom.text}
+                onclick={pickCustom}
+              >
+                <span class="theme-name">{ai('Custom')}</span>
+                <span class="bubbles" aria-hidden="true"><i style:background={custom.main}></i><i style:background={custom.sub}></i><i style:background={custom.text}></i></span>
+              </button>
+            </div>
+            {#if customOn}
+              <div class="editor" in:fade={{ duration: 125 }}>
+                <div class="colors">
+                  {#each THEME_COLOR_KEYS as k}
+                    <div class="color">
+                      <span>{COLOR_LABEL[k]}</span>
+                      <input
+                        type="text"
+                        value={custom[k]}
+                        maxlength="7"
+                        spellcheck="false"
+                        aria-label={ai(`${COLOR_LABEL[k]} hex`)}
+                        onchange={(e) => {
+                          const v = parseHex(e.currentTarget.value);
+                          if (v) setColor(k, v);
+                          e.currentTarget.value = v ?? custom[k];
+                        }}
+                      />
+                      <ColorPicker value={custom[k]} label={COLOR_LABEL[k]} onchange={(v) => setColor(k, v)} />
+                    </div>
+                  {/each}
+                </div>
+                <ThemePreview />
+                <div class="actions">
+                  <div class="opts" role="group" aria-label={ai('Load preset')}>
+                    {#each THEME_IDS as id}
+                      <button onclick={() => setCustomTheme(colorsOf(THEMES[id]))}>{THEMES[id].name}</button>
+                    {/each}
+                  </div>
+                  <button onclick={copyLink}>{copied ? ai('Copied') : ai('Copy Link')}</button>
+                </div>
+                {#if linkText}
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <input class="link" readonly value={linkText} aria-label={ai('Theme link')} autofocus onfocus={(e) => e.currentTarget.select()} />
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </SettingRow>
       </div>
-    {/if}
-  </section>
+    </SettingsSection>
+  </div>
 </div>
 
 <style>
   .settings {
-    display: flex;
-    flex-direction: column;
-    gap: 3rem;
-  }
-  h2 {
-    margin-bottom: 0.7rem;
-  }
-  h3 {
-    margin: 1.1rem 0 0.5rem;
-  }
-  .head {
-    display: flex;
-    align-items: baseline;
-    gap: 1rem;
-  }
-  .head button {
-    margin-left: auto;
-  }
-  .tabs {
-    display: flex;
-    gap: 0.4rem;
-    margin-bottom: 0.8rem;
-  }
-  .themes {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    gap: 0.5rem;
+    align-content: start;
+    gap: 2rem;
   }
-  /* Each theme's button wears that theme's own colors (doubled class: beats the
-     global button and pressed styles). */
-  .theme.theme {
-    background: var(--t-bg);
-    color: var(--t-main);
-    justify-content: space-between;
-    padding: 0.6em 1em;
-    box-shadow: 0 0 0 0.1rem var(--sub-alt-color);
-    transition: transform 0.125s;
-  }
-  .theme.theme:hover {
-    background: var(--t-bg);
-    color: var(--t-text);
-    transform: scale(1.02);
-  }
-  .theme.theme.on {
-    box-shadow:
-      0 0 0 0.1rem var(--bg-color),
-      0 0 0 0.25rem var(--main-color);
-  }
-  .colors {
+
+  /* Monkeytype's quick nav: one sub-alt bar of text buttons. */
+  .quick-nav {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: 0.8rem 1.2rem;
-    margin-top: 1.5rem;
-  }
-  .color {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.85rem;
-    color: var(--ink-2);
-  }
-  .pick {
-    display: flex;
-    gap: 0.4rem;
-  }
-  .pick input[type='text'] {
-    width: 6.5rem;
-  }
-  .pick input[type='color'] {
-    width: 2.6rem;
-    height: auto;
-    padding: 0.3rem;
-    cursor: pointer;
-  }
-  .pick input[type='color']::-webkit-color-swatch-wrapper {
-    padding: 0;
-  }
-  .pick input[type='color']::-webkit-color-swatch {
-    border: none;
-    border-radius: calc(var(--roundness) / 2);
-  }
-  .pick input[type='color']::-moz-color-swatch {
-    border: none;
-    border-radius: calc(var(--roundness) / 2);
-  }
-  .link {
-    flex: 1;
-    min-width: 16rem;
-  }
-  .seg {
-    display: inline-flex;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    width: 100%;
+    margin: 0 auto;
     background: var(--sub-alt-color);
     border-radius: var(--roundness);
-    padding: 0 0.3rem;
+    font-size: 0.75em;
   }
-  .seg button {
-    background: transparent;
+  .quick-nav button {
+    padding: 0.75rem;
+  }
+  .quick-nav button:first-child {
+    padding-left: 1.5rem;
+  }
+  .quick-nav button:last-child {
+    padding-right: 1.5rem;
+  }
+  @media (min-width: 1024px) {
+    .quick-nav {
+      display: block;
+      width: max-content;
+    }
+  }
+  svg {
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* A set of choices: equal buttons that fill the column. */
+  .opts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+    gap: 0.5rem;
+  }
+  select {
+    width: 100%;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .pair input {
+    min-width: 0;
+  }
+  .unit {
+    min-width: 2.5rem;
+    color: var(--sub-color);
+    font-size: 0.8rem;
+  }
+  .slider {
+    display: grid;
+    grid-template-columns: 1fr 5.5rem auto;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .slider input[type='range'] {
+    width: 100%;
+  }
+  .changed {
+    font-size: 0.7rem;
+    color: var(--main-color);
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 0 0.4rem;
+  }
+  .subgroup {
+    margin: 0;
+    font-weight: 400;
+    font-size: 1.5rem;
     color: var(--sub-color);
   }
-  .seg button:hover {
-    background: transparent;
-    color: var(--text-color);
+  p {
+    margin: 0 0 0.5rem;
   }
-  .dots {
-    display: flex;
-    gap: 0.3rem;
-  }
-  .dots i {
-    width: 0.8rem;
-    height: 0.8rem;
-    border-radius: 50%;
-  }
-  .form {
-    display: flex;
-    gap: 0.8rem;
-    align-items: end;
-    flex-wrap: wrap;
-    margin: 0.6rem 0;
-  }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.85rem;
-    color: var(--ink-2);
-  }
-  .small {
-    font-size: 0.85rem;
-  }
+
   .live {
     display: grid;
     grid-template-columns: minmax(300px, 420px) 1fr;
@@ -624,6 +634,7 @@
   }
   .levels p {
     margin: 0;
+    font-size: 0.85rem;
   }
   dl {
     display: grid;
@@ -632,60 +643,112 @@
     margin: 0;
   }
   dt {
-    color: var(--ink-2);
+    color: var(--sub-color);
   }
   dd {
     margin: 0;
   }
-  .knobs {
+
+  /* Theme buttons wear their own theme's colors (doubled class: beats the
+     global button and pressed styles), ringed in its main color when picked. */
+  .themes {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 0.8rem 1.6rem;
-  }
-  .knob {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .kl {
-    display: flex;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
     gap: 0.5rem;
-    align-items: center;
-    font-weight: 400;
+    margin-top: 0.5rem;
   }
-  .changed {
-    font-size: 0.7rem;
-    font-weight: 400;
-    color: var(--warn);
-    border: 1px solid currentColor;
+  .theme.theme {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding: 0.5rem 0.25rem;
+    background: var(--t-bg);
+    color: var(--t-main);
+    box-shadow: 0 0 0 0.25rem transparent;
+    transition:
+      color 0.125s,
+      box-shadow 0.125s;
+  }
+  .theme.theme:hover,
+  .theme.theme.on {
+    background: var(--t-bg);
+    color: var(--t-main);
+    box-shadow: 0 0 0 0.25rem var(--t-main);
+  }
+  /* Custom wears the current colors inverted, so it doesn't vanish into the
+     page when the page is wearing those same colors. */
+  .theme.theme.custom,
+  .theme.theme.custom:hover,
+  .theme.theme.custom.on {
+    background: var(--t-main);
+    color: var(--t-bg);
+  }
+  .theme.theme.custom:hover,
+  .theme.theme.custom.on {
+    box-shadow:
+      0 0 0 0.15rem var(--bg-color),
+      0 0 0 0.4rem var(--t-main);
+  }
+  .theme-name {
+    grid-column: 2;
+  }
+  .bubbles {
+    grid-column: 3;
+    justify-self: end;
+    display: flex;
+    gap: 0.25rem;
+    margin-right: 0.25rem;
+    padding: 0.25rem;
     border-radius: 999px;
-    padding: 0 0.4rem;
+    background: var(--t-bg);
+    opacity: 0;
+    transition: opacity 0.125s;
   }
-  .slider {
-    display: flex;
+  .theme:hover .bubbles,
+  .theme.on .bubbles {
+    opacity: 1;
+  }
+  .bubbles i {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+  }
+
+  /* Custom colors: label, hex, swatch; two columns from tablet width up. */
+  .editor {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+  .colors {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem 2rem;
+  }
+  @media (min-width: 768px) {
+    .colors {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .color {
+    display: grid;
+    grid-template-columns: 1fr 1fr 2.5rem;
     gap: 0.5rem;
     align-items: center;
   }
-  .slider input[type='range'] {
-    flex: 1;
+  .color input[type='text'] {
+    width: 100%;
   }
-  .slider input[type='number'] {
-    width: 5.5rem;
-  }
-  .unit {
-    width: 2.5rem;
-    color: var(--ink-2);
-    font-size: 0.8rem;
-  }
-  .switch {
-    flex-direction: row;
-    align-items: center;
+  .actions {
+    display: grid;
+    grid-template-columns: 3fr 1fr;
     gap: 0.5rem;
-    color: var(--ink);
   }
-  .help {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--ink-2);
+  @media (max-width: 640px) {
+    .actions {
+      grid-template-columns: 1fr;
+    }
+  }
+  .link {
+    width: 100%;
   }
 </style>

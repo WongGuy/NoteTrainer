@@ -7,7 +7,9 @@
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged } from './lib/fretboard.svelte';
-  import Account from './pages/Account.svelte';
+  import { ai } from '../../shared/ai';
+  import Login from './pages/Login.svelte';
+  import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
   import ChordTones from './pages/ChordTones.svelte';
   import Tuner from './pages/Tuner.svelte';
@@ -15,17 +17,19 @@
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
 
-  const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'stats', 'settings'] as const;
-  type Route = (typeof ROUTES)[number] | 'account';
+  const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'settings'] as const;
+  /** Pages reached from the user menu: stats, account settings, and sign in. */
+  const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
+  type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
   const LABELS: Record<(typeof ROUTES)[number], string> = {
     fretboard: 'Fretboard',
     'chord-tones': 'Chord Tones',
     tuner: 'Tuner',
-    stats: 'Stats',
     settings: 'Settings',
   };
   /** Old addresses that still work. */
-  const ALIASES: Record<string, Route> = { practice: 'chord-tones', login: 'account' };
+  const ALIASES: Record<string, Route> = { practice: 'chord-tones', stats: 'account' };
+  const isUserRoute = (r: Route) => (USER_ROUTES as readonly string[]).includes(r);
 
   let route = $state<Route>(readRoute());
   /** Where to go back to after signing in. */
@@ -36,7 +40,7 @@
   function readRoute(): Route {
     const raw = location.hash.replace(/^#\/?/, '');
     const r = (ALIASES[raw] ?? raw) as Route;
-    return r === 'account' || (ROUTES as readonly string[]).includes(r) ? r : 'fretboard';
+    return isUserRoute(r) || (ROUTES as readonly string[]).includes(r) ? r : 'fretboard';
   }
 
   function go(r: Route) {
@@ -62,10 +66,30 @@
 
   async function loginDone(username: string) {
     await signedIn(username, true);
-    go(returnTo);
+    // From the sign-in page, back where they were; a page that asked for an
+    // account (account settings) just shows itself.
+    if (route === 'login') go(returnTo);
+  }
+
+  /** Signed in, the sign-in page leads to the user's stats. */
+  function leaveLogin() {
+    if (route === 'login' && account.user) go('account');
+  }
+
+  /** Touch screens have no hover: a tap on the username opens and closes the menu. */
+  let menuOpen = $state(false);
+  let menuEl = $state<HTMLElement>();
+
+  function userClick(e: MouseEvent) {
+    if (account.user && matchMedia('(pointer: coarse)').matches) {
+      e.preventDefault();
+      menuOpen = !menuOpen;
+    }
   }
 
   async function logout() {
+    menuOpen = false;
+    if (route === 'account' || route === 'account-settings') go('fretboard');
     await flush();
     await api('POST', '/api/logout').catch(() => {});
     stopSync();
@@ -78,10 +102,16 @@
   onMount(() => {
     const onHash = () => {
       const r = readRoute();
-      if (r === 'account' && route !== 'account') returnTo = route;
+      if (r === 'login' && route !== 'login') returnTo = route;
       route = r;
+      menuOpen = false;
+      leaveLogin();
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (menuOpen && !menuEl?.contains(e.target as Node)) menuOpen = false;
     };
     addEventListener('hashchange', onHash);
+    addEventListener('pointerdown', onPointer);
     api<{ username: string }>('GET', '/api/me')
       .then((r) => signedIn(r.username))
       .catch((e) => {
@@ -89,20 +119,24 @@
       })
       .finally(() => {
         account.checking = false;
+        leaveLogin();
       });
-    return () => removeEventListener('hashchange', onHash);
+    return () => {
+      removeEventListener('hashchange', onHash);
+      removeEventListener('pointerdown', onPointer);
+    };
   });
 </script>
 
 <div class="app content-grid">
   <header>
-    <a class="logo" href="#/fretboard" aria-label="NoteTrainer home">
+    <a class="logo" href="#/fretboard" aria-label="Turtlepick home">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path
           d="M19 3v11.5a3.5 3.5 0 1 1-2-3.163V7.3l-8 1.6v7.6A3.5 3.5 0 1 1 7 13.337V5.5a1 1 0 0 1 .804-.98l10-2A1 1 0 0 1 19 3z"
         />
       </svg>
-      <span class="logo-text">notetrainer</span>
+      <span class="logo-text">turtlepick</span>
     </a>
     <nav>
       {#each ROUTES as r}
@@ -111,34 +145,61 @@
     </nav>
     <AudioStatus />
     {#if !account.checking}
-      <a
-        class="user"
-        class:active={route === 'account'}
-        href="#/account"
-        aria-label={account.user ? `Account: ${account.user}` : 'Sign in'}
-        title={account.user ?? undefined}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="7.5" r="4.5" />
-          <path d="M3 21a9 7 0 0 1 18 0z" />
-        </svg>
-        {#if account.user}<span class="username">{account.user}</span>{/if}
-      </a>
+      <div class="user-wrap" class:open={menuOpen} bind:this={menuEl}>
+        <a
+          class="user"
+          class:active={isUserRoute(route)}
+          href={account.user ? '#/account' : '#/login'}
+          aria-label={account.user ? `Account: ${account.user}` : 'Sign in'}
+          title={account.user ?? undefined}
+          onclick={userClick}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7.5" r="4.5" />
+            <path d="M3 21a9 7 0 0 1 18 0z" />
+          </svg>
+          {#if account.user}<span class="username">{account.user}</span>{/if}
+        </a>
+        {#if account.user}
+          <div class="menu">
+            <div class="menu-panel">
+              <a class="menu-item" href="#/account" class:active={route === 'account'}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2v16h16v2H3zm17.3 3.3 1.4 1.4-6.2 6.2-3.5-3.5-3.8 3.8-1.4-1.4 5.2-5.2 3.5 3.5z" /></svg>
+                {ai('User Stats')}
+              </a>
+              <a class="menu-item" href="#/account-settings" class:active={route === 'account-settings'}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.9 2l.5 2.6a8 8 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a8 8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a8 8 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a8 8 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a8 8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a8 8 0 0 1 1.9-1.1l.5-2.6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
+                {ai('Account Settings')}
+              </a>
+              <button class="menu-item" onclick={logout}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9v-2H5V5h9z" /><path d="M16 7l5 5-5 5v-3.5H9v-3h7z" /></svg>
+                {ai('Sign Out')}
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
     {/if}
   </header>
   <main>
     {#key route}
       <div class="page-fade">
-        {#if route === 'account'}
-          <Account onSignedIn={loginDone} onSignOut={logout} />
+        {#if route === 'login'}
+          {#if !account.user}<Login onSignedIn={loginDone} />{/if}
+        {:else if route === 'account'}
+          <Stats />
+        {:else if route === 'account-settings'}
+          {#if account.user}
+            <AccountSettings />
+          {:else if !account.checking}
+            <Login onSignedIn={loginDone} />
+          {/if}
         {:else if route === 'fretboard'}
           <FretboardPage />
         {:else if route === 'chord-tones'}
           <ChordTones />
         {:else if route === 'tuner'}
           <Tuner />
-        {:else if route === 'stats'}
-          <Stats />
         {:else}
           <Settings />
         {/if}
@@ -211,6 +272,64 @@
   .user svg {
     width: 1.1rem;
     height: 1.1rem;
+    fill: currentColor;
+    flex: none;
+  }
+  /* The user menu: opens below the username on hover or keyboard focus, as on
+     Monkeytype. The padding on top bridges the gap so the pointer can reach it. */
+  .user-wrap {
+    position: relative;
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 1000;
+    padding-top: 0.75rem;
+    font-size: 0.75rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.125s;
+  }
+  .user-wrap:hover .menu,
+  .user-wrap:has(:focus-visible) .menu,
+  .user-wrap.open .menu {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .menu-panel {
+    display: grid;
+    background: var(--sub-alt-color);
+    border-radius: var(--roundness);
+    box-shadow: 0 0 0 6px var(--bg-color);
+    overflow: hidden;
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    white-space: nowrap;
+    font-size: inherit;
+    color: var(--text-color);
+    background: transparent;
+    border-radius: 0;
+    line-height: 1.25;
+  }
+  .menu-item:hover {
+    color: var(--bg-color);
+    background: var(--text-color);
+  }
+  .menu-item.active {
+    color: var(--main-color);
+  }
+  .menu-item.active:hover {
+    color: var(--bg-color);
+  }
+  .menu-item svg {
+    width: 1.25em;
+    height: 1.25em;
     fill: currentColor;
     flex: none;
   }

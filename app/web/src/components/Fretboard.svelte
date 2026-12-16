@@ -42,6 +42,7 @@
     spelling,
     flash = null,
     frets,
+    still = null,
   }: {
     box: FretBox;
     onBoxChange: (box: FretBox) => void;
@@ -58,6 +59,11 @@
     flash?: { key: string; seq: number } | null;
     /** Highest fret drawn; the box stays at or below it. */
     frets: number;
+    /**
+     * A picture, not a control (the theme preview): fills its width, no legend,
+     * the flash held, and `block` drawn as if a step toward it had been refused.
+     */
+    still?: { block?: { want: FretBox; move: boolean } } | null;
   } = $props();
 
   const tuning = STANDARD_TUNING;
@@ -211,6 +217,10 @@
   let hover = $state<{ s: number; f: number; x: number; y: number } | null>(null);
   /** What stopped the last drag or key press from going further: repeated pitches. */
   let blocked = $state<{ blocks: PitchBlock[]; move: boolean } | null>(null);
+  $effect(() => {
+    const b = still?.block;
+    if (b) showBlocks(box, b.want, b.move);
+  });
   let blockedTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(blockedTimer));
 
@@ -355,11 +365,11 @@
   });
 </script>
 
-<div class="board" bind:this={wrapEl}>
+<div class="board" class:still bind:this={wrapEl}>
   <svg
     bind:this={svgEl}
     viewBox={`0 0 ${W} ${H}`}
-    style:width={`${Math.min(100, (100 * W) / MAX_H_W)}%`}
+    style:width={still ? '100%' : `${Math.min(100, (100 * W) / MAX_H_W)}%`}
     class:dragging={drag}
     onpointermove={onMove}
     onpointerup={release}
@@ -548,7 +558,6 @@
         {/each}
         {#each blockView.repeats as group}
           {#each group as c}
-            {@const inside = inBox(box, c.string, c.fret)}
             <rect
               x={fx(c.fret) + 2}
               y={sy(c.string) + 2}
@@ -556,7 +565,6 @@
               height={ROW_H - 4}
               rx="4"
               class="twin"
-              class:inside
               data-twin={cellKey(c.string, c.fret)}
             />
             <text x={fx(c.fret) + fw(c.fret) / 2} y={sy(c.string) + ROW_H / 2 + 4.5} class="twin-name">{pitchLabel(c.midi)}</text>
@@ -566,7 +574,7 @@
     {/if}
   </svg>
 
-  {#if blockView}
+  {#if blockView && !still}
     <div class="tip block-tip" style:left={`${blockView.left}%`} role="status">
       <strong>{blockView.title}</strong>
       <span>{blockView.body}</span>
@@ -581,6 +589,7 @@
   {/if}
 </div>
 
+{#if !still}
 <div class="legend" aria-label={LEGEND[colorBy].title}>
   <span class="legend-title">{LEGEND[colorBy].title}</span>
   <!-- Worst on the left, best on the right: walk the ramp from its last step back. -->
@@ -611,6 +620,7 @@
     </span>
   {/if}
 </div>
+{/if}
 
 <style>
   .board {
@@ -708,6 +718,9 @@
     pointer-events: none;
     animation: flash 0.9s ease-out forwards;
   }
+  .still .flash {
+    animation: none;
+  }
   @keyframes flash {
     from {
       stroke-opacity: 1;
@@ -787,9 +800,6 @@
     stroke: var(--bad-ink);
     stroke-width: 2.5;
     animation: twin-pulse 1.1s ease-in-out infinite alternate;
-  }
-  .twin.inside {
-    fill: color-mix(in oklab, var(--error-extra-color) 45%, var(--bg-color));
   }
   @keyframes twin-pulse {
     from {

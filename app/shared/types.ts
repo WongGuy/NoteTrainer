@@ -129,7 +129,16 @@ export interface SyncedSettings {
 }
 
 /** Color themes (their colors live in web/src/lib/themes.ts). */
-export const THEME_IDS = ['monkeytype', 'car_bumper', 'pickled_onion'] as const;
+export const THEME_IDS = [
+  'monkeytype',
+  'car_bumper',
+  'pickled_onion',
+  'sob_rock',
+  'after_laughter',
+  'lost_weekend',
+  'wolfgang',
+  'somethin_else',
+] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 export const DEFAULT_THEME: ThemeId = 'monkeytype';
 export const isThemeId = (v: unknown): v is ThemeId => (THEME_IDS as readonly unknown[]).includes(v);
@@ -137,15 +146,17 @@ export const isThemeId = (v: unknown): v is ThemeId => (THEME_IDS as readonly un
 export type ThemeChoice = ThemeId | 'custom';
 export const isThemeChoice = (v: unknown): v is ThemeChoice => v === 'custom' || isThemeId(v);
 
-/** The colors every theme sets, in Monkeytype's order (plus `good`). */
-export const THEME_COLOR_KEYS = ['bg', 'main', 'caret', 'sub', 'subAlt', 'text', 'error', 'errorExtra', 'good'] as const;
+/** The colors every theme sets, in Monkeytype's order (less its extra error color, plus `good`). */
+export const THEME_COLOR_KEYS = ['bg', 'main', 'caret', 'sub', 'subAlt', 'text', 'error', 'good'] as const;
 export type ThemeColorKey = (typeof THEME_COLOR_KEYS)[number];
 export type ThemeColors = Record<ThemeColorKey, string>;
 export const isHexColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
 export function isThemeColors(v: unknown): v is ThemeColors {
   if (!v || typeof v !== 'object') return false;
   const c = v as Record<string, unknown>;
-  return Object.keys(c).length === THEME_COLOR_KEYS.length && THEME_COLOR_KEYS.every((k) => isHexColor(c[k]));
+  // Themes saved before the extra error color was dropped still carry it.
+  const keys = Object.keys(c).filter((k) => k !== 'errorExtra');
+  return keys.length === THEME_COLOR_KEYS.length && THEME_COLOR_KEYS.every((k) => isHexColor(c[k]));
 }
 
 export const AUTO_PAUSE_MIN_SEC = 2;

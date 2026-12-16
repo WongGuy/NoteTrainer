@@ -225,7 +225,7 @@
 
   {#if !account.user && !account.checking}
     <div class="guest-row">
-      <p class="guest-note muted"><a href="#/account">Sign in</a> to save stats</p>
+      <p class="guest-note muted"><a href="#/login">Sign in</a> to save stats</p>
       {#if !inRound && hasData}
         {#if confirmingReset}
           <span class="reset-confirm" role="group" aria-label="Confirm reset">

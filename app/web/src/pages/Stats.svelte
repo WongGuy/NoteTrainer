@@ -68,7 +68,7 @@
           >{ai("only this browser session's answers, wiped when you close the tab. Sign in to keep your history.")}</span
         >
       </span>
-      <a class="button primary" href="#/account">{ai('Sign in')}</a>
+      <a class="button primary" href="#/login">{ai('Sign in')}</a>
     </div>
   {/if}
   <div class="filters" role="tablist" aria-label={ai('Time range')}>

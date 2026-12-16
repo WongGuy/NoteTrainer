@@ -1,5 +1,5 @@
-//! nt-helper: runs NoteTrainer's note detector on an ASIO input (Windows) and
-//! streams the detected notes to the NoteTrainer web page over a WebSocket on
+//! nt-helper: runs Turtlepick's note detector on an ASIO input (Windows) and
+//! streams the detected notes to the Turtlepick web page over a WebSocket on
 //! 127.0.0.1. Audio never leaves the machine; only note events and a level meter do.
 
 mod capture;
@@ -39,7 +39,7 @@ struct Args {
 
 // ai-text
 const HELP: &str = "\
-nt-helper: low-latency ASIO input for NoteTrainer
+nt-helper: low-latency ASIO input for Turtlepick
 
 USAGE: nt-helper [options]
 
@@ -162,14 +162,14 @@ fn main() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port))
             .await
             .map_err(|e| format!("Cannot listen on 127.0.0.1:{}: {e}. Is another helper already running?", args.port))?; // ai-text
-        println!("NoteTrainer helper {}", env!("CARGO_PKG_VERSION")); // ai-text
+        println!("Turtlepick helper {}", env!("CARGO_PKG_VERSION")); // ai-text
         println!("{} input devices:", if args.fake { "Fake" } else { "ASIO" }); // ai-text
         match &devices {
             Ok((_, d)) => print_devices(d),
             Err(e) => println!("  could not list devices: {e}"), // ai-text
         }
         println!("Listening on ws://127.0.0.1:{} for: {}", args.port, allowed.join(", ")); // ai-text
-        println!("In NoteTrainer, open Settings > ASIO helper. Press Ctrl+C here to quit."); // ai-text
+        println!("In Turtlepick, open Settings > ASIO helper. Press Ctrl+C here to quit."); // ai-text
         let server = server::Server { listener, allowed: Arc::new(allowed), ctl: tx.clone() };
         tokio::select! {
             _ = server.run() => {}

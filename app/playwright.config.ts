@@ -18,6 +18,7 @@ export default defineConfig({
   use: { baseURL: SITE, channel: 'chrome', trace: 'retain-on-failure' },
   projects: [
     { name: 'helper', testMatch: /helper\.spec\.ts/ },
+    { name: 'account', testMatch: /account\.spec\.ts/ },
     {
       name: 'mic',
       testMatch: /mic\.spec\.ts/,

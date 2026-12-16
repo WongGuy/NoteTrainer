@@ -1,6 +1,6 @@
 [package]
 name = "nt-helper"
-description = "NoteTrainer ASIO helper: runs the note detector on an ASIO input and streams notes to the web page over a local WebSocket"
+description = "Turtlepick ASIO helper: runs the note detector on an ASIO input and streams notes to the web page over a local WebSocket"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

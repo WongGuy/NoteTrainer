@@ -30,7 +30,16 @@ export const local = $state({
   helperPort: load<number>('nt.helperPort', DEFAULT_HELPER_PORT),
   /** Detection overrides per input device (only values changed from the defaults). */
   params: load<Record<string, Partial<DetectorParams>>>('nt.params', {}),
+  /** Which sliders the custom theme's color picker shows. */
+  colorModel: load<ColorModel>('nt.colorModel', 'hsl'),
 });
+
+export type ColorModel = 'hsl' | 'rgb';
+
+export function setColorModel(m: ColorModel) {
+  local.colorModel = m;
+  save('nt.colorModel', m);
+}
 
 /** Detection settings are kept per device: a Focusrite and a laptop mic need different gates. */
 export function inputKey(sel: InputSelection | null): string {
@@ -154,4 +163,10 @@ export function clearSyncedCache() {
   localStorage.removeItem('nt.syncedAt');
   if (theme || customTheme) save('nt.synced', kept);
   else localStorage.removeItem('nt.synced');
+}
+
+/** After an account reset: forget its settings here too, theme included. */
+export function forgetSyncedSettings() {
+  localStorage.removeItem('nt.synced');
+  localStorage.removeItem('nt.syncedAt');
 }

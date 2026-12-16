@@ -93,6 +93,11 @@ export function stopSync() {
   user = '';
 }
 
+/** Drop a user's unsent records (after their account is reset). */
+export function discardOutbox(username: string) {
+  localStorage.removeItem(`nt.outbox.${username}`);
+}
+
 // Guest mode: answers never leave the page. They live in sessionStorage, so they
 // survive a reload but are wiped when the tab or browser closes (and on sign-in).
 

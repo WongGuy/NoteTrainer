@@ -508,6 +508,8 @@ export interface ChartPoint {
   recent: number;
   /** Wrong notes (and right notes outside the box) since the previous sample. */
   wrong: number;
+  /** Most of those in a row (counting ones just before the sample with no right note between); 0 if none. */
+  streak: number;
 }
 
 /** A note asked, as the note history lists it. */
@@ -574,6 +576,13 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
   const step = Math.ceil(secs / CHART_POINTS);
   const window = Math.max(RECENT_WINDOW, step);
   const at = (e: RoundEvent) => Math.min(e.t, playedMs);
+  // Each miss's place in its run of misses (1 for the first after a right note).
+  const runAt = new Map<RoundEvent, number>();
+  let run = 0;
+  for (const e of events) {
+    run = e.ok ? 0 : run + 1;
+    if (!e.ok) runAt.set(e, run);
+  }
   const chart: ChartPoint[] = [];
   for (let s = step; ; s += step) {
     const t = Math.min(s, secs);
@@ -584,11 +593,13 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
     const span = Math.min(end, fade);
     const total = span - (span * span) / (2 * fade);
     const prev = chart.length ? chart[chart.length - 1].t * 1000 : -1;
+    const inSample = misses.filter((e) => at(e) <= end && at(e) > prev);
     chart.push({
       t,
       avg: right.filter((e) => at(e) <= end).length / (end / 60_000),
       recent: right.filter((e) => at(e) <= end).reduce((s, e) => s + Math.max(0, 1 - (end - at(e)) / fade), 0) / (total / 60_000),
-      wrong: misses.filter((e) => at(e) <= end && at(e) > prev).length,
+      wrong: inSample.length,
+      streak: Math.max(0, ...inSample.map((e) => runAt.get(e)!)),
     });
     if (t >= secs) break;
   }

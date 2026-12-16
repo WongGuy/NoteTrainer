@@ -32,16 +32,21 @@
 
   // ---- Chart -------------------------------------------------------------
   const W = 860;
-  const M = { top: 12, right: 14, left: 54 };
-  const PLOT_BOTTOM = 190;
-  const MISS_Y = PLOT_BOTTOM + 14;
-  const LABEL_Y = PLOT_BOTTOM + 36;
+  const M = { top: 12, right: 48, left: 54 };
+  const PLOT_BOTTOM = 204;
+  const LABEL_Y = PLOT_BOTTOM + 22;
   const H = LABEL_Y + 6;
 
   let pts = $derived(result.chart);
   let niceMax = $derived(niceCeil(Math.max(10, ...pts.map((p) => Math.max(p.avg, p.recent)))));
   let ticks = $derived([0, 0.25, 0.5, 0.75, 1].map((f) => f * niceMax));
   let labelEvery = $derived(Math.max(1, Math.ceil(pts.length / 15)));
+  // Misses in a row get their own axis on the right, 0 up to the session's longest run.
+  let streakMax = $derived(Math.max(1, ...pts.map((p) => p.streak)));
+  let streakTicks = $derived.by(() => {
+    const step = Math.ceil(streakMax / 5);
+    return Array.from({ length: Math.floor(streakMax / step) + 1 }, (_, i) => i * step);
+  });
 
   function niceCeil(v: number): number {
     const p = 10 ** Math.floor(Math.log10(v));
@@ -52,6 +57,10 @@
   const x = (i: number) =>
     M.left + (pts.length <= 1 ? (W - M.left - M.right) / 2 : (i * (W - M.left - M.right)) / (pts.length - 1));
   const y = (v: number) => M.top + (1 - v / niceMax) * (PLOT_BOTTOM - M.top);
+  const ys = (n: number) => M.top + (1 - n / streakMax) * (PLOT_BOTTOM - M.top);
+  /** A rotated cross centered on (cx, cy). */
+  const cross = (cx: number, cy: number, r: number) =>
+    `M${cx - r},${cy - r}L${cx + r},${cy + r}M${cx + r},${cy - r}L${cx - r},${cy + r}`;
   /** A smooth line through the samples that never overshoots them (monotone cubic). */
   function line(key: 'avg' | 'recent'): string {
     const P = pts.map((p, i) => [x(i), y(p[key])] as const);
@@ -120,18 +129,20 @@
           <text class="axis title" transform={`translate(12 ${(M.top + PLOT_BOTTOM) / 2}) rotate(-90)`} text-anchor="middle"
             >notes per minute</text
           >
+          <text class="axis title" transform={`translate(${W - 10} ${(M.top + PLOT_BOTTOM) / 2}) rotate(90)`} text-anchor="middle"
+            >{ai('errors in a row')}</text
+          >
           {#each ticks as t}
             <line class="grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
             <text class="axis" x={M.left - 8} y={y(t) + 4} text-anchor="end">{Math.round(t)}</text>
+          {/each}
+          {#each streakTicks as n}
+            <text class="axis" x={W - M.right + 8} y={ys(n) + 4}>{n}</text>
           {/each}
           <line class="base" x1={M.left} x2={W - M.right} y1={PLOT_BOTTOM} y2={PLOT_BOTTOM} />
           {#each pts as p, i}
             {#if (i + 1) % labelEvery === 0 || i === pts.length - 1}
               <text class="axis" x={x(i)} y={LABEL_Y} text-anchor="middle">{clock(p.t).replace(/s$/, '')}</text>
-            {/if}
-            {#if p.wrong}
-              <text class="miss" x={x(i)} y={MISS_Y + 4} text-anchor="middle">✕</text>
-              {#if p.wrong > 1}<text class="miss-n" x={x(i) + 6} y={MISS_Y - 2}>{p.wrong}</text>{/if}
             {/if}
           {/each}
           {#if hover != null}
@@ -143,6 +154,9 @@
             <circle class="dot recent" cx={x(hover)} cy={y(pts[hover].recent)} r="4" />
             <circle class="dot avg" cx={x(hover)} cy={y(pts[hover].avg)} r="4.5" />
           {/if}
+          {#each pts as p, i}
+            {#if p.streak}<path class="miss" d={cross(x(i), ys(p.streak), hover === i ? 5 : 3.5)} />{/if}
+          {/each}
         </svg>
         {#if hover != null}
           {@const p = pts[hover]}
@@ -155,10 +169,10 @@
         {/if}
         <table class="sr">
           <caption>Speed over the session</caption>
-          <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th></tr></thead>
+          <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th><th>{ai('Most in a row')}</th></tr></thead>
           <tbody>
             {#each pts as p}
-              <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td></tr>
+              <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td><td>{p.streak}</td></tr>
             {/each}
           </tbody>
         </table>
@@ -341,12 +355,10 @@
     fill: var(--ink-2);
   }
   .miss {
-    fill: var(--bad-ink);
-    font-size: 11px;
-  }
-  .miss-n {
-    fill: var(--bad-ink);
-    font-size: 9px;
+    fill: none;
+    stroke: var(--bad-ink);
+    stroke-width: 2;
+    stroke-linecap: round;
   }
   .cross {
     stroke: var(--ink-2);

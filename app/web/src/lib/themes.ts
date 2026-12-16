@@ -1,7 +1,8 @@
-// Color themes. Each theme is the same eight colors a Monkeytype theme has
-// (background, main accent, caret, sub text, sub-alt surface, text, error,
-// extra error) plus `good`, the color of a right answer. app.css maps the
-// app's own color names onto these; nothing else in the app picks colors.
+// Color themes. Each theme is seven of the eight colors a Monkeytype theme has
+// (background, main accent, caret, sub text, sub-alt surface, text, error; no
+// extra error color) plus `good`,
+// the color of a right answer. app.css maps the app's own color names onto
+// these; nothing else in the app picks colors.
 
 import {
   DEFAULT_THEME,
@@ -23,7 +24,7 @@ export interface Theme extends ThemeColors {
 export const THEMES: Record<ThemeId, Theme> = {
   // Monkeytype's default theme, "serika dark", color for color.
   monkeytype: {
-    name: ai('Monkeytype'),
+    name: 'Monkey Wannabe',
     light: false,
     bg: '#323437',
     main: '#e2b714',
@@ -32,7 +33,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     subAlt: '#2c2e31',
     text: '#d1d0c5',
     error: '#ca4754',
-    errorExtra: '#7e2a33',
     good: '#e2b714',
   },
   // Monkeytype's "modern ink" with its reds and white swapped for the Fender
@@ -47,7 +47,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     subAlt: '#ececec',
     text: '#000000',
     error: '#ef382a',
-    errorExtra: '#b32a20',
     good: '#000000',
   },
   // Gibson's colors: black, white, metallic gold (PMS 871) and Heritage Cherry.
@@ -61,8 +60,78 @@ export const THEMES: Record<ThemeId, Theme> = {
     subAlt: '#292828',
     text: '#ffffff',
     error: '#ff3200',
-    errorExtra: '#8e1204',
     good: '#86764e',
+  },
+  // John Mayer, Sob Rock: the teal wall, the lettering's cream face and plum
+  // shadow, the lavender pennants, hot pink stripes and coral rule.
+  sob_rock: {
+    name: 'Sob Rock',
+    light: true,
+    bg: '#74a4ae',
+    main: '#fbf7ea',
+    caret: '#e0547c',
+    sub: '#4e4468',
+    subAlt: '#9483b0',
+    text: '#3d2342',
+    error: '#e0547c',
+    good: '#fbf7ea',
+  },
+  // Paramore, After Laughter: the pink at the top of the wall, the black and
+  // white of the type, the yellow block as surfaces (yellow or white text on
+  // the pink can't be read), errors from the red-orange scrap, deepened.
+  after_laughter: {
+    name: 'After Laughter',
+    light: true,
+    bg: '#dbaacf',
+    main: '#0d1011',
+    caret: '#0d1011',
+    sub: '#875c7e',
+    subAlt: '#ffd460',
+    text: '#0d1011',
+    error: '#c92a1a',
+    good: '#fefefe',
+  },
+  // Pure black and the teals of a glowing, smeared face, nothing else.
+  lost_weekend: {
+    name: 'Lost Weekend',
+    light: false,
+    bg: '#000000',
+    main: '#3abbb9',
+    caret: '#9be0e1',
+    sub: '#265e5f',
+    subAlt: '#03191d',
+    text: '#9be0e1',
+    error: '#ffffff',
+    good: '#3abbb9',
+  },
+  // Phoenix, Wolfgang Amadeus Phoenix: pink paper, the black banner, the red
+  // and blue bombs, the white paper edge.
+  wolfgang: {
+    name: 'Wolfgang',
+    light: true,
+    bg: '#fdb9ce',
+    main: '#c10928',
+    caret: '#2363c6',
+    sub: '#b0707f',
+    subAlt: '#fdfdfd',
+    text: '#020202',
+    error: '#c10928',
+    good: '#2363c6',
+  },
+  // Cannonball Adderley, Somethin' Else (Blue Note 1595): black, the white
+  // title, the green leader's name and the blue sidemen. The cover has no red,
+  // so errors borrow a Blue Note label red.
+  somethin_else: {
+    name: "Somethin' Else",
+    light: false,
+    bg: '#030303',
+    main: '#0282c0',
+    caret: '#adc43f',
+    sub: '#3b5560',
+    subAlt: '#121618',
+    text: '#f5f7f1',
+    error: '#e0473a',
+    good: '#adc43f',
   },
 };
 
@@ -85,13 +154,15 @@ export const activeTheme = (s: Pick<SyncedSettings, 'theme' | 'customTheme'>): T
 
 // --- Sharing ---------------------------------------------------------------
 // A custom theme travels in a link as ?theme=323437-e2b714-..., the colors in
-// THEME_COLOR_KEYS order.
+// THEME_COLOR_KEYS order. Older links have nine colors: the eighth was the
+// extra error color, now dropped.
 
 export const shareLink = (c: ThemeColors) =>
   `${location.origin}${location.pathname}?theme=${THEME_COLOR_KEYS.map((k) => c[k].slice(1)).join('-')}#/settings`;
 
 export function parseShared(param: string | null): ThemeColors | null {
   const parts = param?.toLowerCase().split('-') ?? [];
+  if (parts.length === THEME_COLOR_KEYS.length + 1) parts.splice(7, 1);
   const c = Object.fromEntries(THEME_COLOR_KEYS.map((k, i) => [k, `#${parts[i]}`]));
   return parts.length === THEME_COLOR_KEYS.length && isThemeColors(c) ? c : null;
 }
@@ -101,6 +172,35 @@ export function parseHex(text: string): string | null {
   let h = text.trim().toLowerCase().replace(/^#/, '');
   if (/^[0-9a-f]{3}$/.test(h)) h = [...h].map((x) => x + x).join('');
   return /^[0-9a-f]{6}$/.test(h) ? `#${h}` : null;
+}
+
+/** Red, green and blue, 0-255. */
+export type Rgb255 = [number, number, number];
+export const hexToRgb = (h: string): Rgb255 => hex(h).map((v) => Math.round(v * 255)) as Rgb255;
+export const rgbToHex = (c: Rgb255): string => toHex(c.map((v) => v / 255) as Rgb);
+
+/** Hue (0-360), saturation and lightness (0-100). */
+export type Hsl = [number, number, number];
+
+export function hexToHsl(h: string): Hsl {
+  const [r, g, b] = hex(h);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l * 100];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const hue = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [hue * 60, s * 100, l * 100];
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const S = s / 100;
+  const L = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = S * Math.min(L, 1 - L);
+  const f = (n: number) => L - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return toHex([f(0), f(8), f(4)]);
 }
 
 // --- Heat ramp -------------------------------------------------------------
@@ -181,7 +281,6 @@ export function applyTheme(t: Theme) {
     '--sub-alt-color': t.subAlt,
     '--text-color': t.text,
     '--error-color': t.error,
-    '--error-extra-color': t.errorExtra,
     '--good-color': t.good,
     // Fainter than sub text. Precomputed: canvas code reads it as a plain color.
     '--faint-color': mix(t.bg, t.sub, 0.6),

@@ -1,4 +1,4 @@
-//! NoteTrainer signal processing.
+//! Turtlepick signal processing.
 //!
 //! One detector, compiled two ways: natively into the Windows ASIO helper and to
 //! WebAssembly for the browser's AudioWorklet. Both paths therefore detect notes

@@ -211,8 +211,8 @@
     height: 3px;
     border-radius: 3px;
     transform: translateX(-50%);
-    background: var(--accent);
-    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--caret-color);
+    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--caret-color) 45%, transparent);
   }
   .notes {
     position: absolute;
@@ -241,7 +241,7 @@
   }
   .root {
     font-size: var(--root);
-    font-weight: 400;
+    font-weight: 700;
     line-height: 1;
     letter-spacing: -0.04em;
   }
@@ -251,7 +251,7 @@
     gap: 0.6em;
     margin-top: 0.3em;
     font-size: var(--tones);
-    font-weight: 400;
+    font-weight: 600;
   }
   .tones .hit {
     color: var(--ink-3);
@@ -262,7 +262,7 @@
   }
   .tones .now {
     color: var(--accent-ink);
-    border-bottom: 3px solid var(--accent);
+    border-bottom: 3px solid var(--caret-color);
   }
   .sr {
     position: absolute;

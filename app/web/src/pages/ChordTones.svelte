@@ -42,7 +42,7 @@
     <button class="ghost" onclick={() => chords.resetSession()}>{ai('Reset session')}</button>
     {#if !account.user && !account.checking}
       <span class="guest-note muted"
-        >{ai('Guest: stats last until you close this tab.')} <a href="#/account">{ai('Sign in')}</a> {ai('to keep them.')}</span
+        >{ai('Guest: stats last until you close this tab.')} <a href="#/login">{ai('Sign in')}</a> {ai('to keep them.')}</span
       >
     {/if}
   </div>

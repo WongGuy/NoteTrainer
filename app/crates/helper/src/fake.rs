@@ -15,7 +15,7 @@ use crate::capture::StreamSpec;
 use crate::control::{ActiveStream, Backend, ErrorSink, MakeCapture, OpenReq};
 use crate::protocol::{BufRange, DeviceInfo, HelperError};
 
-pub const FAKE_NAME: &str = "NoteTrainer test guitar (fake)"; // ai-text
+pub const FAKE_NAME: &str = "Turtlepick test guitar (fake)"; // ai-text
 const RATE: u32 = 48_000;
 const INPUTS: u16 = 2;
 const VOICES: usize = 6;

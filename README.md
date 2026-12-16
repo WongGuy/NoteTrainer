@@ -1,4 +1,4 @@
-# NoteTrainer
+# Turtlepick
 
 A fretboard trainer: the site shows a note, you play it on your guitar, it hears you and times you.
 

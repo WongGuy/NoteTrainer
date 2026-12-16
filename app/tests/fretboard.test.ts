@@ -371,6 +371,15 @@ describe('round summary', () => {
     expect(s.window).toBe(5);
   });
 
+  it('charts the longest run of misses per sample, carried across samples', () => {
+    const s = summarizeRound(
+      [miss(200, 'C', 61), miss(400, 'C', 62), ok(600, 'C', 600), miss(800, 'D', 61), miss(1300, 'D', 63), miss(1400, 'D', 64)],
+      2000,
+    );
+    expect(s.chart.map((p) => p.wrong)).toEqual([3, 2]);
+    expect(s.chart.map((p) => p.streak)).toEqual([2, 3]);
+  });
+
   it('gives a steady recent rate for a steady pace, early and late', () => {
     const events = Array.from({ length: 30 }, (_, i) => ok(500 + i * 1000, 'C', 1000));
     const s = summarizeRound(events, 30_000);

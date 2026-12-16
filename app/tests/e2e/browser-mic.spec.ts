@@ -37,7 +37,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
   // Kept for this tab only: nothing waits to sync, but Stats shows the session.
   const outbox = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('nt.outbox')));
   expect(outbox).toEqual([]);
-  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
+  await page.goto('/#/account');
   await expect(page.getByText(/Guest stats:/)).toBeVisible();
   const n = (await tile(page, 'Answered').textContent())!.trim();
   expect(Number(n)).toBeGreaterThanOrEqual(2);
@@ -48,15 +48,15 @@ test('guest with the browser microphone: detection, practice, session-only stats
   await expect(tile(page, 'Answered')).toHaveText(n);
   // ...a new tab (a new browser session for the page) starts from nothing.
   const fresh = await page.context().newPage();
-  await fresh.goto('/#/stats');
+  await fresh.goto('/#/stats'); // old address of the stats page
   await expect(fresh.getByText(/Guest stats:/)).toBeVisible();
   await expect(tile(fresh, 'Answered')).toHaveText('0');
   await fresh.close();
 
-  // The account page shows both forms, and the nav leads away from it again.
+  // The sign-in page shows both forms, and the guest stats are still there after.
   await page.locator('header').getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
-  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
+  await page.goto('/#/account');
   await expect(tile(page, 'Answered')).toHaveText(n);
 });

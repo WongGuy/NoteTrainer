@@ -1,10 +1,11 @@
-// NoteTrainer API (Cloudflare Worker). Static files are served by Workers assets;
+// Turtlepick API (Cloudflare Worker). Static files are served by Workers assets;
 // only /api/* reaches this code.
 
 import {
   allowAuthAttempt,
   clearCookie,
   createSession,
+  deleteOtherSessions,
   deleteSession,
   hashPassword,
   sessionCookie,
@@ -104,6 +105,10 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       const user = await sessionUser(env.DB, req);
       return user ? json({ username: user.username }) : json({ error: ai('Not signed in') }, 401);
     }
+    case 'POST /api/account/password':
+      return updatePassword(req, env);
+    case 'POST /api/account/reset':
+      return resetAccount(req, env);
     case 'GET /api/settings':
       return getSettings(req, env);
     case 'PUT /api/settings':
@@ -129,10 +134,14 @@ function validateCredentials(body: Credentials): { username: string; password: s
   if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
     throw new HttpError(400, ai('Username must be 3-32 letters, numbers or underscores'));
   }
+  return { username, password: validatePassword(password) };
+}
+
+function validatePassword(password: unknown): string {
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
     throw new HttpError(400, ai('Password must be at least 8 characters'));
   }
-  return { username, password };
+  return password;
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
@@ -163,6 +172,36 @@ async function login(req: Request, env: Env): Promise<Response> {
   }
   const token = await createSession(env.DB, row.id);
   return json({ username: row.username }, 200, { 'Set-Cookie': sessionCookie(token) });
+}
+
+/** For changes to the account itself: the signed-in user, after re-checking their password. */
+async function reauthenticate(req: Request, env: Env, password: unknown): Promise<SessionUser> {
+  const user = await requireUser(env, req);
+  if (typeof password !== 'string') throw new HttpError(400, ai('Enter your password'));
+  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, ai('Too many attempts; try again in a few minutes'));
+  const row = await env.DB.prepare('SELECT pw FROM users WHERE id = ?').bind(user.id).first<{ pw: string }>();
+  if (!row || !(await verifyPassword(password, row.pw))) throw new HttpError(401, ai('Wrong password'));
+  return user;
+}
+
+/** New password; every other device is signed out. */
+async function updatePassword(req: Request, env: Env): Promise<Response> {
+  const body = await readJson<{ current?: unknown; password?: unknown }>(req);
+  const password = validatePassword(body.password);
+  const user = await reauthenticate(req, env, body.current);
+  await env.DB.prepare('UPDATE users SET pw = ? WHERE id = ?').bind(await hashPassword(password), user.id).run();
+  await deleteOtherSessions(env.DB, req, user.id);
+  return json({ ok: true });
+}
+
+/** Back to a blank account: every answer and setting goes; the username, password and sessions stay. */
+async function resetAccount(req: Request, env: Env): Promise<Response> {
+  const body = await readJson<{ password?: unknown }>(req);
+  const user = await reauthenticate(req, env, body.password);
+  await env.DB.batch(
+    ['attempts', 'segments', 'settings'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)),
+  );
+  return json({ ok: true });
 }
 
 function validSettings(s: unknown): s is SyncedSettings {

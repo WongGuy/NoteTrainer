@@ -1,4 +1,4 @@
-# NoteTrainer
+# Turtlepick
 
 ## UI writing style
 

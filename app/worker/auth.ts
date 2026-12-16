@@ -88,6 +88,15 @@ export async function deleteSession(db: D1Database, req: Request): Promise<void>
   if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
 }
 
+/** Sign out everywhere except the session making this request. */
+export async function deleteOtherSessions(db: D1Database, req: Request, userId: number): Promise<void> {
+  const token = readCookie(req, COOKIE) ?? '';
+  await db
+    .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?')
+    .bind(userId, await sha256Hex(token))
+    .run();
+}
+
 export function sessionCookie(token: string): string {
   return `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
 }

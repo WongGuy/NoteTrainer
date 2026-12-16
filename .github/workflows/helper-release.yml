@@ -46,7 +46,7 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           Copy-Item target\release\nt-helper.exe nt-helper.exe
-          $notes = "Windows ASIO helper for NoteTrainer. Download nt-helper.exe, run it, and choose 'ASIO helper' in the site's Settings. Allowed site: $env:NT_SITE_ORIGIN"
+          $notes = "Windows ASIO helper for Turtlepick. Download nt-helper.exe, run it, and choose 'ASIO helper' in the site's Settings. Allowed site: $env:NT_SITE_ORIGIN"
           gh release view $env:TAG 2>$null
           if ($LASTEXITCODE -eq 0) { gh release upload $env:TAG nt-helper.exe --clobber }
           else { gh release create $env:TAG nt-helper.exe --title "Helper $env:TAG" --notes $notes }
