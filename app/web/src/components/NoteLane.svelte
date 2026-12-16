@@ -23,8 +23,6 @@
     opacity: number;
     /** How far the color has gone from text (0) to sub (1). */
     mix: number;
-    current: boolean;
-    done: boolean;
   }
 
   /** Notes on screen: the current one and the next few. */
@@ -89,6 +87,10 @@
   let spacing = $derived(rootPx * 1.42);
   let hasTones = $derived(queue.some((q) => q.tones.length > 1 || q.tones[0] !== '1'));
   let current = $derived(queue[0]);
+  // Which note is current, and which are played, come straight from the queue,
+  // not from the tiles: those are only rebuilt on the next frame, and until then
+  // the old note would still be marked current, with the new tone index.
+  let head = $derived(current?.id ?? Infinity);
 
   // Follow the drill's queue: a step on by a note or two slides; anything else
   // (a new drill, a fresh queue) jumps straight there.
@@ -144,7 +146,7 @@
       const scale = sizeAt(u);
       const opacity = done && u < 0 ? Math.min(1, Math.max(0, 1 + u / 0.8)) : opacityAt(u);
       const x = hitX + spacing * offsetAt(u);
-      next.push({ item, x, scale, opacity, mix: mixAt(u), current: item.id === motion.head, done });
+      next.push({ item, x, scale, opacity, mix: mixAt(u) });
     }
 
     if (moving || dirty) tiles = next;
@@ -161,8 +163,8 @@
     {#each tiles as t (t.item.id)}
       <div
         class="item"
-        class:current={t.current}
-        class:done={t.done}
+        class:current={t.item.id === head}
+        class:done={t.item.id < head}
         style:transform={`translate3d(calc(${t.x.toFixed(2)}px - 50%), 0, 0) scale(${t.scale.toFixed(4)})`}
         style:opacity={t.opacity.toFixed(3)}
         style:--mix={`${(t.mix * 100).toFixed(1)}%`}
@@ -171,7 +173,10 @@
         {#if hasTones}
           <div class="tones">
             {#each t.item.tones as tone, ti}
-              <span class:hit={t.done || (t.current && ti < toneIdx)} class:now={t.current && ti === toneIdx}>{tone}</span>
+              <span
+                class:hit={t.item.id < head || (t.item.id === head && ti < toneIdx)}
+                class:now={t.item.id === head && ti === toneIdx}>{tone}</span
+              >
             {/each}
           </div>
         {/if}
