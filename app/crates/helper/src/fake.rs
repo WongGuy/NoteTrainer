@@ -15,7 +15,7 @@ use crate::capture::StreamSpec;
 use crate::control::{ActiveStream, Backend, ErrorSink, MakeCapture, OpenReq};
 use crate::protocol::{BufRange, DeviceInfo, HelperError};
 
-pub const FAKE_NAME: &str = "NoteTrainer test guitar (fake)";
+pub const FAKE_NAME: &str = "NoteTrainer test guitar (fake)"; // ai-text
 const RATE: u32 = 48_000;
 const INPUTS: u16 = 2;
 const VOICES: usize = 6;
@@ -57,10 +57,10 @@ impl Backend for FakeBackend {
     fn open(&mut self, req: &OpenReq, make: MakeCapture, errors: ErrorSink) -> Result<Box<dyn ActiveStream>, HelperError> {
         check_thread(self.owner, "open");
         if req.device != FAKE_NAME {
-            return Err(HelperError::new("not_found", format!("No device called \"{}\"", req.device)));
+            return Err(HelperError::new("not_found", format!("No device called \"{}\"", req.device))); // ai-text
         }
         if req.channel >= INPUTS as usize {
-            return Err(HelperError::new("bad_channel", format!("The device has {INPUTS} inputs")));
+            return Err(HelperError::new("bad_channel", format!("The device has {INPUTS} inputs"))); // ai-text
         }
         let buffer = req.buffer_size.unwrap_or(64).clamp(16, 2048) as usize;
         let mut cap = make(StreamSpec { sample_rate: RATE, channels: INPUTS as usize, channel: req.channel });
@@ -106,7 +106,7 @@ impl Backend for FakeBackend {
                 })
                 .map_err(|e| HelperError::new("failed", e.to_string()))?
         };
-        println!("Fake device: plucks arrive on input 1 at {RATE} Hz, {buffer} frames per callback");
+        println!("Fake device: plucks arrive on input 1 at {RATE} Hz, {buffer} frames per callback"); // ai-text
         Ok(Box::new(FakeStream { owner: self.owner, stop, thread: Some(thread), plucks: plucks_tx, buffer: buffer as u32 }))
     }
 }

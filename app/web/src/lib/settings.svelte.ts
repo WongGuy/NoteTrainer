@@ -6,7 +6,8 @@ import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, toSpelling } from '../../../shared/fretboard';
-import { DEFAULT_SYNCED, fretCount, type SyncedSettings } from '../../../shared/types';
+import { DEFAULT_SYNCED, fretCount, type SyncedSettings, type ThemeId } from '../../../shared/types';
+import { applyTheme, themeOf } from './themes';
 
 export type InputSelection =
   | { kind: 'browser'; deviceId: string; label: string; channel: number }
@@ -74,6 +75,13 @@ export const synced = $state({
   updatedAt: load<number>('nt.syncedAt', 0),
 });
 
+// Color the page before the first paint (App.svelte follows later changes).
+applyTheme(themeOf(synced.settings.theme));
+
+export function setTheme(theme: ThemeId) {
+  updateSynced({ theme });
+}
+
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function updateSynced(patch: Partial<SyncedSettings>) {
@@ -102,7 +110,8 @@ async function pushSynced() {
 export async function loadSynced(preferServer = false) {
   const res = await api<{ settings: SyncedSettings | null; updatedAt: number }>('GET', '/api/settings');
   if (res.settings && (preferServer || res.updatedAt >= synced.updatedAt)) {
-    synced.settings = withDefaults(res.settings);
+    // An account saved before themes existed keeps the theme in use here.
+    synced.settings = withDefaults({ ...res.settings, theme: res.settings.theme ?? synced.settings.theme });
     synced.updatedAt = res.updatedAt;
     save('nt.synced', synced.settings);
     save('nt.syncedAt', synced.updatedAt);
@@ -112,10 +121,15 @@ export async function loadSynced(preferServer = false) {
   }
 }
 
-/** Forget account-specific data on this computer when signing out. */
+/**
+ * Forget account-specific data on this computer when signing out. The theme
+ * stays: the page shouldn't change color under the user as they sign out.
+ */
 export function clearSyncedCache() {
-  synced.settings = DEFAULT_SYNCED;
+  const theme = synced.settings.theme;
+  synced.settings = theme ? { ...DEFAULT_SYNCED, theme } : DEFAULT_SYNCED;
   synced.updatedAt = 0;
-  localStorage.removeItem('nt.synced');
   localStorage.removeItem('nt.syncedAt');
+  if (theme) save('nt.synced', { theme });
+  else localStorage.removeItem('nt.synced');
 }

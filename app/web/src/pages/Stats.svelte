@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   import { api } from '../lib/api';
   import { flush, guestAttempts } from '../lib/sync';
   import { statsFromRecords } from '../../../shared/stats';
@@ -7,10 +8,10 @@
   import type { StatsGroup, StatsRange, StatsResponse } from '../../../shared/types';
 
   const RANGES: { id: StatsRange; label: string }[] = [
-    { id: 'today', label: 'Today' },
-    { id: '7d', label: '7 days' },
-    { id: '30d', label: '30 days' },
-    { id: 'all', label: 'All time' },
+    { id: 'today', label: ai('Today') },
+    { id: '7d', label: ai('7 days') },
+    { id: '30d', label: ai('30 days') },
+    { id: 'all', label: ai('All time') },
   ];
 
   // Piano-style layout: naturals, and black-key columns holding the sharp and the flat.
@@ -53,8 +54,8 @@
   let maxInterval = $derived(Math.max(1, ...(data?.byInterval ?? []).map((g) => g.medianMs ?? 0)));
 
   function detail(g: StatsGroup | undefined) {
-    if (!g) return 'no answers';
-    return `${g.n} answered · ${g.wrong} wrong${g.timeouts ? ` · ${g.timeouts} timeouts` : ''}`;
+    if (!g) return ai('no answers');
+    return ai(`${g.n} answered · ${g.wrong} wrong${g.timeouts ? ` · ${g.timeouts} timeouts` : ''}`);
   }
 </script>
 
@@ -62,37 +63,39 @@
   {#if !account.user && !account.checking}
     <div class="panel guest">
       <span>
-        <strong>Guest stats:</strong>
-        <span class="muted">only this browser session's answers, wiped when you close the tab. Sign in to keep your history.</span>
+        <strong>{ai('Guest stats:')}</strong>
+        <span class="muted"
+          >{ai("only this browser session's answers, wiped when you close the tab. Sign in to keep your history.")}</span
+        >
       </span>
-      <a class="signin" href="#/login">Sign in</a>
+      <a class="button primary" href="#/account">{ai('Sign in')}</a>
     </div>
   {/if}
-  <div class="filters" role="tablist" aria-label="Time range">
+  <div class="filters" role="tablist" aria-label={ai('Time range')}>
     {#each RANGES as r}
       <button role="tab" aria-selected={range === r.id} class:sel={range === r.id} onclick={() => (range = r.id)}>
         {r.label}
       </button>
     {/each}
-    {#if loading}<span class="muted">Loading…</span>{/if}
+    {#if loading}<span class="muted">{ai('Loading…')}</span>{/if}
     {#if error}<span class="error">{error}</span>{/if}
   </div>
 
   {#if data}
     <div class="tiles">
-      <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">Answered</span></div>
-      <div class="tile"><span class="v num">{secs(data.totals.medianMs)}</span><span class="k">Median seconds</span></div>
+      <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">{ai('Answered')}</span></div>
+      <div class="tile"><span class="v num">{secs(data.totals.medianMs)}</span><span class="k">{ai('Median seconds')}</span></div>
       <div class="tile">
         <span class="v num">{data.totals.accuracy == null ? '–' : `${Math.round(data.totals.accuracy * 100)}%`}</span>
-        <span class="k">Accuracy</span>
+        <span class="k">{ai('Accuracy')}</span>
       </div>
-      <div class="tile"><span class="v num">{data.totals.wrong}</span><span class="k">Wrong notes</span></div>
-      <div class="tile"><span class="v num">{data.totals.timeouts}</span><span class="k">Timeouts (auto-pauses)</span></div>
+      <div class="tile"><span class="v num">{data.totals.wrong}</span><span class="k">{ai('Wrong notes')}</span></div>
+      <div class="tile"><span class="v num">{data.totals.timeouts}</span><span class="k">{ai('Timeouts (auto-pauses)')}</span></div>
     </div>
 
     <section class="panel">
-      <h2>Median time by root</h2>
-      <p class="muted sub">Seconds per answered tone; the bar shows how slow, relative to your slowest root.</p>
+      <h2>{ai('Median time by root')}</h2>
+      <p class="muted sub">{ai('Seconds per answered tone; the bar shows how slow, relative to your slowest root.')}</p>
       <div class="keys">
         {#each KEYS as col}
           <div class="keycol" class:black={col.length === 2}>
@@ -112,9 +115,9 @@
 
     <div class="two">
       <section class="panel">
-        <h2>Median time by tone</h2>
+        <h2>{ai('Median time by tone')}</h2>
         {#if data.byInterval.length === 0}
-          <p class="muted">No answers yet.</p>
+          <p class="muted">{ai('No answers yet.')}</p>
         {:else}
           <div class="bars">
             {#each data.byInterval as g}
@@ -129,7 +132,7 @@
         {/if}
       </section>
       <section class="panel">
-        <h2>Median time per day</h2>
+        <h2>{ai('Median time per day')}</h2>
         <TrendChart days={data.daily} />
       </section>
     </div>
@@ -142,53 +145,25 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.7rem 1rem;
     font-size: 0.9rem;
   }
-  .signin {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    text-decoration: none;
-    padding: 0.4rem 0.9rem;
-    border-radius: 8px;
+  .guest .button {
     flex: none;
   }
   .stats {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 2.5rem;
   }
   .filters {
     display: flex;
     gap: 0.4rem;
     align-items: center;
   }
-  .filters button.sel {
-    background: var(--accent);
-    color: #fff;
-    border-color: transparent;
-  }
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 0.75rem;
-  }
-  .tile {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.8rem 1rem;
-    display: flex;
-    flex-direction: column;
-  }
-  .tile .v {
-    font-size: 1.9rem;
-    font-weight: 700;
-  }
-  .tile .k {
-    color: var(--ink-2);
-    font-size: 0.85rem;
   }
   h2 {
     margin-bottom: 0.3rem;
@@ -219,15 +194,15 @@
     min-height: 92px;
   }
   .black .key {
-    background: #121212;
-    border: 1px solid var(--border);
+    background: var(--bg-color);
+    box-shadow: inset 0 0 0 1px var(--sub-alt-color);
     min-height: 44px;
   }
   .key.empty {
     opacity: 0.45;
   }
   .name {
-    font-weight: 700;
+    font-weight: 400;
   }
   .val {
     font-size: 1.05rem;
@@ -274,7 +249,7 @@
     column-gap: 0.6rem;
   }
   .lbl {
-    font-weight: 700;
+    font-weight: 400;
   }
   .track {
     height: 10px;

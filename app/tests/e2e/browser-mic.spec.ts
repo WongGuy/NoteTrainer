@@ -5,12 +5,12 @@ import { tile } from './fixtures';
 // No account: this also covers guest mode.
 test('guest with the browser microphone: detection, practice, session-only stats', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('header')).toContainText('Guest');
-  await expect(page.getByText(/Guest: stats last until you close this tab/)).toBeVisible();
+  await expect(page.locator('header').getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByText('Sign in to save stats')).toBeVisible();
 
   await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Use this input' }).click();
-  await expect(page.locator('header')).toContainText('browser');
+  await expect(page.locator('header')).toContainText('kHz');
 
   // Notes are detected in the AudioWorklet, with a sensible detector delay.
   await expect(page.locator('dd').first()).toContainText('A2', { timeout: 10_000 });
@@ -30,7 +30,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
   await page.getByRole('button', { name: 'Naturals' }).click();
   for (const r of ['C', 'D', 'E', 'F', 'G', 'B']) await page.locator('.roots').getByText(r, { exact: true }).click();
   await expect(page.locator('.roots .toggle.on')).toHaveText(['A']);
-  await page.getByRole('button', { name: 'Start practice' }).click();
+  await page.getByRole('button', { name: /^Start(?! Audio)\b/ }).click();
   await expect(tile(page, 'Correct')).not.toHaveText('0', { timeout: 5000 });
   await expect(tile(page, 'Correct')).not.toHaveText('1', { timeout: 5000 });
 
@@ -53,9 +53,10 @@ test('guest with the browser microphone: detection, practice, session-only stats
   await expect(tile(fresh, 'Answered')).toHaveText('0');
   await fresh.close();
 
-  // The login screen appears only on request, and can be left again.
+  // The account page shows both forms, and the nav leads away from it again.
   await page.locator('header').getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Continue as guest' }).click();
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible();
+  await page.locator('nav').getByRole('link', { name: 'Stats' }).click();
   await expect(tile(page, 'Answered')).toHaveText(n);
 });

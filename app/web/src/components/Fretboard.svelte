@@ -25,8 +25,10 @@
     type PitchBlock,
     type Spelling,
   } from '../../../shared/fretboard';
-  import { FLAT_NAMES, SHARP_NAMES, midiName, mod12 } from '../../../shared/theory';
+  import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
   import type { ColorBy } from '../../../shared/types';
+  import { HEAT_STEPS, heatOf, themeOf } from '../lib/themes';
+  import { synced } from '../lib/settings.svelte';
 
   let {
     box,
@@ -82,12 +84,11 @@
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
   const sy = (s: number) => TOP + (s - 1) * ROW_H;
 
-  // Sequential blue ramp (steps 650 -> 100 of the app palette). On the dark
-  // surface the dark end recedes, so brighter means slower / more errors: the
-  // squares that need work stand out.
-  const STEPS = ['#0f4a96', '#1b64be', '#257de0', '#519ced', '#84b9f3', '#b6d5f8', '#cce3fd'];
-  /** Steps from here on are light enough for dark text (APCA). */
-  const DARK_TEXT_FROM = 4;
+  // The theme's heat ramp (lib/themes.ts), from the main color toward the
+  // background: the brighter and more saturated, the faster / more accurate.
+  const STEPS = Array.from({ length: HEAT_STEPS }, (_, i) => `var(--heat-${i})`);
+  /** Per step: text on it in the background color (otherwise the text color). */
+  let BG_INK = $derived(heatOf(themeOf(synced.settings.theme)).bgInk);
   /**
    * A square with fewer than a full window of tries is filled faintly: its color
    * is only a first guess. Faint fills stay dark enough for white text.
@@ -100,11 +101,11 @@
   const LEGEND: Record<ColorBy, { labels: string[]; title: string }> = {
     speed: {
       labels: ['80 +', '60–80', '50–60', '40–50', '30–40', '20–30', '< 20'],
-      title: 'Notes per minute (last 30 tries per square)',
+      title: 'Notes per minute (last 30 per note)',
     },
     accuracy: {
       labels: ['100%', '≥ 95%', '≥ 90%', '≥ 80%', '≥ 70%', '≥ 50%', '< 50%'],
-      title: 'Accuracy: tries right first time (last 30 per square)',
+      title: 'Accuracy (last 30 per note)',
     },
   };
 
@@ -311,13 +312,16 @@
     });
     const repeats = blocked.blocks.flatMap((b) => b.repeats);
     const labels = [...new Set(repeats.map((g) => pitchLabel(g[0].midi)))];
-    const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0];
+    const list =
+      labels.length > 2
+        ? `${labels.slice(0, -1).join(', ')}, and ${labels.at(-1)}`
+        : labels.join(' and ');
     const s0 = strips[0];
     return {
       strips,
       repeats,
-      title: `${list} ${labels.length > 1 ? 'are' : 'is'} already in the box`,
-      body: `A box holds each pitch once, so it can't ${blocked.move ? 'move' : 'grow'} this way.`,
+      title: `${blocked.move ? 'Moving' : 'Growing'} this way is invalid`,
+      body: `Resulting box would have more than one copy of ${list}`,
       // Under the board, centred on the first blocked strip, kept clear of the sides.
       left: Math.min(80, Math.max(20, ((s0.x + s0.w / 2) / W) * 100)),
     };
@@ -333,11 +337,11 @@
     const midi = pitchAt(hover.s, hover.f, tuning);
     const line = (st: CellStats | undefined) =>
       st?.n
-        ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}${st.n < STATS_WINDOW ? ` (faint until ${STATS_WINDOW})` : ''}`
+        ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
         : 'No tries yet';
     const names = [SHARP_NAMES, FLAT_NAMES].map((l) => l[mod12(midi)]);
     return {
-      title: `${noteName(hover.s, hover.f)} (${midiName(midi)}) · string ${hover.s}, ${hover.f === 0 ? 'open' : `fret ${hover.f}`}`,
+      title: `${noteName(hover.s, hover.f)} (${Math.floor(midi / 12) - 1})`,
       body:
         drawSplit(hover.s, hover.f)
           ? names.map((n) => `${n}: ${line(spelled[spelledKey(hover!.s, hover!.f, n)])}`)
@@ -366,6 +370,21 @@
       <clipPath id="cell-round" clipPathUnits="objectBoundingBox">
         <rect width="1" height="1" rx="0.1" ry="0.11" />
       </clipPath>
+      <!-- With note names on, the strings stop short of each name instead of running through it. -->
+      {#if names}
+        <mask id="name-gaps" maskUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}>
+          <rect width={W} height={H} fill="white" />
+          {#each strings as s}
+            {#each fretList as f}
+              {#if !drawSplit(s, f)}
+                <text x={fx(f) + fw(f) / 2} y={cells[cellKey(s, f)]?.n ? sy(s) + 11 : sy(s) + ROW_H / 2 + 4} class="name-gap"
+                  >{noteName(s, f)}</text
+                >
+              {/if}
+            {/each}
+          {/each}
+        </mask>
+      {/if}
     </defs>
 
     <!-- Neck (the open-string column stays on the plain surface, left of the nut). -->
@@ -382,15 +401,19 @@
       {#each fretList.slice(1) as f}
         <line x1={fx(f) + FRET_W} x2={fx(f) + FRET_W} y1={TOP} y2={TOP + NECK_H} class="wire" />
       {/each}
+      <g mask={names ? 'url(#name-gaps)' : undefined}>
+        {#each strings as s}
+          <line
+            x1={LABEL_W}
+            x2={W - RIGHT}
+            y1={sy(s) + ROW_H / 2}
+            y2={sy(s) + ROW_H / 2}
+            class="string"
+            stroke-width={0.9 + (s - 1) * 0.3}
+          />
+        {/each}
+      </g>
       {#each strings as s}
-        <line
-          x1={LABEL_W}
-          x2={W - RIGHT}
-          y1={sy(s) + ROW_H / 2}
-          y2={sy(s) + ROW_H / 2}
-          class="string"
-          stroke-width={0.9 + (s - 1) * 0.3}
-        />
         <text x={LABEL_W / 2} y={sy(s) + ROW_H / 2 + 4} class="sname">{stringName(s)}</text>
       {/each}
       <rect x={NUT_X - 2.5} y={TOP} width="5" height={NECK_H} class="nut" />
@@ -401,7 +424,7 @@
           {@const st = cells[cellKey(s, f)]}
           {@const k = step(st)}
           {@const faint = k != null && st.n < STATS_WINDOW}
-          {@const dark = k != null && !faint && k >= DARK_TEXT_FROM}
+          {@const dark = k != null && !faint && BG_INK[k]}
           {@const cx = fx(f) + fw(f) / 2}
           {#if drawSplit(s, f)}
             {@const hv = halves(s, f)}
@@ -411,7 +434,7 @@
                 {@const hst = spelled[spelledKey(s, f, side.name)]}
                 {@const hk = step(hst)}
                 {@const hfaint = hk != null && hst.n < STATS_WINDOW}
-                {@const hdark = hk != null && !hfaint && hk >= DARK_TEXT_FROM}
+                {@const hdark = hk != null && !hfaint && BG_INK[hk]}
                 <g
                   class="half"
                   class:out={inBox(box, s, f) && !askedName(s, f, side.name)}
@@ -421,7 +444,7 @@
                   {#if hk != null}
                     <g clip-path="url(#cell-round)">
                       <rect x={hv.box.x} y={hv.box.y} width={hv.box.w} height={hv.box.h} fill="none" />
-                      <polygon points={side.points} fill={STEPS[hk]} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
+                      <polygon points={side.points} style:fill={STEPS[hk]} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
                     </g>
                   {/if}
                   {#if names}
@@ -443,7 +466,7 @@
                 width={fw(f) - 4}
                 height={ROW_H - 4}
                 rx="4"
-                fill={STEPS[k]}
+                style:fill={STEPS[k]}
                 fill-opacity={faint ? FAINT_OPACITY : 1}
               />
             {/if}
@@ -569,7 +592,7 @@
   </span>
   <span class="swatch-cell none">
     <span class="swatch faint" style:background={STEPS[3]} style:opacity={FAINT_OPACITY}></span>
-    <span class="lab">Under {STATS_WINDOW} tries</span>
+    <span class="lab">&lt;{STATS_WINDOW} tries</span>
   </span>
   <span class="swatch-cell none">
     <span class="swatch empty"></span>
@@ -578,10 +601,10 @@
   {#if split}
     <span class="swatch-cell none split-key">
       <svg viewBox="0 0 40 20" class="split-swatch" aria-hidden="true">
-        <polygon points="0,0 12.5,0 25.5,20 0,20" fill={STEPS[2]} />
-        <polygon points="15.5,0 40,0 40,20 28.5,20" fill={STEPS[5]} />
+        <polygon points="0,0 12.5,0 25.5,20 0,20" style:fill={STEPS[2]} />
+        <polygon points="15.5,0 40,0 40,20 28.5,20" style:fill={STEPS[5]} />
       </svg>
-      <span class="lab">Black keys: ♯ left, ♭ right</span>
+      <span class="lab">♯ \♭</span>
     </span>
   {/if}
 </div>
@@ -604,17 +627,27 @@
     fill: var(--surface-2);
   }
   .inlay {
-    fill: #2e2e2e;
+    fill: var(--bg-color);
   }
   .wire {
-    stroke: #3a3a3a;
+    stroke: var(--bg-color);
     stroke-width: 1.5;
   }
   .string {
-    stroke: #5c5c5c;
+    stroke: var(--sub-color);
+  }
+  /* A name's shape in the strings' mask, with a margin round it (matches .name). */
+  .name-gap {
+    font-size: 10px;
+    font-weight: 600;
+    text-anchor: middle;
+    fill: black;
+    stroke: black;
+    stroke-width: 6;
+    stroke-linejoin: round;
   }
   .nut {
-    fill: #8c8c8c;
+    fill: var(--sub-color);
   }
   .sname {
     fill: var(--ink-2);
@@ -659,14 +692,14 @@
     fill: var(--ink-2);
   }
   .on-fill {
-    fill: #ffffff;
+    fill: var(--text-color);
   }
   .on-fill.dark {
-    fill: #0b0b0b;
+    fill: var(--bg-color);
   }
   .flash {
     fill: none;
-    stroke: #ffffff;
+    stroke: var(--text-color);
     stroke-width: 3;
     pointer-events: none;
     animation: flash 0.9s ease-out forwards;
@@ -734,7 +767,7 @@
     pointer-events: none;
   }
   .strip {
-    fill: rgba(220, 60, 61, 0.14);
+    fill: var(--bad-soft);
     stroke: var(--bad);
     stroke-width: 2;
     stroke-dasharray: 5 4;
@@ -746,13 +779,13 @@
     stroke-linecap: round;
   }
   .twin {
-    fill: #5a1a1b;
+    fill: color-mix(in oklab, var(--error-color) 35%, var(--bg-color));
     stroke: var(--bad-ink);
     stroke-width: 2.5;
     animation: twin-pulse 1.1s ease-in-out infinite alternate;
   }
   .twin.inside {
-    fill: #3d1314;
+    fill: color-mix(in oklab, var(--error-extra-color) 45%, var(--bg-color));
   }
   @keyframes twin-pulse {
     from {
@@ -763,7 +796,7 @@
     }
   }
   .twin-name {
-    fill: #ffffff;
+    fill: var(--text-color);
     font-size: 13px;
     font-weight: 700;
     text-anchor: middle;
@@ -792,7 +825,7 @@
     pointer-events: none;
     white-space: nowrap;
     z-index: 2;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-color) 60%, transparent);
   }
   .tip.flip {
     transform: translate(calc(-100% - 12px), 14px);

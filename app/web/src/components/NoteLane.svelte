@@ -241,7 +241,7 @@
   }
   .root {
     font-size: var(--root);
-    font-weight: 700;
+    font-weight: 400;
     line-height: 1;
     letter-spacing: -0.04em;
   }
@@ -251,7 +251,7 @@
     gap: 0.6em;
     margin-top: 0.3em;
     font-size: var(--tones);
-    font-weight: 600;
+    font-weight: 400;
   }
   .tones .hit {
     color: var(--ink-3);

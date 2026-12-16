@@ -29,7 +29,7 @@ impl Server {
             let (tcp, peer) = match self.listener.accept().await {
                 Ok(x) => x,
                 Err(e) => {
-                    eprintln!("accept failed: {e}");
+                    eprintln!("accept failed: {e}"); // ai-text
                     continue;
                 }
             };
@@ -41,7 +41,7 @@ impl Server {
             let ctl = self.ctl.clone();
             tokio::spawn(async move {
                 if let Err(e) = serve(tcp, allowed, ctl).await {
-                    eprintln!("connection closed: {e}");
+                    eprintln!("connection closed: {e}"); // ai-text
                 }
             });
         }
@@ -56,7 +56,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
         if let Some(o) = req.headers().get("origin").and_then(|v| v.to_str().ok()) {
             origin = Some(o.to_string());
             if !allowed.iter().any(|a| a == o) {
-                let mut r = ErrorResponse::new(Some(format!("Origin {o} is not allowed")));
+                let mut r = ErrorResponse::new(Some(format!("Origin {o} is not allowed"))); // ai-text
                 *r.status_mut() = StatusCode::FORBIDDEN;
                 return Err(r);
             }
@@ -64,7 +64,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
         Ok(resp)
     };
     let ws = tokio_tungstenite::accept_hdr_async(tcp, check).await.map_err(|e| e.to_string())?;
-    let who = origin.unwrap_or_else(|| "a local program".into());
+    let who = origin.unwrap_or_else(|| "a local program".into()); // ai-text
     let client = NEXT_CLIENT.fetch_add(1, Relaxed);
     let (mut sink, mut stream) = ws.split();
     let (out, mut out_rx) = mpsc::unbounded_channel::<Out>();
@@ -99,7 +99,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
         match msg {
             ClientMsg::Hello { .. } => {
                 if !announced {
-                    println!("Page connected from {who}");
+                    println!("Page connected from {who}"); // ai-text
                     announced = true;
                 }
                 let (reply, rx) = oneshot::channel();
@@ -107,7 +107,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
                 let _ = out.send(match rx.await {
                     Ok(Ok((fake, devices))) => Out::Text(ServerMsg::Hello { version: PROTOCOL, fake, devices: &devices }.json()),
                     Ok(Err(e)) => e.to_out(),
-                    Err(_) => HelperError::new("failed", "helper is shutting down").to_out(),
+                    Err(_) => HelperError::new("failed", "helper is shutting down").to_out(), // ai-text
                 });
             }
             ClientMsg::Open { device, channel, buffer_size, params } => {
@@ -117,10 +117,10 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
                 let _ = out.send(match rx.await {
                     Ok(Ok(opened)) => Out::Text(ServerMsg::Opened(&opened).json()),
                     Ok(Err(e)) => {
-                        eprintln!("Open failed: {}", e.message);
+                        eprintln!("Open failed: {}", e.message); // ai-text
                         e.to_out()
                     }
-                    Err(_) => HelperError::new("failed", "helper is shutting down").to_out(),
+                    Err(_) => HelperError::new("failed", "helper is shutting down").to_out(), // ai-text
                 });
             }
             ClientMsg::Params { params } => {
@@ -128,7 +128,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
             }
             ClientMsg::Close => {
                 let _ = ctl.send(Cmd::Close { client });
-                let _ = out.send(Out::Text(ServerMsg::Closed { reason: "closed by the page" }.json()));
+                let _ = out.send(Out::Text(ServerMsg::Closed { reason: "closed by the page" }.json())); // ai-text
             }
             ClientMsg::FakePluck { midi, amp, voice } => {
                 let _ = ctl.send(Cmd::FakePluck { midi, amp, voice });
@@ -138,7 +138,7 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
     let _ = ctl.send(Cmd::Close { client });
     writer.abort();
     if announced {
-        println!("Page disconnected ({who})");
+        println!("Page disconnected ({who})"); // ai-text
     }
     Ok(())
 }

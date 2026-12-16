@@ -15,7 +15,7 @@ pub struct AsioBackend {
 
 impl AsioBackend {
     pub fn new() -> Result<Self, String> {
-        let host = cpal::host_from_id(cpal::HostId::Asio).map_err(|e| format!("ASIO is not available: {e}"))?;
+        let host = cpal::host_from_id(cpal::HostId::Asio).map_err(|e| format!("ASIO is not available: {e}"))?; // ai-text
         Ok(Self { host })
     }
 
@@ -26,7 +26,7 @@ impl AsioBackend {
                 return Ok(d);
             }
         }
-        Err(HelperError::new("not_found", format!("No ASIO device called \"{name}\" (is it plugged in?)")))
+        Err(HelperError::new("not_found", format!("No ASIO device called \"{name}\" (is it plugged in?)"))) // ai-text
     }
 }
 
@@ -35,16 +35,16 @@ fn map_err(e: &cpal::Error) -> HelperError {
     match e.kind() {
         ErrorKind::DeviceBusy => HelperError::new(
             "busy",
-            format!("The device is busy. Close other programs using it (your DAW, for example) and try again. ({detail})"),
+            format!("The device is busy. Close other programs using it (your DAW, for example) and try again. ({detail})"), // ai-text
         ),
-        ErrorKind::DeviceNotAvailable => HelperError::new("not_found", format!("The device is not available. ({detail})")),
+        ErrorKind::DeviceNotAvailable => HelperError::new("not_found", format!("The device is not available. ({detail})")), // ai-text
         ErrorKind::UnsupportedConfig => HelperError::new(
             "unsupported",
-            format!("The driver refused these settings; try \"Driver setting\" for the buffer size. ({detail})"),
+            format!("The driver refused these settings; try \"Driver setting\" for the buffer size. ({detail})"), // ai-text
         ),
         _ => HelperError::new(
             "failed",
-            format!("Could not open the device. If another program is using it, close that first. ({detail})"),
+            format!("Could not open the device. If another program is using it, close that first. ({detail})"), // ai-text
         ),
     }
 }
@@ -85,7 +85,7 @@ impl Backend for AsioBackend {
         let device = self.find(&req.device)?;
         let (inputs, _) = max_inputs(&device);
         if req.channel >= inputs as usize {
-            return Err(HelperError::new("bad_channel", format!("{} has {inputs} inputs", req.device)));
+            return Err(HelperError::new("bad_channel", format!("{} has {inputs} inputs", req.device))); // ai-text
         }
         let default = device.default_input_config().map_err(|e| map_err(&e))?;
         let format = default.sample_format();
@@ -93,7 +93,7 @@ impl Backend for AsioBackend {
             format,
             SampleFormat::F32 | SampleFormat::F64 | SampleFormat::I16 | SampleFormat::I24 | SampleFormat::I32
         ) {
-            return Err(HelperError::new("unsupported", format!("Unsupported sample format {format}")));
+            return Err(HelperError::new("unsupported", format!("Unsupported sample format {format}"))); // ai-text
         }
         // ASIO opens inputs 0..n, so open up to the one we want.
         let channels = req.channel + 1;

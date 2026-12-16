@@ -21,6 +21,7 @@ import {
   type MeterReading,
   type ScopeChunk,
 } from './types';
+import { ai } from '../../../../shared/ai';
 
 export const HELPER_PROTOCOL = 1;
 export const DEFAULT_HELPER_PORT = 8766;
@@ -63,7 +64,7 @@ class HelperSocket {
       this.onMessage(m);
     };
     this.ws.onclose = () => {
-      this.waiters.forEach((w) => w.reject(new Error('The helper closed the connection')));
+      this.waiters.forEach((w) => w.reject(new Error(ai('The helper closed the connection'))));
       this.waiters = [];
       this.onClose('closed');
     };
@@ -71,14 +72,14 @@ class HelperSocket {
 
   opened(timeoutMs: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('Helper not reachable')), timeoutMs);
+      const t = setTimeout(() => reject(new Error(ai('Helper not reachable'))), timeoutMs);
       this.ws.onopen = () => {
         clearTimeout(t);
         resolve();
       };
       this.ws.onerror = () => {
         clearTimeout(t);
-        reject(new Error('Helper not reachable'));
+        reject(new Error(ai('Helper not reachable')));
       };
     });
   }
@@ -89,7 +90,7 @@ class HelperSocket {
 
   request(m: Msg, replyType: string, timeoutMs = 8000): Promise<Msg> {
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`Helper did not answer "${m.type}"`)), timeoutMs);
+      const t = setTimeout(() => reject(new Error(ai(`Helper did not answer "${m.type}"`))), timeoutMs);
       this.waiters.push({
         type: replyType,
         resolve: (x) => {
@@ -166,7 +167,7 @@ export class HelperInput implements AudioInput {
     await s.opened(2000);
     const hello = (await s.request({ type: 'hello', version: HELPER_PROTOCOL }, 'hello')) as unknown as HelperHello;
     if (hello.version !== HELPER_PROTOCOL) {
-      throw new Error(`Helper speaks protocol v${hello.version}; this page needs v${HELPER_PROTOCOL}. Update the helper.`);
+      throw new Error(ai(`Helper speaks protocol v${hello.version}; this page needs v${HELPER_PROTOCOL}. Update the helper.`));
     }
     const o = await s.request(
       { type: 'open', device: this.device, channel: this.channel, bufferSize: this.bufferSize, params },
@@ -186,7 +187,7 @@ export class HelperInput implements AudioInput {
       } else if (m.type === 'error') {
         this.onError(String(m.message));
       } else if (m.type === 'closed') {
-        if (!this.stopped) this.onError('The helper closed the audio device');
+        if (!this.stopped) this.onError(ai('The helper closed the audio device'));
       }
     };
     s.onBinary = (buf) => {
@@ -201,7 +202,7 @@ export class HelperInput implements AudioInput {
       this.onMeter({ peak: v.getFloat32(16, true), levelDb: v.getFloat32(20, true), dropouts });
     };
     s.onClose = () => {
-      if (!this.stopped) this.onError('Lost the connection to the helper');
+      if (!this.stopped) this.onError(ai('Lost the connection to the helper'));
     };
     this.info = {
       kind: 'helper',

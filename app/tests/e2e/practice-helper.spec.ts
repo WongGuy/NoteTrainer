@@ -30,7 +30,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
     await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
     await page.getByRole('button', { name: 'Naturals' }).click();
     await page.getByRole('button', { name: 'Triad', exact: true }).click();
-    await page.getByRole('button', { name: 'Start practice' }).click();
+    await page.getByRole('button', { name: /^Start(?! Audio)\b/ }).click();
     await expect(page.locator('.item.current .root')).toBeVisible();
 
     // Answer nine tones correctly, in order.
@@ -49,8 +49,8 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
     expect(await currentTarget(page)).toEqual(before);
 
     // Three quiet seconds (set above) pause the drill.
-    await expect(page.getByText('Paused')).toBeVisible({ timeout: 6000 });
-    await expect(page.getByText(/No notes for 3 seconds/)).toBeVisible();
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible({ timeout: 6000 });
+    await expect(page.getByText('Auto-Paused')).toBeVisible();
 
     // Any pick resumes it without counting as an answer.
     await g.pluck(40);
@@ -66,7 +66,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
 
     // Space pauses and resumes.
     await page.keyboard.press('Space');
-    await expect(page.getByText('Paused')).toBeVisible();
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
     await page.keyboard.press('Space');
     await expect(page.locator('.item.current .root')).toBeVisible();
   } finally {
@@ -91,7 +91,7 @@ test('playing a C arpeggio (C E G C) starts the drill', async ({ page }) => {
   const base = 48; // C3
   const g = await guitar();
   try {
-    // A wrong 5th starts the arpeggio over; then the whole thing, going up.
+    // A note outside the arpeggio starts it over; then the whole thing.
     for (const m of [base, base + 4, base + 6]) await g.pluck(m);
     await expect(page.locator('.arp-notes .done')).toHaveCount(0);
     for (const m of [base, base + 4, base + 7]) await g.pluck(m);

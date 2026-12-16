@@ -13,6 +13,7 @@ import {
   type SessionUser,
 } from './auth';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
+import { ai } from '../shared/ai';
 import { FRET_COUNT, STATS_WINDOW, STANDARD_TUNING, inBox, isFretBox, type FretTry } from '../shared/fretboard';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
 import {
@@ -20,6 +21,7 @@ import {
   AUTO_PAUSE_MIN_SEC,
   isDrillMode,
   isFretboardConfig,
+  isThemeId,
   isToneOrder,
   type AttemptRecord,
   type FretboardHistory,
@@ -51,24 +53,24 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 async function readJson<T>(req: Request): Promise<T> {
   if (!(req.headers.get('Content-Type') ?? '').includes('application/json')) {
-    throw new HttpError(415, 'Expected JSON');
+    throw new HttpError(415, ai('Expected JSON'));
   }
   try {
     return (await req.json()) as T;
   } catch {
-    throw new HttpError(400, 'Invalid JSON');
+    throw new HttpError(400, ai('Invalid JSON'));
   }
 }
 
 /** Reject cross-site state changes (defence in depth on top of SameSite cookies). */
 function checkOrigin(req: Request, url: URL) {
   const origin = req.headers.get('Origin');
-  if (origin && origin !== url.origin) throw new HttpError(403, 'Cross-site request refused');
+  if (origin && origin !== url.origin) throw new HttpError(403, ai('Cross-site request refused'));
 }
 
 async function requireUser(env: Env, req: Request): Promise<SessionUser> {
   const user = await sessionUser(env.DB, req);
-  if (!user) throw new HttpError(401, 'Not signed in');
+  if (!user) throw new HttpError(401, ai('Not signed in'));
   return user;
 }
 
@@ -82,7 +84,7 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);
-      return json({ error: 'Server error' }, 500);
+      return json({ error: ai('Server error') }, 500);
     }
   },
 } satisfies ExportedHandler<Env>;
@@ -99,7 +101,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
     case 'GET /api/me': {
       const user = await sessionUser(env.DB, req);
-      return user ? json({ username: user.username }) : json({ error: 'Not signed in' }, 401);
+      return user ? json({ username: user.username }) : json({ error: ai('Not signed in') }, 401);
     }
     case 'GET /api/settings':
       return getSettings(req, env);
@@ -112,7 +114,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     case 'GET /api/fretboard':
       return fretboard(req, env);
     default:
-      return json({ error: 'Not found' }, 404);
+      return json({ error: ai('Not found') }, 404);
   }
 }
 
@@ -124,24 +126,24 @@ interface Credentials {
 function validateCredentials(body: Credentials): { username: string; password: string } {
   const { username, password } = body;
   if (typeof username !== 'string' || !USERNAME_RE.test(username)) {
-    throw new HttpError(400, 'Username must be 3-32 letters, numbers or underscores');
+    throw new HttpError(400, ai('Username must be 3-32 letters, numbers or underscores'));
   }
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
-    throw new HttpError(400, 'Password must be at least 8 characters');
+    throw new HttpError(400, ai('Password must be at least 8 characters'));
   }
   return { username, password };
 }
 
 async function register(req: Request, env: Env): Promise<Response> {
   const { username, password } = validateCredentials(await readJson<Credentials>(req));
-  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, 'Too many attempts; try again in a few minutes');
+  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, ai('Too many attempts; try again in a few minutes'));
   const pw = await hashPassword(password);
   const res = await env.DB.prepare(
     'INSERT INTO users (username, username_lc, pw, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(username_lc) DO NOTHING RETURNING id',
   )
     .bind(username, username.toLowerCase(), pw, Date.now())
     .first<{ id: number }>();
-  if (!res) throw new HttpError(409, 'That username is taken');
+  if (!res) throw new HttpError(409, ai('That username is taken'));
   const token = await createSession(env.DB, res.id);
   return json({ username }, 201, { 'Set-Cookie': sessionCookie(token) });
 }
@@ -149,14 +151,14 @@ async function register(req: Request, env: Env): Promise<Response> {
 async function login(req: Request, env: Env): Promise<Response> {
   const body = await readJson<Credentials>(req);
   if (typeof body.username !== 'string' || typeof body.password !== 'string') {
-    throw new HttpError(400, 'Enter a username and password');
+    throw new HttpError(400, ai('Enter a username and password'));
   }
-  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, 'Too many attempts; try again in a few minutes');
+  if (!(await allowAuthAttempt(env.DB, req))) throw new HttpError(429, ai('Too many attempts; try again in a few minutes'));
   const row = await env.DB.prepare('SELECT id, username, pw FROM users WHERE username_lc = ?')
     .bind(body.username.toLowerCase())
     .first<{ id: number; username: string; pw: string }>();
   if (!row || !(await verifyPassword(body.password, row.pw))) {
-    throw new HttpError(401, 'Wrong username or password');
+    throw new HttpError(401, ai('Wrong username or password'));
   }
   const token = await createSession(env.DB, row.id);
   return json({ username: row.username }, 200, { 'Set-Cookie': sessionCookie(token) });
@@ -182,7 +184,8 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.autoPause === undefined || typeof v.autoPause === 'boolean') &&
     (v.autoPauseSec === undefined ||
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
-    (v.fretboard === undefined || isFretboardConfig(v.fretboard))
+    (v.fretboard === undefined || isFretboardConfig(v.fretboard)) &&
+    (v.theme === undefined || isThemeId(v.theme))
   );
 }
 
@@ -197,7 +200,7 @@ async function getSettings(req: Request, env: Env): Promise<Response> {
 async function putSettings(req: Request, env: Env): Promise<Response> {
   const user = await requireUser(env, req);
   const body = await readJson<{ settings?: unknown; updatedAt?: unknown }>(req);
-  if (!validSettings(body.settings) || typeof body.updatedAt !== 'number') throw new HttpError(400, 'Invalid settings');
+  if (!validSettings(body.settings) || typeof body.updatedAt !== 'number') throw new HttpError(400, ai('Invalid settings'));
   const updatedAt = Math.min(body.updatedAt, Date.now() + 60_000);
   // Last write wins: only replace older settings.
   await env.DB.prepare(
@@ -273,7 +276,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
   const body = await readJson<{ segments?: SegmentRecord[]; attempts?: AttemptRecord[] }>(req);
   const segments = Array.isArray(body.segments) ? body.segments : [];
   const attempts = Array.isArray(body.attempts) ? body.attempts : [];
-  if (segments.length + attempts.length > MAX_SYNC_ITEMS) throw new HttpError(413, 'Too many records in one request');
+  if (segments.length + attempts.length > MAX_SYNC_ITEMS) throw new HttpError(413, ai('Too many records in one request'));
   const stmts: D1PreparedStatement[] = [];
   for (const s of segments.filter(validSegment)) {
     stmts.push(
@@ -332,7 +335,7 @@ const RANGES = new Set<StatsRange>(['today', '7d', '30d', 'all']);
 async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const range = (url.searchParams.get('range') ?? '7d') as StatsRange;
-  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
+  if (!RANGES.has(range)) throw new HttpError(400, ai('Bad range'));
   const tz = Number(url.searchParams.get('tz') ?? '0');
   const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
   const since = rangeStart(range, Date.now(), tzOffsetMin);

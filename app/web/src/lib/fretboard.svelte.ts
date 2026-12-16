@@ -29,7 +29,9 @@ import {
   type CellStats,
   type FretBox,
   type FretTry,
+  type RoundEvent,
   type RoundSummary,
+  type Spelling,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
 import { fretCount, roundLength, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLength } from '../../../shared/types';
@@ -46,6 +48,9 @@ export type RoundResult = RoundSummary & {
   early: boolean;
   /** Time spent playing (pauses left out). */
   activeMs: number;
+  /** The box and note set the round was played with. */
+  box: FretBox;
+  spelling: Spelling;
 };
 /** A note picked just before time ran out still counts if it is detected a moment later. */
 const GRACE_MS = 150;
@@ -59,7 +64,6 @@ export const fret = $state({
   /** Time played so far (shown by endless sessions). */
   msPlayed: 0,
   summary: null as RoundResult | null,
-  previous: null as RoundResult | null,
   /** Rolling stats per square, both names pooled, keyed by cellKey(string, fret). */
   cells: {} as Record<string, CellStats>,
   /** Rolling stats per square and name asked (A# and Bb apart), keyed by spelledKey(string, fret, name). */
@@ -73,7 +77,9 @@ export const fret = $state({
 const tries = new Map<string, FretTry[]>();
 /** The box as it was when the round started (it can't change mid-round). */
 let roundBox: FretBox = { ...synced.settings.fretboard.box };
-let roundAnswers: AttemptRecord[] = [];
+let roundSpelling: Spelling = synced.settings.fretboard.spelling;
+/** Every right and wrong note of the round, for its results. */
+let roundEvents: RoundEvent[] = [];
 
 export function fretConfig(): FretboardConfig {
   return synced.settings.fretboard;
@@ -141,7 +147,6 @@ function toTry(a: AttemptRecord): FretTry {
 
 function onAttempt(a: AttemptRecord) {
   queueAttempt(a);
-  roundAnswers.push(a);
   if (a.string == null || a.fret == null) return;
   addTry(toTry(a));
   fret.flash = { key: cellKey(a.string, a.fret), seq: (fret.flash?.seq ?? 0) + 1 };
@@ -174,7 +179,16 @@ export const board = new DrillSession(
       }
       return true;
     },
-    wrongNote: (midi, target) => (mod12(midi) === target.pc ? 'outside the box' : undefined),
+    wrongNote: (midi, target) => (mod12(midi) === target.pc ? 'outside target box' : undefined),
+    onOutcome: (out, ev) => {
+      const t = board.engine.activeMs(ev.pluckMs);
+      if (out.kind === 'correct') {
+        const a = out.attempt;
+        roundEvents.push({ t, name: a.root, midi: a.midi ?? 0, ok: true, ms: a.responseMs, interrupted: a.interrupted });
+      } else if (out.kind === 'wrong') {
+        roundEvents.push({ t, name: out.target.root, midi: out.midi, ok: false });
+      }
+    },
   },
 );
 
@@ -192,7 +206,8 @@ export function startOrResume() {
   if (!canStart()) return;
   fret.length = roundLength(fretConfig());
   roundBox = { ...fretConfig().box };
-  roundAnswers = [];
+  roundSpelling = fretConfig().spelling;
+  roundEvents = [];
   board.engine.setConfig(drillFor(roundBox, fretConfig()), performance.now()); // fresh bag, queue and segment
   board.resetSession();
   board.start();
@@ -214,12 +229,13 @@ function endRound(early: boolean) {
   fret.phase = 'done';
   fret.msLeft = 0;
   fret.msPlayed = limit == null ? played : Math.min(played, limit);
-  fret.previous = fret.summary;
   fret.summary = {
-    ...summarizeRound(roundAnswers, board.engine.session.wrong),
+    ...summarizeRound(roundEvents, fret.msPlayed),
     length: fret.length,
     early: early || limit == null,
     activeMs: fret.msPlayed,
+    box: { ...roundBox },
+    spelling: roundSpelling,
   };
 }
 
@@ -270,7 +286,6 @@ function clearBoard() {
   }
   fret.phase = 'idle';
   fret.summary = null;
-  fret.previous = null;
   fret.flash = null;
   tries.clear();
   fret.cells = {};

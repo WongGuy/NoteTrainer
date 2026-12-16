@@ -37,6 +37,7 @@ struct Args {
     list: bool,
 }
 
+// ai-text
 const HELP: &str = "\
 nt-helper: low-latency ASIO input for NoteTrainer
 
@@ -56,13 +57,13 @@ fn parse_args() -> Result<Args, String> {
     let mut a = Args { port: DEFAULT_PORT, fake: false, fake_noise_db: -70.0, origins: Vec::new(), list: false };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
-        let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
+        let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value")); // ai-text
         match arg.as_str() {
-            "--port" => a.port = value("--port")?.parse().map_err(|_| "--port must be a number")?,
+            "--port" => a.port = value("--port")?.parse().map_err(|_| "--port must be a number")?, // ai-text
             "--allow-origin" => a.origins.push(value("--allow-origin")?.trim_end_matches('/').to_string()),
             "--fake-device" => a.fake = true,
             "--fake-noise-db" => {
-                a.fake_noise_db = value("--fake-noise-db")?.parse().map_err(|_| "--fake-noise-db must be a number")?
+                a.fake_noise_db = value("--fake-noise-db")?.parse().map_err(|_| "--fake-noise-db must be a number")? // ai-text
             }
             "--list" => a.list = true,
             "-h" | "--help" => {
@@ -70,10 +71,10 @@ fn parse_args() -> Result<Args, String> {
                 std::process::exit(0);
             }
             "-V" | "--version" => {
-                println!("nt-helper {}", env!("CARGO_PKG_VERSION"));
+                println!("nt-helper {}", env!("CARGO_PKG_VERSION")); // ai-text
                 std::process::exit(0);
             }
-            other => return Err(format!("Unknown option {other}. Try --help.")),
+            other => return Err(format!("Unknown option {other}. Try --help.")), // ai-text
         }
     }
     Ok(a)
@@ -89,7 +90,7 @@ fn make_backend(fake: bool, noise_db: f32) -> Result<Box<dyn Backend>, String> {
     }
     #[cfg(not(feature = "asio"))]
     {
-        Err("This build has no ASIO support. Run with --fake-device, or build with the `asio` feature.".into())
+        Err("This build has no ASIO support. Run with --fake-device, or build with the `asio` feature.".into()) // ai-text
     }
 }
 
@@ -119,7 +120,7 @@ fn main() {
             }
         })
         .expect("spawn control thread");
-    if let Err(e) = ready_rx.recv().unwrap_or_else(|_| Err("control thread failed".into())) {
+    if let Err(e) = ready_rx.recv().unwrap_or_else(|_| Err("control thread failed".into())) { // ai-text
         eprintln!("{e}");
         let _ = control.join();
         std::process::exit(1);
@@ -131,14 +132,14 @@ fn main() {
     let devices = rt.block_on(async {
         let (reply, r) = tokio::sync::oneshot::channel();
         let _ = tx.send(Cmd::List { reply });
-        r.await.map_err(|_| "control thread stopped".to_string()).and_then(|r| r.map_err(|e| e.message))
+        r.await.map_err(|_| "control thread stopped".to_string()).and_then(|r| r.map_err(|e| e.message)) // ai-text
     });
     let print_devices = |devices: &[protocol::DeviceInfo]| {
         if devices.is_empty() {
-            println!("  (no ASIO input devices found: is your interface's ASIO driver installed?)");
+            println!("  (no ASIO input devices found: is your interface's ASIO driver installed?)"); // ai-text
         }
         for d in devices {
-            println!("  {}  ({} inputs, {} Hz)", d.name, d.inputs, d.default_sample_rate);
+            println!("  {}  ({} inputs, {} Hz)", d.name, d.inputs, d.default_sample_rate); // ai-text
         }
     };
     if args.list {
@@ -160,19 +161,19 @@ fn main() {
     let result = rt.block_on(async {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", args.port))
             .await
-            .map_err(|e| format!("Cannot listen on 127.0.0.1:{}: {e}. Is another helper already running?", args.port))?;
-        println!("NoteTrainer helper {}", env!("CARGO_PKG_VERSION"));
-        println!("{} input devices:", if args.fake { "Fake" } else { "ASIO" });
+            .map_err(|e| format!("Cannot listen on 127.0.0.1:{}: {e}. Is another helper already running?", args.port))?; // ai-text
+        println!("NoteTrainer helper {}", env!("CARGO_PKG_VERSION")); // ai-text
+        println!("{} input devices:", if args.fake { "Fake" } else { "ASIO" }); // ai-text
         match &devices {
             Ok((_, d)) => print_devices(d),
-            Err(e) => println!("  could not list devices: {e}"),
+            Err(e) => println!("  could not list devices: {e}"), // ai-text
         }
-        println!("Listening on ws://127.0.0.1:{} for: {}", args.port, allowed.join(", "));
-        println!("In NoteTrainer, open Settings > ASIO helper. Press Ctrl+C here to quit.");
+        println!("Listening on ws://127.0.0.1:{} for: {}", args.port, allowed.join(", ")); // ai-text
+        println!("In NoteTrainer, open Settings > ASIO helper. Press Ctrl+C here to quit."); // ai-text
         let server = server::Server { listener, allowed: Arc::new(allowed), ctl: tx.clone() };
         tokio::select! {
             _ = server.run() => {}
-            _ = shutdown_signal() => println!("Shutting down..."),
+            _ = shutdown_signal() => println!("Shutting down..."), // ai-text
         }
         Ok::<(), String>(())
     });

@@ -1,29 +1,60 @@
+/* Look and layout after Monkeytype: one flat background, Roboto Mono, quiet
+   sub-colored labels, and filled buttons that invert on hover. Colors come from
+   the theme (lib/themes.ts sets the --*-color variables); the fallbacks below
+   are the Monkeytype theme, for the moment before the script runs. */
+
+@import '@fontsource/roboto-mono/400.css';
+@import '@fontsource/roboto-mono/700.css';
+@import '@fontsource/lexend-deca/400.css';
+
 :root {
-  color-scheme: dark;
-  --page: #0b0b0b;
-  --surface: #191919;
-  --surface-2: #222222;
-  --surface-3: #2c2c2c;
-  --border: rgba(255, 255, 255, 0.1);
-  --grid: #303030;
-  --axis: #474747;
-  --ink: #efefef;
-  --ink-2: #9c9c9c;
-  --ink-3: #6f6f6f;
-  --accent: #338ced;
-  --accent-ink: #84b9f3;
-  --good: #0aac23;
-  --good-ink: #53c556;
-  --bad: #dc3c3d;
-  --bad-ink: #f07272;
-  --warn: #fbb315;
-  --radius: 10px;
-  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
-  font-size: 15px;
-  line-height: 1.45;
-  background: var(--page);
-  color: var(--ink);
+  --bg-color: #323437;
+  --main-color: #e2b714;
+  --caret-color: #e2b714;
+  --sub-color: #646669;
+  --sub-alt-color: #2c2e31;
+  --text-color: #d1d0c5;
+  --error-color: #ca4754;
+  --error-extra-color: #7e2a33;
+  --good-color: #e2b714;
+  --faint-color: #4d4f52;
+
+  /* The app's color names, all drawn from the theme. Surfaces are the page
+     itself: content sits on one background, not on stacked cards. */
+  --page: var(--bg-color);
+  --surface: var(--bg-color);
+  --surface-2: var(--sub-alt-color);
+  --surface-3: var(--sub-alt-color);
+  --border: var(--sub-alt-color);
+  --grid: var(--sub-alt-color);
+  --axis: var(--sub-color);
+  --ink: var(--text-color);
+  --ink-2: var(--sub-color);
+  --ink-3: var(--faint-color);
+  --accent: var(--main-color);
+  --accent-ink: var(--main-color);
+  --on-accent: var(--bg-color);
+  --accent-soft: color-mix(in srgb, var(--main-color) 18%, transparent);
+  --good: var(--good-color);
+  --good-ink: var(--good-color);
+  --bad: var(--error-color);
+  --bad-ink: var(--error-color);
+  --bad-soft: color-mix(in srgb, var(--error-color) 16%, transparent);
+  --warn: var(--main-color);
+
+  --roundness: 0.5rem;
+  --radius: var(--roundness);
+  --font: 'Roboto Mono', 'Roboto Mono Fallback', monospace;
+  --mono: var(--font);
+  --logo-font: 'Lexend Deca', sans-serif;
+
+  font-family: var(--font);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  background: var(--bg-color);
+  color: var(--text-color);
+  scroll-padding-top: 2rem;
 }
 
 * {
@@ -33,91 +64,190 @@
 body {
   margin: 0;
   min-height: 100vh;
+  overflow-x: hidden;
+  transition: background 0.25s;
+}
+
+::selection {
+  background: var(--main-color);
+  color: var(--sub-alt-color);
+}
+
+::placeholder {
+  color: var(--sub-color);
+  opacity: 1;
+}
+
+/* Monkeytype's page frame: content at most 1536px wide, 2rem from the window's
+   edges, header and page in the same column. */
+.content-grid {
+  --padding-inline: 2rem;
+  --content-max-width: 1536px;
+  display: grid;
+  grid-template-columns:
+    [full-width-start] var(--padding-inline)
+    minmax(0, 1fr)
+    [content-start] min(100% - var(--padding-inline) * 2, var(--content-max-width)) [content-end]
+    minmax(0, 1fr)
+    var(--padding-inline) [full-width-end];
+}
+.content-grid > * {
+  grid-column: content;
+}
+@media (max-width: 640px) {
+  .content-grid {
+    --padding-inline: 1rem;
+  }
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 400;
 }
 
+/* Section titles are quiet, like Monkeytype's settings groups. */
 h2 {
-  font-size: 1.05rem;
+  font-size: 1rem;
+  color: var(--sub-color);
 }
 
 h3 {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--ink-2);
+  font-size: 0.75rem;
+  color: var(--sub-color);
 }
 
 a {
-  color: var(--accent-ink);
+  color: var(--main-color);
+  text-decoration: none;
+  transition: color 0.125s;
+}
+a:hover {
+  color: var(--text-color);
 }
 
-button {
+button,
+.button {
   font: inherit;
-  color: var(--ink);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.45rem 0.9rem;
+  font-size: 1em;
+  line-height: 1.25;
+  color: var(--text-color);
+  background: var(--sub-alt-color);
+  border: none;
+  border-radius: var(--roundness);
+  padding: 0.5em 1em;
   cursor: pointer;
+  user-select: none;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  transition:
+    background 0.125s,
+    color 0.125s,
+    opacity 0.125s;
 }
-button:hover {
-  background: #363636;
+button:hover,
+.button:hover {
+  color: var(--bg-color);
+  background: var(--text-color);
 }
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.33;
   cursor: default;
+  pointer-events: none;
 }
-button.primary {
-  background: var(--accent);
-  border-color: transparent;
-  color: #fff;
-  font-weight: 600;
+/* Selected / primary: filled with the main color. */
+button.primary,
+.button.primary,
+button.sel,
+button[aria-pressed='true'],
+button[aria-selected='true'] {
+  background: var(--main-color);
+  color: var(--bg-color);
 }
-button.primary:hover {
-  background: #4b9bf0;
+button.primary:hover,
+.button.primary:hover,
+button.sel:hover,
+button[aria-pressed='true']:hover,
+button[aria-selected='true']:hover {
+  background: var(--text-color);
+  color: var(--bg-color);
 }
-button.ghost {
+/* Text buttons: no fill, sub color until hovered. */
+button.ghost,
+.text-button {
   background: transparent;
+  color: var(--sub-color);
+}
+button.ghost:hover,
+.text-button:hover {
+  background: transparent;
+  color: var(--text-color);
+}
+button.danger {
+  color: var(--error-color);
+}
+button.danger:hover {
+  background: var(--error-color);
+  color: var(--bg-color);
 }
 
 input,
-select {
+select,
+textarea {
   font: inherit;
-  color: var(--ink);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
+  font-size: 1em;
+  color: var(--text-color);
+  background: var(--sub-alt-color);
+  border: none;
+  border-radius: var(--roundness);
+  padding: 0.5em;
+  caret-color: var(--caret-color);
+  outline: none;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  box-shadow: 0 0 0 0.1rem var(--sub-color);
 }
 input[type='range'] {
   padding: 0;
-  accent-color: var(--accent);
+  background: transparent;
+  accent-color: var(--main-color);
 }
 input[type='checkbox'] {
-  accent-color: var(--accent);
+  accent-color: var(--main-color);
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow:
+    0 0 0 0.1rem var(--bg-color),
+    0 0 0 0.2rem var(--text-color);
 }
 
+kbd {
+  font-family: var(--font);
+  color: var(--bg-color);
+  background: var(--sub-color);
+  padding: 0.1em 0.4em;
+  border-radius: 0.25em;
+  font-size: 0.75em;
+}
+
+/* A page section. Flat: no card, just space and a quiet title. */
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 1rem 1.2rem;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .muted {
-  color: var(--ink-2);
+  color: var(--sub-color);
 }
 
 .num {
@@ -125,7 +255,39 @@ input[type='checkbox'] {
 }
 
 .error {
-  color: var(--bad-ink);
+  color: var(--error-color);
+}
+
+/* Numbers with a caption under them, like Monkeytype's result stats. */
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 7rem;
+}
+.tile .k {
+  order: -1;
+  font-size: 1rem;
+  color: var(--sub-color);
+}
+.tile .v {
+  font-size: 2rem;
+  line-height: 1.1;
+  color: var(--main-color);
+}
+
+/* Page fade, as Monkeytype switches pages. */
+.page-fade {
+  animation: page-in 0.15s ease-out;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-fade {
+    animation: none;
+  }
 }
 
 /* Drill pickers (roots, tones): small preset chips and on/off tiles. */
@@ -135,28 +297,31 @@ input[type='checkbox'] {
   flex-wrap: wrap;
 }
 .chip {
-  padding: 0.15rem 0.55rem;
+  padding: 0.25em 0.7em;
   font-size: 0.8rem;
-  border-radius: 999px;
 }
 .toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0.35rem 0.2rem;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--ink-2);
+  padding: 0.45rem 0.2rem;
+  border-radius: var(--roundness);
+  background: var(--sub-alt-color);
+  color: var(--text-color);
   cursor: pointer;
   user-select: none;
-  font-weight: 600;
   font-size: 0.9rem;
+  transition:
+    background 0.125s,
+    color 0.125s;
+}
+.toggle:hover {
+  background: var(--text-color);
+  color: var(--bg-color);
 }
 .toggle.on {
-  background: rgba(51, 140, 237, 0.18);
-  border-color: var(--accent);
-  color: var(--ink);
+  background: var(--main-color);
+  color: var(--bg-color);
 }
 .toggle input {
   position: absolute;
@@ -164,7 +329,9 @@ input[type='checkbox'] {
   pointer-events: none;
 }
 .toggle:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
+  box-shadow:
+    0 0 0 0.1rem var(--bg-color),
+    0 0 0 0.2rem var(--text-color);
 }
 .picker-head {
   display: flex;

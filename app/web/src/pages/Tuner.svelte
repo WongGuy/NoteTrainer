@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
   import { local, synced } from '../lib/settings.svelte';
@@ -40,10 +41,10 @@
   {#if audio.status !== 'running'}
     <div class="center">
       {#if local.input}
-        <button class="primary" onclick={() => startAudio()} disabled={audio.status === 'starting'}>Start audio</button>
+        <button class="primary" onclick={() => startAudio()} disabled={audio.status === 'starting'}>{ai('Start audio')}</button>
         {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
       {:else}
-        <p>Choose an input in <a href="#/settings">Settings</a> first.</p>
+        <p>{ai('Choose an input in')} <a href="#/settings">{ai('Settings')}</a> {ai('first.')}</p>
       {/if}
     </div>
   {:else}
@@ -59,13 +60,13 @@
       </div>
       <div class="cents num" role="status">
         {#if shownNote != null}
-          {inTune ? '✓ In tune' : `${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`}
+          {inTune ? ai('✓ In tune') : ai(`${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`)}
           <span class="muted">· {audio.pitch && audio.pitch.freqHz > 0 ? audio.pitch.freqHz.toFixed(1) : '–'} Hz</span>
         {:else}
-          <span class="muted">Play a single string</span>
+          <span class="muted">{ai('Play a single string')}</span>
         {/if}
       </div>
-      <p class="muted">A4 = {synced.settings.a4Hz} Hz (change it in Settings)</p>
+      <p class="muted">{ai(`A4 = ${synced.settings.a4Hz} Hz (change it in Settings)`)}</p>
     </div>
   {/if}
 </div>
@@ -92,7 +93,7 @@
   }
   .note {
     font-size: clamp(5rem, 14vw, 9rem);
-    font-weight: 700;
+    font-weight: 400;
     line-height: 1;
     letter-spacing: -0.04em;
   }
@@ -128,7 +129,7 @@
     height: 52px;
     margin-left: -2px;
     border-radius: 2px;
-    background: var(--accent);
+    background: var(--sub-color);
     transition: left 60ms linear;
   }
   .needle.good {
@@ -136,7 +137,7 @@
   }
   .cents {
     font-size: 1.3rem;
-    font-weight: 600;
+    font-weight: 400;
     margin-top: 0.6rem;
   }
   p {

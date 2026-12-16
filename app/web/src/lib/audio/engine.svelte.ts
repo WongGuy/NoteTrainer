@@ -7,6 +7,7 @@ import type { AudioInput, DetectorEvent, InputInfo } from './types';
 import { addScopeChunk, addScopeEvent, resetScope } from './scope';
 import { inputKey, local, synced, type InputSelection } from '../settings.svelte';
 import { capLog } from '../debug/capture';
+import { ai } from '../../../../shared/ai';
 
 export const audio = $state({
   status: 'off' as 'off' | 'starting' | 'running' | 'error',
@@ -64,7 +65,7 @@ export async function startAudio(sel: InputSelection | null = local.input) {
   audio.released = false;
   if (!sel) {
     audio.status = 'error';
-    audio.error = 'Choose an input in Settings first.';
+    audio.error = ai('Choose an input in Settings first.');
     return;
   }
   audio.status = 'starting';
@@ -117,8 +118,8 @@ export async function startAudio(sel: InputSelection | null = local.input) {
 
 function explain(e: unknown): string {
   const err = e as Error & { name?: string };
-  if (err?.name === 'NotAllowedError') return 'Microphone permission was denied. Allow it in the address bar, then try again.';
-  if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return 'That input device is not available. Pick another in Settings.';
+  if (err?.name === 'NotAllowedError') return ai('Microphone permission was denied. Allow it in the address bar, then try again.');
+  if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') return ai('That input device is not available. Pick another in Settings.');
   return err?.message || String(e);
 }
 

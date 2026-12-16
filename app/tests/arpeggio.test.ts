@@ -13,32 +13,34 @@ describe('arpeggio', () => {
 });
 
 describe('ArpeggioMatcher', () => {
-  it('completes on an ascending 1 3 5 1 in any octave', () => {
+  it('completes on 1 3 5 1 in any octave', () => {
     expect(play(new ArpeggioMatcher(arpeggio('C')), [48, 52, 55, 60])).toEqual([false, false, false, true]);
     expect(play(new ArpeggioMatcher(arpeggio('C')), [60, 64, 67, 72])).toEqual([false, false, false, true]);
-    // Wider voicing still ascends: C3 E4 G4 C5.
     expect(play(new ArpeggioMatcher(arpeggio('C')), [48, 64, 67, 72]).at(-1)).toBe(true);
   });
 
-  it('needs the notes to ascend', () => {
-    const m = new ArpeggioMatcher(arpeggio('C'));
-    expect(play(m, [60, 52, 55, 60]).some(Boolean)).toBe(false);
-    // Last 1 at the same pitch as the first is not an arpeggio.
+  it('takes the notes in any order', () => {
+    expect(play(new ArpeggioMatcher(arpeggio('C')), [60, 52, 55, 72])).toEqual([false, false, false, true]);
+    expect(play(new ArpeggioMatcher(arpeggio('C')), [67, 72, 64, 48]).at(-1)).toBe(true);
+    expect(play(new ArpeggioMatcher(arpeggio('C')), [72, 60, 55, 52]).at(-1)).toBe(true);
+  });
+
+  it('needs the two 1s in different octaves', () => {
     expect(play(new ArpeggioMatcher(arpeggio('C')), [60, 64, 67, 60]).some(Boolean)).toBe(false);
   });
 
-  it('starts over on a wrong note, and a root restarts from step 1', () => {
+  it('starts over on a note outside the arpeggio, and ignores repeats', () => {
     const m = new ArpeggioMatcher(arpeggio('E'));
-    expect(play(m, [40, 44, 46]).some(Boolean)).toBe(false); // E G# A#: wrong 5
+    expect(play(m, [40, 44, 46]).some(Boolean)).toBe(false); // E G# A#: A# is not in it
     expect(m.step).toBe(0);
-    expect(play(m, [40, 40, 44, 47, 52]).at(-1)).toBe(true); // repeated root is fine
+    expect(play(m, [40, 40, 44, 44, 47, 52]).at(-1)).toBe(true); // repeats change nothing
   });
 
-  it('a 1 that does not ascend begins a new attempt', () => {
+  it('tracks which notes have been played', () => {
     const m = new ArpeggioMatcher(arpeggio('G'));
-    expect(play(m, [55, 59, 62, 43])).toEqual([false, false, false, false]);
-    expect(m.step).toBe(1);
-    expect(play(m, [47, 50, 55]).at(-1)).toBe(true);
+    play(m, [62, 55]);
+    expect(m.played).toEqual([true, false, true, false]);
+    expect(m.step).toBe(2);
   });
 
   it('reads detected pitches to the nearest note', () => {

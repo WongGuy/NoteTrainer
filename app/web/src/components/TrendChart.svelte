@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   import type { StatsDay } from '../../../shared/types';
 
   /** Median response time per day: one series, crosshair + tooltip, table view. */
@@ -44,13 +45,13 @@
 </script>
 
 {#if points.length === 0}
-  <p class="muted">No timed answers in this range yet.</p>
+  <p class="muted">{ai('No timed answers in this range yet.')}</p>
 {:else}
   <div class="chart">
     <svg
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label="Median answer time per day, in seconds"
+      aria-label={ai('Median answer time per day, in seconds')}
       onpointermove={onMove}
       onpointerleave={() => (hover = null)}
     >
@@ -76,15 +77,19 @@
       {@const d = points[hover]}
       <div class="tip" style:left={`${(x(hover) / W) * 100}%`}>
         <strong class="num">{(d.medianMs! / 1000).toFixed(2)} s</strong>
-        <span class="muted">median · {d.day}</span>
-        <span class="muted num">{d.n} answers · {d.accuracy == null ? '–' : Math.round(d.accuracy * 100)}% accurate</span>
+        <span class="muted">{ai(`median · ${d.day}`)}</span>
+        <span class="muted num"
+          >{ai(`${d.n} answers · ${d.accuracy == null ? '–' : Math.round(d.accuracy * 100)}% accurate`)}</span
+        >
       </div>
     {/if}
   </div>
-  <button class="ghost small" onclick={() => (showTable = !showTable)}>{showTable ? 'Hide' : 'Show'} table</button>
+  <button class="ghost small" onclick={() => (showTable = !showTable)}>{showTable ? ai('Hide table') : ai('Show table')}</button>
   {#if showTable}
     <table>
-      <thead><tr><th>Day</th><th>Answers</th><th>Median s</th><th>Accuracy</th></tr></thead>
+      <thead
+        ><tr><th>{ai('Day')}</th><th>{ai('Answers')}</th><th>{ai('Median s')}</th><th>{ai('Accuracy')}</th></tr></thead
+      >
       <tbody>
         {#each days as d}
           <tr>
@@ -168,6 +173,6 @@
   }
   th {
     color: var(--ink-2);
-    font-weight: 500;
+    font-weight: 400;
   }
 </style>

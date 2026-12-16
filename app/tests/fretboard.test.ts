@@ -26,6 +26,7 @@ import {
   statsBySpelling,
   stepToward,
   summarize,
+  consistency,
   summarizeRound,
   validBox,
   weightedCounts,
@@ -331,28 +332,85 @@ describe('bag weights by name', () => {
 });
 
 describe('round summary', () => {
-  it('counts answers, wrong notes and the slowest notes', () => {
+  const ok = (t: number, name: string, ms: number, interrupted = false) => ({ t, name, midi: 60, ok: true, ms, interrupted });
+  const miss = (t: number, name: string, midi: number) => ({ t, name, midi, ok: false });
+
+  it('counts right, wrong and outside-the-box notes', () => {
     const s = summarizeRound(
       [
-        { root: 'C', responseMs: 800, interrupted: false },
-        { root: 'C', responseMs: 1200, interrupted: false },
-        { root: 'Bb', responseMs: 2000, interrupted: false },
-        { root: 'A#', responseMs: 600, interrupted: false },
-        { root: 'A', responseMs: 9000, interrupted: true }, // paused: not timed
+        ok(800, 'C', 800),
+        miss(1500, 'Bb', 59), // B: wrong note
+        miss(1700, 'Bb', 58), // Bb, outside the box
+        ok(2000, 'Bb', 1200),
+        ok(4000, 'A#', 2000),
+        ok(9000, 'A', 9000, true), // paused: not timed
       ],
-      2,
+      10_000,
     );
-    expect(s).toMatchObject({ answered: 5, wrong: 2, medianMs: 1000 });
-    expect(s.accuracy).toBeCloseTo(5 / 7);
-    expect(s.slowest).toEqual([
-      { name: 'Bb', ms: 2000 },
-      { name: 'C', ms: 1000 },
-      { name: 'A#', ms: 600 },
+    expect(s).toMatchObject({ right: 4, wrong: 1, outside: 1, medianMs: 1200 });
+    expect(s.accuracy).toBeCloseTo(4 / 6);
+    expect(s.perMinute).toBeCloseTo(24);
+    expect(s.history.map((h) => [h.name, h.misses.length])).toEqual([
+      ['C', 0],
+      ['Bb', 2],
+      ['A#', 0],
+      ['A', 0],
+    ]);
+    expect(s.history[1].misses).toEqual([
+      { midi: 59, outside: false },
+      { midi: 58, outside: true },
     ]);
   });
 
+  it('charts speed per second and wrong notes per sample', () => {
+    const s = summarizeRound([ok(500, 'C', 500), miss(1200, 'D', 61), ok(1500, 'D', 1000), ok(3100, 'E', 1600)], 4000);
+    expect(s.chart.map((p) => p.t)).toEqual([1, 2, 3, 4]);
+    expect(s.chart.map((p) => p.wrong)).toEqual([0, 1, 0, 0]);
+    expect(s.chart[1].avg).toBeCloseTo(60); // 2 notes in 2 s
+    expect(s.chart[3].avg).toBeCloseTo(45); // 3 notes in 4 s
+    expect(s.window).toBe(5);
+  });
+
+  it('gives a steady recent rate for a steady pace, early and late', () => {
+    const events = Array.from({ length: 30 }, (_, i) => ok(500 + i * 1000, 'C', 1000));
+    const s = summarizeRound(events, 30_000);
+    for (const t of [3, 15, 30]) {
+      expect(s.chart[t - 1].recent).toBeGreaterThan(54);
+      expect(s.chart[t - 1].recent).toBeLessThan(66);
+    }
+  });
+
+  it('samples long rounds every few seconds and keeps late notes in the last sample', () => {
+    const s = summarizeRound([ok(300_100, 'C', 900)], 300_000);
+    expect(s.chart).toHaveLength(100); // 300 s at 3 s a sample
+    expect(s.chart[1].t - s.chart[0].t).toBe(3);
+    expect(s.chart.at(-1)!.t).toBe(300);
+    expect(s.chart.at(-1)!.avg).toBeCloseTo(0.2);
+  });
+
+  it('lists the note still waiting at the end when it had wrong notes', () => {
+    const s = summarizeRound([ok(500, 'C', 500), miss(900, 'G', 62)], 1000);
+    expect(s.history.at(-1)).toEqual({ name: 'G', done: false, misses: [{ midi: 62, outside: false }] });
+  });
+
+  it('rates consistency from the spread of answer times', () => {
+    expect(consistency([800, 800, 800])).toBe(100);
+    expect(consistency([500])).toBeNull();
+    expect(consistency([500, 1500])!).toBeLessThan(consistency([900, 1100])!);
+  });
+
   it('handles an empty round', () => {
-    expect(summarizeRound([], 0)).toEqual({ answered: 0, wrong: 0, accuracy: null, medianMs: null, slowest: [] });
+    expect(summarizeRound([], 0)).toMatchObject({
+      right: 0,
+      wrong: 0,
+      outside: 0,
+      accuracy: null,
+      perMinute: null,
+      medianMs: null,
+      consistency: null,
+      chart: [],
+      history: [],
+    });
   });
 });
 

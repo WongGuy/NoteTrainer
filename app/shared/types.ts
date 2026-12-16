@@ -89,7 +89,15 @@ export interface SyncedSettings {
   /** Pause the drill when no note is picked for `autoPauseSec` seconds. */
   autoPause: boolean;
   autoPauseSec: number;
+  /** Added later: older saved settings leave it out (the default applies). */
+  theme?: ThemeId;
 }
+
+/** Color themes (their colors live in web/src/lib/themes.ts). */
+export const THEME_IDS = ['monkeytype', 'car_bumper', 'pickled_onion'] as const;
+export type ThemeId = (typeof THEME_IDS)[number];
+export const DEFAULT_THEME: ThemeId = 'monkeytype';
+export const isThemeId = (v: unknown): v is ThemeId => (THEME_IDS as readonly unknown[]).includes(v);
 
 export const AUTO_PAUSE_MIN_SEC = 2;
 export const AUTO_PAUSE_MAX_SEC = 60;

@@ -2,11 +2,12 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account } from './lib/account.svelte';
-  import { clearSyncedCache, loadSynced } from './lib/settings.svelte';
+  import { clearSyncedCache, loadSynced, synced } from './lib/settings.svelte';
+  import { applyTheme, themeOf } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged } from './lib/fretboard.svelte';
-  import Login from './pages/Login.svelte';
+  import Account from './pages/Account.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
   import ChordTones from './pages/ChordTones.svelte';
   import Tuner from './pages/Tuner.svelte';
@@ -15,7 +16,7 @@
   import AudioStatus from './components/AudioStatus.svelte';
 
   const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'stats', 'settings'] as const;
-  type Route = (typeof ROUTES)[number] | 'login';
+  type Route = (typeof ROUTES)[number] | 'account';
   const LABELS: Record<(typeof ROUTES)[number], string> = {
     fretboard: 'Fretboard',
     'chord-tones': 'Chord Tones',
@@ -24,16 +25,18 @@
     settings: 'Settings',
   };
   /** Old addresses that still work. */
-  const ALIASES: Record<string, Route> = { practice: 'chord-tones' };
+  const ALIASES: Record<string, Route> = { practice: 'chord-tones', login: 'account' };
 
   let route = $state<Route>(readRoute());
-  /** Where to go back to after signing in or cancelling. */
+  /** Where to go back to after signing in. */
   let returnTo = $state<Route>('fretboard');
+
+  $effect(() => applyTheme(themeOf(synced.settings.theme)));
 
   function readRoute(): Route {
     const raw = location.hash.replace(/^#\/?/, '');
     const r = (ALIASES[raw] ?? raw) as Route;
-    return r === 'login' || (ROUTES as readonly string[]).includes(r) ? r : 'fretboard';
+    return r === 'account' || (ROUTES as readonly string[]).includes(r) ? r : 'fretboard';
   }
 
   function go(r: Route) {
@@ -75,9 +78,8 @@
   onMount(() => {
     const onHash = () => {
       const r = readRoute();
-      if (r === 'login' && route !== 'login') returnTo = route;
-      // Signed in already: the login page has nothing to offer.
-      route = r === 'login' && account.user ? returnTo : r;
+      if (r === 'account' && route !== 'account') returnTo = route;
+      route = r;
     };
     addEventListener('hashchange', onHash);
     api<{ username: string }>('GET', '/api/me')
@@ -87,103 +89,145 @@
       })
       .finally(() => {
         account.checking = false;
-        if (route === 'login' && account.user) go('fretboard');
       });
     return () => removeEventListener('hashchange', onHash);
   });
 </script>
 
-{#if route === 'login'}
-  <Login onSignedIn={loginDone} onCancel={() => go(returnTo)} />
-{:else}
+<div class="app content-grid">
   <header>
-    <div class="brand">Note<span>Trainer</span></div>
+    <a class="logo" href="#/fretboard" aria-label="NoteTrainer home">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M19 3v11.5a3.5 3.5 0 1 1-2-3.163V7.3l-8 1.6v7.6A3.5 3.5 0 1 1 7 13.337V5.5a1 1 0 0 1 .804-.98l10-2A1 1 0 0 1 19 3z"
+        />
+      </svg>
+      <span class="logo-text">notetrainer</span>
+    </a>
     <nav>
       {#each ROUTES as r}
-        <a href={`#/${r}`} class:active={route === r}>{LABELS[r]}</a>
+        <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{LABELS[r]}</a>
       {/each}
     </nav>
     <AudioStatus />
-    <div class="user">
-      {#if account.user}
-        <span class="muted">{account.user}</span>
-        <button class="ghost" onclick={logout}>Sign out</button>
-      {:else if !account.checking}
-        <span class="muted" title="Stats last until you close this tab; sign in to keep them">Guest</span>
-        <a class="signin" href="#/login">Sign in</a>
-      {/if}
-    </div>
+    {#if !account.checking}
+      <a
+        class="user"
+        class:active={route === 'account'}
+        href="#/account"
+        aria-label={account.user ? `Account: ${account.user}` : 'Sign in'}
+        title={account.user ?? undefined}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="7.5" r="4.5" />
+          <path d="M3 21a9 7 0 0 1 18 0z" />
+        </svg>
+        {#if account.user}<span class="username">{account.user}</span>{/if}
+      </a>
+    {/if}
   </header>
   <main>
-    {#if route === 'fretboard'}
-      <FretboardPage />
-    {:else if route === 'chord-tones'}
-      <ChordTones />
-    {:else if route === 'tuner'}
-      <Tuner />
-    {:else if route === 'stats'}
-      <Stats />
-    {:else}
-      <Settings />
-    {/if}
+    {#key route}
+      <div class="page-fade">
+        {#if route === 'account'}
+          <Account onSignedIn={loginDone} onSignOut={logout} />
+        {:else if route === 'fretboard'}
+          <FretboardPage />
+        {:else if route === 'chord-tones'}
+          <ChordTones />
+        {:else if route === 'tuner'}
+          <Tuner />
+        {:else if route === 'stats'}
+          <Stats />
+        {:else}
+          <Settings />
+        {/if}
+      </div>
+    {/key}
   </main>
-{/if}
+</div>
 
 <style>
-  .signin {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-    text-decoration: none;
-    padding: 0.45rem 0.9rem;
-    border-radius: 8px;
-  }
-  .signin:hover {
-    background: #4b9bf0;
+  .app {
+    min-height: 100vh;
+    grid-template-rows: auto 1fr;
+    row-gap: 2rem;
+    padding-block: 2rem;
   }
   header {
     display: flex;
     align-items: center;
-    gap: 1.5rem;
-    padding: 0.6rem 1.2rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    gap: 0.5rem 1.5rem;
     white-space: nowrap;
+    min-width: 0;
   }
-  .brand {
-    font-weight: 700;
-    font-size: 1.1rem;
-    letter-spacing: -0.02em;
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-color);
+    margin-right: 0.5rem;
   }
-  .brand span {
-    color: var(--accent);
+  .logo svg {
+    height: 1.75rem;
+    fill: var(--main-color);
+    flex: none;
+  }
+  .logo-text {
+    font-family: var(--logo-font);
+    font-size: 2rem;
+    line-height: 1;
+    margin-top: -0.11em;
+    transition: color 0.25s;
+  }
+  .logo:hover .logo-text {
+    color: var(--text-color);
   }
   nav {
     display: flex;
     gap: 0.25rem;
+    margin-right: auto;
   }
-  nav a {
-    color: var(--ink-2);
-    text-decoration: none;
-    padding: 0.35rem 0.75rem;
-    border-radius: 8px;
+  nav a,
+  .user {
+    color: var(--sub-color);
+    padding: 0.5rem;
+    border-radius: var(--roundness);
+    transition: color 0.125s;
   }
-  nav a:hover {
-    color: var(--ink);
+  nav a:hover,
+  .user:hover {
+    color: var(--text-color);
   }
-  nav a.active {
-    color: var(--ink);
-    background: var(--surface-3);
+  nav a.active,
+  .user.active {
+    color: var(--main-color);
   }
   .user {
-    margin-left: auto;
     display: flex;
     align-items: center;
     gap: 0.5rem;
   }
+  .user svg {
+    width: 1.1rem;
+    height: 1.1rem;
+    fill: currentColor;
+    flex: none;
+  }
+  .username {
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   main {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 1.2rem;
+    min-width: 0;
+  }
+  @media (max-width: 900px) {
+    header {
+      flex-wrap: wrap;
+    }
+    .logo-text {
+      display: none;
+    }
   }
 </style>

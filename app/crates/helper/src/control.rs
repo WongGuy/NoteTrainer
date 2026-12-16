@@ -116,10 +116,10 @@ pub fn run(mut backend: Box<dyn Backend>, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
                 if let Some(a) = active.take() {
                     if a.client != client {
                         let _ = a.out.send(Out::Text(
-                            ServerMsg::Closed { reason: "Another page started using the helper" }.json(),
+                            ServerMsg::Closed { reason: "Another page started using the helper" }.json(), // ai-text
                         ));
                     }
-                    println!("Closing {}", a.device);
+                    println!("Closing {}", a.device); // ai-text
                     a.shut();
                 }
                 if cached.is_none() {
@@ -129,7 +129,7 @@ pub fn run(mut backend: Box<dyn Backend>, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
                 let res = open(&mut *backend, req, out, client, gen, &tx);
                 let _ = reply.send(res.map(|(a, opened)| {
                     println!(
-                        "Opened {} at {} Hz, {} frames per callback, input {}",
+                        "Opened {} at {} Hz, {} frames per callback, input {}", // ai-text
                         opened.device,
                         opened.sample_rate,
                         opened.callback_frames.map_or("?".into(), |f| f.to_string()),
@@ -147,7 +147,7 @@ pub fn run(mut backend: Box<dyn Backend>, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
             Cmd::Close { client } => {
                 if active.as_ref().is_some_and(|a| a.client == client) {
                     let a = active.take().unwrap();
-                    println!("Closing {}", a.device);
+                    println!("Closing {}", a.device); // ai-text
                     a.shut();
                 }
             }
@@ -159,9 +159,9 @@ pub fn run(mut backend: Box<dyn Backend>, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
             Cmd::StreamFailed { gen: g, message } => {
                 if active.as_ref().is_some_and(|a| a.gen == g) {
                     let a = active.take().unwrap();
-                    eprintln!("Audio stopped: {message}");
+                    eprintln!("Audio stopped: {message}"); // ai-text
                     let _ = a.out.send(HelperError::new("stream_failed", message).to_out());
-                    let _ = a.out.send(Out::Text(ServerMsg::Closed { reason: "The audio device stopped" }.json()));
+                    let _ = a.out.send(Out::Text(ServerMsg::Closed { reason: "The audio device stopped" }.json())); // ai-text
                     a.shut();
                     cached = None;
                 }
@@ -231,7 +231,7 @@ fn open(
             stop_pump(pump);
             return Err(HelperError::new(
                 "no_audio",
-                "The device opened but sent no audio. Check the driver's control panel, or try another buffer size.",
+                "The device opened but sent no audio. Check the driver's control panel, or try another buffer size.", // ai-text
             ));
         }
         thread::sleep(Duration::from_millis(2));

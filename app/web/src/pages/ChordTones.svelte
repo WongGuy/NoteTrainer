@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
   import { synced } from '../lib/settings.svelte';
@@ -33,22 +34,24 @@
   />
 
   <div class="session">
-    <div class="tile"><span class="v num">{practice.correct}</span><span class="k">Correct</span></div>
-    <div class="tile"><span class="v num">{practice.wrong}</span><span class="k">Wrong</span></div>
-    <div class="tile"><span class="v num">{accuracy == null ? '–' : `${accuracy}%`}</span><span class="k">Accuracy</span></div>
-    <div class="tile"><span class="v num">{secs(practice.medianMs)}</span><span class="k">Median s</span></div>
-    <div class="tile"><span class="v num">{secs(practice.lastMs)}</span><span class="k">Last s</span></div>
-    <button class="ghost" onclick={() => chords.resetSession()}>Reset session</button>
+    <div class="tile"><span class="v num">{practice.correct}</span><span class="k">{ai('Correct')}</span></div>
+    <div class="tile"><span class="v num">{practice.wrong}</span><span class="k">{ai('Wrong')}</span></div>
+    <div class="tile"><span class="v num">{accuracy == null ? '–' : `${accuracy}%`}</span><span class="k">{ai('Accuracy')}</span></div>
+    <div class="tile"><span class="v num">{secs(practice.medianMs)}</span><span class="k">{ai('Median s')}</span></div>
+    <div class="tile"><span class="v num">{secs(practice.lastMs)}</span><span class="k">{ai('Last s')}</span></div>
+    <button class="ghost" onclick={() => chords.resetSession()}>{ai('Reset session')}</button>
     {#if !account.user && !account.checking}
-      <span class="guest-note muted">Guest: stats last until you close this tab. <a href="#/login">Sign in</a> to keep them.</span>
+      <span class="guest-note muted"
+        >{ai('Guest: stats last until you close this tab.')} <a href="#/account">{ai('Sign in')}</a> {ai('to keep them.')}</span
+      >
     {/if}
   </div>
 
   <div class="pickers">
-    <section class="panel" aria-label="Roots">
+    <section class="panel" aria-label={ai('Roots')}>
       <RootsPicker roots={synced.settings.drill.roots} onChange={(roots) => setDrill({ ...synced.settings.drill, roots })} />
     </section>
-    <section class="panel" aria-label="Tones">
+    <section class="panel" aria-label={ai('Tones')}>
       <TonesPicker
         intervals={synced.settings.drill.intervals}
         order={synced.settings.drill.order ?? 'ascending'}
@@ -67,35 +70,18 @@
   .practice {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 2rem;
   }
   .session {
     display: flex;
-    gap: 0.75rem;
+    gap: 0.75rem 2rem;
     align-items: center;
     flex-wrap: wrap;
-  }
-  .tile {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.6rem 1rem;
-    display: flex;
-    flex-direction: column;
-    min-width: 7rem;
-  }
-  .tile .v {
-    font-size: 1.6rem;
-    font-weight: 700;
-  }
-  .tile .k {
-    font-size: 0.8rem;
-    color: var(--ink-2);
   }
   .pickers {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 1rem;
+    gap: 2rem 4rem;
     align-items: start;
   }
   @media (max-width: 900px) {

@@ -15,13 +15,15 @@ export function freshUser() {
 export async function register(page: Page) {
   const u = freshUser();
   await page.goto('/');
-  await expect(page.locator('header')).toContainText('Guest');
   await page.locator('header').getByRole('link', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: /Create an account/ }).click();
-  await page.getByLabel('Username').fill(u.username);
-  await page.getByLabel('Password').fill(u.password);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.locator('nav').getByRole('link', { name: 'Chord Tones' })).toBeVisible();
+  const form = page.getByRole('form', { name: 'Register' });
+  await form.getByLabel('Username').fill(u.username);
+  await form.getByLabel('Password', { exact: true }).fill(u.password);
+  await form.getByLabel('Verify password').fill(u.password);
+  await form.getByRole('button', { name: 'Create account' }).click();
+  // Signing in ends by going back to the page it came from: wait for that, or
+  // the test's next click can land first and be undone.
+  await expect(page).toHaveURL(/#\/fretboard$/);
   return u;
 }
 
@@ -31,6 +33,21 @@ export function tile(page: Page, caption: string) {
     .locator('.tile')
     .filter({ has: page.locator('.k').getByText(caption, { exact: true }) })
     .locator('.v');
+}
+
+/** A stat on the Fretboard round results, by its caption (e.g. "notes/min", "notes"). */
+export function stat(page: Page, caption: string) {
+  return page
+    .locator('.results')
+    .locator('.stat, .big-stat')
+    .filter({ has: page.locator('.k').getByText(caption, { exact: true }) })
+    .locator('.v');
+}
+
+/** The right / wrong / outside-the-box counts of the Fretboard round results. */
+export async function noteCounts(page: Page) {
+  const [right, wrong, outside] = (await stat(page, 'notes').textContent())!.trim().split('/').map(Number);
+  return { right, wrong, outside };
 }
 
 /**
@@ -67,5 +84,5 @@ export async function useHelper(page: Page) {
   await page.getByRole('button', { name: /^(Connect|Reconnect)$/ }).click();
   await expect(page.getByText('Connected (fake test device)')).toBeVisible();
   await page.getByRole('button', { name: 'Use this input' }).click();
-  await expect(page.locator('header')).toContainText('ASIO');
+  await expect(page.locator('header')).toContainText('kHz');
 }

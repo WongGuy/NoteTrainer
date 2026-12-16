@@ -477,41 +477,145 @@ export function capForNoRepeats(counts: ReadonlyMap<number, number>, lastPc: num
 }
 
 // ---------------------------------------------------------------------------
-// End-of-round summary.
+// End-of-round summary (laid out like a typing test's results).
 
-export interface RoundAnswer {
+/** One right or wrong note played during a round, in order. */
+export interface RoundEvent {
+  /** Round clock when the note was picked (pauses left out), ms. */
+  t: number;
   /** The name the note was asked as. */
-  root: string;
-  responseMs: number;
-  interrupted: boolean;
+  name: string;
+  /** MIDI note played. */
+  midi: number;
+  /** The right note inside the box. False: a wrong note, or the right one outside the box. */
+  ok: boolean;
+  /** Right notes only: time taken, ms. */
+  ms?: number;
+  /** Right notes only: a pause cut into this answer (left out of times). */
+  interrupted?: boolean;
+}
+
+/** One sample of the speed chart. */
+export interface ChartPoint {
+  /** End of the sample, seconds into the round. */
+  t: number;
+  /** Right notes per minute from the start to t. */
+  avg: number;
+  /**
+   * Right notes per minute lately: each note counts less the longer ago it was
+   * played, fading out over 2 × `window` seconds (so about `window` on average).
+   */
+  recent: number;
+  /** Wrong notes (and right notes outside the box) since the previous sample. */
+  wrong: number;
+}
+
+/** A note asked, as the note history lists it. */
+export interface HistoryNote {
+  name: string;
+  /** Answered (false: the note still waiting when the round ended). */
+  done: boolean;
+  ms?: number;
+  interrupted?: boolean;
+  /** Notes picked before the right one: `outside` means the right note, outside the box. */
+  misses: { midi: number; outside: boolean }[];
 }
 
 export interface RoundSummary {
-  answered: number;
+  right: number;
+  /** Wrong notes. */
   wrong: number;
+  /** The right note, played outside the box. */
+  outside: number;
   /** Right picks over all picks, 0..1. */
   accuracy: number | null;
+  /** Right notes per minute played. */
+  perMinute: number | null;
   medianMs: number | null;
-  /** Up to three notes with the slowest average this round, slowest first; A# and Bb apart. */
-  slowest: { name: string; ms: number }[];
+  /** 0..100: how even the answer times were (100 = all the same). */
+  consistency: number | null;
+  chart: ChartPoint[];
+  /** About how far back, in seconds, each chart sample's `recent` rate looks. */
+  window: number;
+  history: HistoryNote[];
 }
 
-export function summarizeRound(answers: readonly RoundAnswer[], wrong: number): RoundSummary {
-  const timed = answers.filter((a) => !a.interrupted);
-  const sorted = timed.map((a) => a.responseMs).sort((a, b) => a - b);
+/** Most samples the chart draws; longer rounds sample every few seconds. */
+const CHART_POINTS = 120;
+/** Shortest look-back for the chart's recent rate, seconds. */
+const RECENT_WINDOW = 5;
+
+/**
+ * Consistency from the spread of answer times: 100 * (1 - tanh(c + c³/3 + c⁵/5)),
+ * where c is the coefficient of variation (the formula Monkeytype uses on its
+ * per-second speeds). Needs two timed answers.
+ */
+export function consistency(times: readonly number[]): number | null {
+  if (times.length < 2) return null;
+  const mean = times.reduce((s, v) => s + v, 0) / times.length;
+  if (mean <= 0) return null;
+  const sd = Math.sqrt(times.reduce((s, v) => s + (v - mean) ** 2, 0) / times.length);
+  const c = sd / mean;
+  return 100 * (1 - Math.tanh(c + c ** 3 / 3 + c ** 5 / 5));
+}
+
+/** Summarize a round from its notes, in order, and the time played (ms). */
+export function summarizeRound(events: readonly RoundEvent[], playedMs: number): RoundSummary {
+  const right = events.filter((e) => e.ok);
+  const misses = events.filter((e) => !e.ok);
+  const outside = misses.filter((e) => mod12(e.midi) === pitchClass(e.name)).length;
+  const times = right.filter((e) => !e.interrupted && e.ms != null).map((e) => e.ms!);
+  const sorted = [...times].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  const byName = new Map<string, number[]>();
-  for (const a of timed) {
-    let list = byName.get(a.root);
-    if (!list) byName.set(a.root, (list = []));
-    list.push(a.responseMs);
+
+  // Speed chart: one sample per `step` seconds; a note picked in the grace
+  // moment after the clock ran out goes in the last sample.
+  const secs = Math.max(1, Math.ceil(playedMs / 1000));
+  const step = Math.ceil(secs / CHART_POINTS);
+  const window = Math.max(RECENT_WINDOW, step);
+  const at = (e: RoundEvent) => Math.min(e.t, playedMs);
+  const chart: ChartPoint[] = [];
+  for (let s = step; ; s += step) {
+    const t = Math.min(s, secs);
+    const end = Math.min(t * 1000, Math.max(playedMs, 1));
+    // Weights fall in a straight line from 1 now to 0 at 2 × window ago; divide
+    // by the weights' total over the time played so far (less at the start).
+    const fade = 2 * window * 1000;
+    const span = Math.min(end, fade);
+    const total = span - (span * span) / (2 * fade);
+    const prev = chart.length ? chart[chart.length - 1].t * 1000 : -1;
+    chart.push({
+      t,
+      avg: right.filter((e) => at(e) <= end).length / (end / 60_000),
+      recent: right.filter((e) => at(e) <= end).reduce((s, e) => s + Math.max(0, 1 - (end - at(e)) / fade), 0) / (total / 60_000),
+      wrong: misses.filter((e) => at(e) <= end && at(e) > prev).length,
+    });
+    if (t >= secs) break;
   }
-  const means = [...byName].map(([name, ms]) => ({ name, ms: ms.reduce((s, v) => s + v, 0) / ms.length }));
+
+  const history: HistoryNote[] = [];
+  let pending: HistoryNote['misses'] = [];
+  for (const e of events) {
+    if (!e.ok) {
+      pending.push({ midi: e.midi, outside: mod12(e.midi) === pitchClass(e.name) });
+      continue;
+    }
+    history.push({ name: e.name, done: true, ms: e.ms, interrupted: e.interrupted, misses: pending });
+    pending = [];
+  }
+  const last = events[events.length - 1];
+  if (pending.length) history.push({ name: last.name, done: false, misses: pending });
+
   return {
-    answered: answers.length,
-    wrong,
-    accuracy: answers.length + wrong ? answers.length / (answers.length + wrong) : null,
+    right: right.length,
+    wrong: misses.length - outside,
+    outside,
+    accuracy: events.length ? right.length / events.length : null,
+    perMinute: playedMs >= 1000 ? right.length / (playedMs / 60_000) : null,
     medianMs: sorted.length ? (sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2) : null,
-    slowest: means.length > 1 ? means.sort((a, b) => b.ms - a.ms).slice(0, 3) : [],
+    consistency: consistency(times),
+    chart: right.length + misses.length ? chart : [],
+    window,
+    history,
   };
 }

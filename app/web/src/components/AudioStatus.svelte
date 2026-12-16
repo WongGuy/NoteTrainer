@@ -1,35 +1,31 @@
 <script lang="ts">
   import { audio, releaseAudio } from '../lib/audio/engine.svelte';
   import Meter from './Meter.svelte';
-
-  const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
-  let detect = $derived(median(audio.recentDetectMs));
 </script>
 
 <div class="status" title={audio.error || ''}>
   {#if audio.status === 'running' && audio.info}
     <button
       class="dot on"
-      title="Release audio device"
-      aria-label="Release audio device"
+      title="Release input device"
+      aria-label="Release input device"
       onclick={releaseAudio}
     ></button>
     <span class="label">{audio.info.label}</span>
     <span class="muted num detail">
-      {audio.info.kind === 'helper' ? 'ASIO' : 'browser'} · {(audio.info.sampleRate / 1000).toFixed(1)} kHz{audio.info
-        .blockFrames
+      {(audio.info.sampleRate / 1000).toFixed(1)} kHz{audio.info.blockFrames
         ? ` · ${audio.info.blockFrames}`
-        : ''}{detect != null ? ` · detect ${detect.toFixed(0)} ms` : ''}{audio.dropouts
-        ? ` · ${audio.dropouts} dropouts`
-        : ''}
+        : ''}{audio.dropouts ? ` · ${audio.dropouts} dropouts` : ''}
     </span>
     <Meter levelDb={audio.levelDb} width={70} />
   {:else if audio.status === 'starting'}
     <span class="dot" aria-hidden="true"></span><span class="muted">Starting audio…</span>
   {:else if audio.status === 'error'}
     <span class="dot err" aria-hidden="true"></span><span class="error">Audio error</span>
+  {:else if audio.released}
+    <span class="dot" aria-hidden="true"></span><span class="muted">Device released</span>
   {:else}
-    <span class="dot" aria-hidden="true"></span><span class="muted">{audio.released ? 'Audio released' : 'Audio off'}</span>
+    <a class="button configure" href="#/settings">Configure Audio</a>
   {/if}
 </div>
 
@@ -42,6 +38,13 @@
     min-width: 0;
     flex: 0 1 auto;
     overflow: hidden;
+    /* Room for the release dot's hover ring, which overflow would clip. */
+    padding: 4px;
+  }
+  .configure {
+    font-size: 0.85rem;
+    padding: 0.3rem 0.7rem;
+    white-space: nowrap;
   }
   .label,
   .detail {

@@ -1,14 +1,14 @@
 <script lang="ts">
   // The stage every drill page shares: start screen, paused screen, the queue of
   // notes to play (a scrolling lane, see NoteLane.svelte) and the detected-note bar.
-  // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, going up)
+  // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, in any order)
   // on the start screen also starts, so you need not reach for the keyboard.
   import type { Snippet } from 'svelte';
   import { audio, onDetector, startAudio } from '../lib/audio/engine.svelte';
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
   import NoteLane from './NoteLane.svelte';
   import { laneRootPx } from '../lib/lane';
-  import { local, synced } from '../lib/settings.svelte';
+  import { local } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
 
   let {
@@ -18,9 +18,9 @@
     onTogglePause,
     onEnd,
     endLabel = 'End session',
-    startLabel = 'Start practice',
-    hint = 'or press Space. Pick the note shown, anywhere on the neck.',
+    startLabel = 'Start',
     startDisabled = false,
+    wide = false,
     intro,
     status,
   }: {
@@ -34,9 +34,10 @@
     onEnd?: () => void;
     endLabel?: string;
     startLabel?: string;
-    hint?: string;
     /** Nothing to drill yet: the start button is greyed out (onStart must still refuse). */
     startDisabled?: boolean;
+    /** The start screen spans the stage's width (e.g. for a results chart). */
+    wide?: boolean;
     /** Shown above the start button (e.g. the last round's results). */
     intro?: Snippet;
     /** Shown in the bottom bar while the drill runs (e.g. a round timer). */
@@ -50,26 +51,30 @@
   let stageWidth = $state(0);
   let rootPx = $derived(laneRootPx(stageWidth - 45));
 
+  /**
+   * With audio off, the button (and Space) only starts audio; the drill starts
+   * from the Start button that replaces it once audio is running.
+   */
   async function begin() {
-    // The click that pressed Start may already be starting audio (see below): wait for it.
+    // The click may already be starting audio (see below): wait for it.
     for (let i = 0; audio.status === 'starting' && i < 250; i++) await new Promise((r) => setTimeout(r, 20));
     if (audio.status !== 'running') await startAudio();
-    if (audio.status === 'running') onStart();
+    else onStart();
   }
 
   // Start-by-arpeggio: always C E G C.
   const arp = arpeggio('C');
-  let arpStep = $state(0);
+  let arpPlayed = $state<boolean[]>([]);
   let listening = $derived(!live && !!local.input && audio.status === 'running');
 
   $effect(() => {
     if (!listening) return;
     const matcher = new ArpeggioMatcher(arp);
-    arpStep = 0;
+    arpPlayed = [...matcher.played];
     return onDetector((ev) => {
       if (ev.kind !== 'note') return;
       const done = matcher.onNote(ev.midi);
-      arpStep = matcher.step;
+      arpPlayed = [...matcher.played];
       if (done) void begin();
     });
   });
@@ -108,26 +113,25 @@
 
 <div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
   {#if !live}
-    <div class="start">
+    <div class="start" class:wide>
       {#if !local.input}
-        <p>Choose your guitar's input first.</p>
-        <a class="button" href="#/settings">Open Settings</a>
+        <p>Audio not set up.</p>
+        <a class="button primary" href="#/settings">Configure Audio</a>
       {:else}
         {@render intro?.()}
-        <button class="primary big" onclick={begin} disabled={audio.status === 'starting' || startDisabled}>
-          {audio.status === 'starting' ? 'Starting…' : startLabel}
-        </button>
-        <p class="muted">{hint}</p>
-        {#if listening}
-          <p class="arp" aria-live="polite">
-            <span class="muted">Or play</span>
-            <span class="arp-notes" aria-label={`${arp.notes.join(' ')}, ascending`}>
-              {#each arp.notes as n, i}
-                <span class:done={i < arpStep} class:now={i === arpStep}>{n}</span>
-              {/each}
-            </span>
-            <span class="muted">going up, to start</span>
-          </p>
+        {#if audio.status === 'running'}
+          <button class="primary big" onclick={begin} disabled={startDisabled}>
+            <span class="start-label">{startLabel}</span>
+            <span class="start-help"
+              >Click, ⎵, or <span class="arp-notes"
+                >{#each arp.notes as n, i}<span class:done={arpPlayed[i]}>{n}</span>{/each}</span
+              ></span
+            >
+          </button>
+        {:else}
+          <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
+            <span class="start-label">{audio.status === 'starting' ? 'Starting audio...' : 'Start Audio'}</span>
+          </button>
         {/if}
         {#if audio.status === 'error'}<p class="error" role="alert">{audio.error}</p>{/if}
       {/if}
@@ -135,12 +139,11 @@
   {:else if view.paused}
     <div class="paused">
       <span class="big-word">Paused</span>
-      <span class="muted">
-        {view.autoPaused ? `No notes for ${synced.settings.autoPauseSec} seconds. ` : ''}Pick any note or press Space to continue.
-      </span>
+      {#if view.autoPaused}<span class="muted">Auto-Paused</span>{/if}
+      <span class="muted">Pick note or ⎵ to continue</span>
       <div class="pause-actions">
         {#if onEnd}<button onclick={onEnd}>{endLabel}</button>{/if}
-        <button class="primary" onclick={onTogglePause}>Resume <kbd>Space</kbd></button>
+        <button class="primary" onclick={onTogglePause}>Resume</button>
       </div>
     </div>
   {:else}
@@ -156,15 +159,13 @@
               <span class="mark" aria-hidden="true">{view.feedback.correct ? '✓' : '✗'}</span>
               {view.feedback.text}
               <span class="oct">{view.feedback.octave}{view.feedback.note ? ` · ${view.feedback.note}` : ''}</span>
-              <span class="sr">{view.feedback.correct ? 'correct' : 'wrong'}</span>
+              <span class="sr">detected note</span>
             </span>
           {/key}
-        {:else}
-          <span class="muted">Detected notes appear here</span>
         {/if}
       </div>
       {@render status?.()}
-      {#if !view.paused}<button onclick={onTogglePause}>Pause <kbd>Space</kbd></button>{/if}
+      {#if !view.paused}<button onclick={onTogglePause}>Pause</button>{/if}
     </div>
   {/if}
 </div>
@@ -177,7 +178,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 1.2rem 1.5rem;
+    padding: 1.2rem 0;
   }
   .start {
     margin: auto;
@@ -187,40 +188,36 @@
     align-items: center;
     gap: 0.8rem;
   }
+  .start.wide {
+    margin: auto 0;
+    align-self: stretch;
+  }
   .start p {
     margin: 0;
   }
-  .arp {
-    display: flex;
-    align-items: baseline;
-    gap: 0.7rem;
-    flex-wrap: wrap;
-    justify-content: center;
+  /* One big button: the action, and below it the ways to press it. */
+  .big {
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 16rem;
+    padding: 1.1rem 2.5rem 0.9rem;
+  }
+  .start-label {
+    font-size: 1.8rem;
+    line-height: 1;
+  }
+  .start-help {
+    font-size: 0.8rem;
+    opacity: 0.75;
   }
   .arp-notes {
     display: inline-flex;
-    gap: 0.6rem;
-    font-size: 1.6rem;
-    font-weight: 700;
+    gap: 0.35em;
   }
   .arp-notes .done {
-    color: var(--good-ink);
-  }
-  .arp-notes .now {
-    border-bottom: 3px solid var(--accent);
-  }
-  .button {
-    display: inline-block;
-    padding: 0.6rem 1.2rem;
-    border-radius: 8px;
-    text-decoration: none;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-  .big {
-    font-size: 1.2rem;
-    padding: 0.8rem 2rem;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
   }
   .paused {
     margin: auto;
@@ -240,13 +237,9 @@
     margin-top: 0.4rem;
     min-width: 11rem;
   }
-  .pause-actions .primary kbd {
-    color: inherit;
-    border-color: currentColor;
-  }
   .big-word {
     font-size: clamp(2.5rem, 7vw, 4.5rem);
-    font-weight: 700;
+    font-weight: 400;
     color: var(--ink-2);
   }
   .bottom {
@@ -260,7 +253,7 @@
     flex: 1;
     min-width: 0;
     font-size: 1.8rem;
-    font-weight: 700;
+    font-weight: 400;
     min-height: 2.6rem;
     white-space: nowrap;
     overflow: hidden;
@@ -280,7 +273,7 @@
   }
   .oct {
     font-size: 0.9rem;
-    font-weight: 500;
+    font-weight: 400;
     color: var(--ink-2);
   }
   .sr {
@@ -297,14 +290,5 @@
     to {
       transform: scale(1);
     }
-  }
-  kbd {
-    font-family: var(--mono);
-    font-size: 0.75rem;
-    color: var(--ink-2);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0 0.3rem;
-    margin-left: 0.3rem;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { audio, applyParams, defaultParams, startAudio, stopAudio } from '../lib/audio/engine.svelte';
   import { listBrowserInputs, type BrowserDevice } from '../lib/audio/browser';
@@ -11,6 +12,7 @@
     setHelperPort,
     setInput,
     setParam,
+    setTheme,
     synced,
     updateSynced,
     type InputSelection,
@@ -18,6 +20,8 @@
   import Meter from '../components/Meter.svelte';
   import Scope from '../components/Scope.svelte';
   import { midiName } from '../../../shared/theory';
+  import { DEFAULT_THEME, THEME_IDS } from '../../../shared/types';
+  import { THEMES } from '../lib/themes';
   import { AUTO_PAUSE_MAX_SEC, AUTO_PAUSE_MIN_SEC } from '../../../shared/types';
 
   let source = $state<'browser' | 'helper'>(local.input?.kind ?? 'browser');
@@ -55,7 +59,7 @@
     hello = await probeHelper(port);
     probing = false;
     if (!hello) {
-      probeError = `No helper answered on port ${port}. Is nt-helper.exe running?`;
+      probeError = ai(`No helper answered on port ${port}. Is nt-helper.exe running?`);
     } else if (!hello.devices.some((d) => d.name === helperDevice)) {
       helperDevice = hello.devices[0]?.name ?? '';
       helperChannel = 0;
@@ -106,7 +110,7 @@
     updateSynced({ autoPauseSec: Math.min(AUTO_PAUSE_MAX_SEC, Math.max(AUTO_PAUSE_MIN_SEC, Math.round(v))) });
   }
 
-  const groups = ['Picks', 'Pitch', 'Range', 'Safety net'] as const;
+  const groups = [ai('Picks'), ai('Pitch'), ai('Range'), ai('Safety net')] as const;
   const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
 
   onMount(() => {
@@ -121,10 +125,10 @@
 
 <div class="settings">
   <section class="panel">
-    <h2>Input</h2>
+    <h2>{ai('Input')}</h2>
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected={source === 'browser'} class:sel={source === 'browser'} onclick={() => (source = 'browser')}>
-        Browser audio
+        {ai('Browser audio')}
       </button>
       <button
         role="tab"
@@ -135,74 +139,74 @@
           if (!hello) void connectHelper();
         }}
       >
-        ASIO helper (Windows, lowest latency)
+        {ai('ASIO helper (Windows, lowest latency)')}
       </button>
     </div>
 
     {#if source === 'browser'}
       <div class="form">
         <label>
-          Device
+          {ai('Device')}
           <select bind:value={deviceId}>
             {#each devices as d}<option value={d.deviceId}>{d.label}</option>{/each}
           </select>
         </label>
         <label>
-          Channel
+          {ai('Channel')}
           <select bind:value={channel}>
-            <option value={0}>Left / 1st input of the pair</option>
-            <option value={1}>Right / 2nd input of the pair</option>
+            <option value={0}>{ai('Left / 1st input of the pair')}</option>
+            <option value={1}>{ai('Right / 2nd input of the pair')}</option>
           </select>
         </label>
         {#if needsPermission || devices.length === 0}
-          <button onclick={() => refreshDevices(true)}>Allow microphone access to see device names</button>
+          <button onclick={() => refreshDevices(true)}>{ai('Allow microphone access to see device names')}</button>
         {/if}
       </div>
       <p class="muted small">
-        Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your guitar is on.
+        {ai('Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your guitar is on.')}
       </p>
     {:else}
       <div class="form">
         <label>
-          Helper port
+          {ai('Helper port')}
           <input type="number" bind:value={port} min="1024" max="65535" style="width: 7rem" />
         </label>
-        <button onclick={connectHelper} disabled={probing}>{probing ? 'Connecting…' : hello ? 'Reconnect' : 'Connect'}</button>
+        <button onclick={connectHelper} disabled={probing}>{probing ? ai('Connecting…') : hello ? ai('Reconnect') : ai('Connect')}</button>
         {#if hello}
-          <span class="muted">Connected{hello.fake ? ' (fake test device)' : ''}</span>
+          <span class="muted">{ai('Connected')}{hello.fake ? ai(' (fake test device)') : ''}</span>
         {/if}
       </div>
       {#if probeError}
         <p class="error">{probeError}</p>
         <p class="muted small">
-          Download <code>nt-helper.exe</code> from the project's
-          <a href="https://github.com/WongGuy/NoteTrainer/releases" target="_blank" rel="noopener">GitHub releases</a>
-          and run it. Chrome will ask once whether this site may connect to apps on your computer: allow it.
+          {ai('Download')} <code>nt-helper.exe</code> {ai("from the project's")}
+          <a href="https://github.com/WongGuy/NoteTrainer/releases" target="_blank" rel="noopener">{ai('GitHub releases')}</a>
+          {ai('and run it. Chrome will ask once whether this site may connect to apps on your computer: allow it.')}
         </p>
       {/if}
       {#if hello}
         <div class="form">
           <label>
-            ASIO device
+            {ai('ASIO device')}
             <select bind:value={helperDevice} onchange={() => (helperChannel = 0)}>
-              {#each hello.devices as d}<option value={d.name}>{d.name} ({d.inputs} in)</option>{/each}
+              {#each hello.devices as d}<option value={d.name}>{ai(`${d.name} (${d.inputs} in)`)}</option>{/each}
             </select>
           </label>
           <label>
-            Input
+            {ai('Input')}
             <select bind:value={helperChannel}>
               {#each Array.from({ length: selectedHelperDevice?.inputs ?? 1 }, (_, i) => i) as i}
-                <option value={i}>Input {i + 1}</option>
+                <option value={i}>{ai(`Input ${i + 1}`)}</option>
               {/each}
             </select>
           </label>
           <label>
-            Buffer size
+            {ai('Buffer size')}
             <select bind:value={bufferSize}>
-              <option value={null}>Driver setting</option>
+              <option value={null}>{ai('Driver setting')}</option>
               {#each [32, 48, 64, 96, 128, 256, 512] as b}
                 {#if !selectedHelperDevice?.bufferSize || (b >= selectedHelperDevice.bufferSize.min && b <= selectedHelperDevice.bufferSize.max)}
-                  <option value={b}>{b} frames</option>
+                  <option value={b}>{ai(`${b} frames`)}</option>
                 {/if}
               {/each}
             </select>
@@ -211,51 +215,51 @@
       {/if}
     {/if}
     <div class="form">
-      <button class="primary" onclick={useInput} disabled={!chosen() || audio.status === 'starting'}>Use this input</button>
-      {#if audio.status === 'running'}<button onclick={() => stopAudio()}>Stop audio</button>{/if}
+      <button class="primary" onclick={useInput} disabled={!chosen() || audio.status === 'starting'}>{ai('Use this input')}</button>
+      {#if audio.status === 'running'}<button onclick={() => stopAudio()}>{ai('Stop audio')}</button>{/if}
     </div>
   </section>
 
   <section class="panel">
     <div class="head">
-      <h2>Live</h2>
-      <span class="muted small">What the detector hears. Play a few notes, then set the two dashed lines.</span>
+      <h2>{ai('Live')}</h2>
+      <span class="muted small">{ai('What the detector hears. Play a few notes, then set the two dashed lines.')}</span>
     </div>
     {#if audio.status === 'running' && audio.info}
       <div class="live">
         <div class="levels">
           <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
-          <p class="muted small num">Level {audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate</p>
+          <p class="muted small num">{ai(`Level ${audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate`)}</p>
           <div class="knob">
             <div class="kl">
               <span>{gainMeta.label}</span>
               {#if defaults && overrides.inputGainDb !== undefined && overrides.inputGainDb !== defaults.inputGainDb}
-                <span class="changed" title={`Default ${defaults.inputGainDb}`}>changed</span>
+                <span class="changed" title={ai(`Default ${defaults.inputGainDb}`)}>{ai('changed')}</span>
               {/if}
             </div>
             <div class="slider">
               <input type="range" min={gainMeta.min} max={gainMeta.max} step={gainMeta.step} value={value(gainMeta)}
                 oninput={(e) => change(gainMeta, Number(e.currentTarget.value))} aria-label={gainMeta.label} />
               <input type="number" min={gainMeta.min} max={gainMeta.max} step={gainMeta.step} value={value(gainMeta)}
-                onchange={(e) => change(gainMeta, Number(e.currentTarget.value))} aria-label={`${gainMeta.label} value`} />
+                onchange={(e) => change(gainMeta, Number(e.currentTarget.value))} aria-label={ai(`${gainMeta.label} value`)} />
               <span class="unit">dB</span>
             </div>
             <p class="help">{gainMeta.help}</p>
           </div>
         </div>
         <dl class="num">
-          <dt>Last note</dt>
+          <dt>{ai('Last note')}</dt>
           <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
-          <dt>Detector delay (pick → note)</dt>
-          <dd>{median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median</dd>
-          <dt>Delivery to page</dt>
-          <dd>{median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median</dd>
-          <dt>Input</dt>
+          <dt>{ai('Detector delay (pick → note)')}</dt>
+          <dd>{ai(`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+          <dt>{ai('Delivery to page')}</dt>
+          <dd>{ai(`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+          <dt>{ai('Input')}</dt>
           <dd>
-            {audio.info.label} · {audio.info.sampleRate} Hz{audio.info.blockFrames ? ` · ${audio.info.blockFrames} frames` : ''}
-            {audio.info.inputLatencyMs != null ? ` · input latency ${audio.info.inputLatencyMs.toFixed(1)} ms` : ''}
+            {audio.info.label} · {audio.info.sampleRate} Hz{audio.info.blockFrames ? ai(` · ${audio.info.blockFrames} frames`) : ''}
+            {audio.info.inputLatencyMs != null ? ai(` · input latency ${audio.info.inputLatencyMs.toFixed(1)} ms`) : ''}
           </dd>
-          {#if audio.info.kind === 'helper'}<dt>Dropouts</dt><dd>{audio.dropouts}</dd>{/if}
+          {#if audio.info.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
         </dl>
       </div>
       {#if defaults}
@@ -270,15 +274,17 @@
     {:else if audio.status === 'error'}
       <p class="error">{audio.error}</p>
     {:else}
-      <p class="muted">Audio is off. Choose an input above.</p>
+      <p class="muted">{ai('Audio is off. Choose an input above.')}</p>
     {/if}
   </section>
 
   <section class="panel">
     <div class="head">
-      <h2>Detection</h2>
-      <span class="muted small">Saved on this computer for {current ? (current.kind === 'browser' ? current.label : current.device) : 'no input'}</span>
-      <button class="ghost" onclick={() => { resetParams(current); void applyParams(); }}>Reset to defaults</button>
+      <h2>{ai('Detection')}</h2>
+      <span class="muted small"
+        >{ai('Saved on this computer for')} {current ? (current.kind === 'browser' ? current.label : current.device) : ai('no input')}</span
+      >
+      <button class="ghost" onclick={() => { resetParams(current); void applyParams(); }}>{ai('Reset to defaults')}</button>
     </div>
     {#if defaults}
       {#each groups as g}
@@ -290,17 +296,17 @@
             <div class="knob">
               <div class="kl">
                 <span>{m.label}</span>
-                {#if changed}<span class="changed" title={`Default ${defaults[m.key]}`}>changed</span>{/if}
+                {#if changed}<span class="changed" title={ai(`Default ${defaults[m.key]}`)}>{ai('changed')}</span>{/if}
               </div>
               {#if m.toggle}
                 <label class="switch">
                   <input type="checkbox" checked={v >= 0.5} onchange={(e) => change(m, e.currentTarget.checked ? 1 : 0)} />
-                  {v >= 0.5 ? 'On' : 'Off'}
+                  {v >= 0.5 ? ai('On') : ai('Off')}
                 </label>
               {:else}
                 <div class="slider">
                   <input type="range" min={m.min} max={m.max} step={m.step} value={v} oninput={(e) => change(m, Number(e.currentTarget.value))} aria-label={m.label} />
-                  <input type="number" min={m.min} max={m.max} step={m.step} value={v} onchange={(e) => change(m, Number(e.currentTarget.value))} aria-label={`${m.label} value`} />
+                  <input type="number" min={m.min} max={m.max} step={m.step} value={v} onchange={(e) => change(m, Number(e.currentTarget.value))} aria-label={ai(`${m.label} value`)} />
                   <span class="unit">{m.unit ?? ''}</span>
                 </div>
               {/if}
@@ -310,13 +316,13 @@
         </div>
       {/each}
     {:else}
-      <p class="muted">Loading detector…</p>
+      <p class="muted">{ai('Loading detector…')}</p>
     {/if}
   </section>
   <section class="panel">
     <div class="head">
-      <h2>Tuning reference</h2>
-      <span class="muted small">Follows your account</span>
+      <h2>{ai('Tuning reference')}</h2>
+      <span class="muted small">{ai('Follows your account')}</span>
     </div>
     <div class="form">
       <label>
@@ -331,18 +337,18 @@
   </section>
   <section class="panel">
     <div class="head">
-      <h2>Auto-pause</h2>
-      <span class="muted small">Follows your account</span>
+      <h2>{ai('Auto-pause')}</h2>
+      <span class="muted small">{ai('Follows your account')}</span>
     </div>
     <div class="form">
       <label class="switch">
         <input type="checkbox" checked={synced.settings.autoPause} onchange={(e) => updateSynced({ autoPause: e.currentTarget.checked })} />
-        Pause practice when no notes are played
+        {ai('Pause practice when no notes are played')}
       </label>
     </div>
     <div class="form">
       <label>
-        Pause after
+        {ai('Pause after')}
         <input
           type="number"
           min={AUTO_PAUSE_MIN_SEC}
@@ -354,12 +360,39 @@
           style="width: 6rem"
         />
       </label>
-      <span class="muted">seconds</span>
+      <span class="muted">{ai('seconds')}</span>
       {#each [5, 10, 15, 30] as s}
         <button class:sel={synced.settings.autoPauseSec === s} disabled={!synced.settings.autoPause} onclick={() => setAutoPauseSec(s)}>{s} s</button>
       {/each}
     </div>
-    <p class="help">The answer that was waiting when the pause started counts as a timeout and is left out of your times.</p>
+    <p class="help">
+      {ai('The answer that was waiting when the pause started counts as a timeout and is left out of your times.')}
+    </p>
+  </section>
+  <section class="panel">
+    <div class="head">
+      <h2>{ai('Theme')}</h2>
+      <span class="muted small">{ai('Follows your account')}</span>
+    </div>
+    <div class="themes" role="group" aria-label={ai('Theme')}>
+      {#each THEME_IDS as id}
+        {@const t = THEMES[id]}
+        {@const on = (synced.settings.theme ?? DEFAULT_THEME) === id}
+        <button
+          class="theme"
+          class:on
+          aria-pressed={on}
+          style:--t-bg={t.bg}
+          style:--t-main={t.main}
+          style:--t-sub={t.sub}
+          style:--t-text={t.text}
+          onclick={() => setTheme(id)}
+        >
+          <span class="theme-name">{t.name}</span>
+          <span class="dots" aria-hidden="true"><i style:background={t.main}></i><i style:background={t.sub}></i><i style:background={t.text}></i></span>
+        </button>
+      {/each}
+    </div>
   </section>
 </div>
 
@@ -367,7 +400,7 @@
   .settings {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 3rem;
   }
   h2 {
     margin-bottom: 0.7rem;
@@ -388,10 +421,39 @@
     gap: 0.4rem;
     margin-bottom: 0.8rem;
   }
-  .sel {
-    background: var(--accent);
-    color: #fff;
-    border-color: transparent;
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 0.5rem;
+  }
+  /* Each theme's button wears that theme's own colors (doubled class: beats the
+     global button and pressed styles). */
+  .theme.theme {
+    background: var(--t-bg);
+    color: var(--t-main);
+    justify-content: space-between;
+    padding: 0.6em 1em;
+    box-shadow: 0 0 0 0.1rem var(--sub-alt-color);
+    transition: transform 0.125s;
+  }
+  .theme.theme:hover {
+    background: var(--t-bg);
+    color: var(--t-text);
+    transform: scale(1.02);
+  }
+  .theme.theme.on {
+    box-shadow:
+      0 0 0 0.1rem var(--bg-color),
+      0 0 0 0.25rem var(--main-color);
+  }
+  .dots {
+    display: flex;
+    gap: 0.3rem;
+  }
+  .dots i {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
   }
   .form {
     display: flex;
@@ -450,11 +512,11 @@
     display: flex;
     gap: 0.5rem;
     align-items: center;
-    font-weight: 600;
+    font-weight: 400;
   }
   .changed {
     font-size: 0.7rem;
-    font-weight: 500;
+    font-weight: 400;
     color: var(--warn);
     border: 1px solid currentColor;
     border-radius: 999px;

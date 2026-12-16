@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ai } from '../../../shared/ai';
   /**
    * Live view of what the note detector sees over the last few seconds:
    * - Level lane: short-term level (dBFS) against the noise gate.
@@ -112,10 +113,11 @@
       pick: '#e76624',
       warn: css('--warn'),
       bad: css('--bad'),
+      bg: css('--bg-color'),
     };
     const s = source();
     const W = plotW();
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = "11px 'Roboto Mono', monospace";
     ctx.textBaseline = 'middle';
 
     // Grid and axes (recessive).
@@ -144,14 +146,14 @@
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillStyle = c.ink2;
-    ctx.fillText('Level dBFS', 0, 0);
+    ctx.fillText(ai('Level dBFS'), 0, 0);
     ctx.restore();
     ctx.save();
     ctx.translate(12, PICK_TOP + PICK_H / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillStyle = c.ink2;
-    ctx.fillText('Pick dB', 0, 0);
+    ctx.fillText(ai('Pick dB'), 0, 0);
     ctx.restore();
 
     const timeY = PICK_TOP + PICK_H + 12;
@@ -159,12 +161,12 @@
     ctx.fillStyle = c.ink3;
     for (let sec = SECONDS; sec >= 0; sec--) {
       const x = PAD_L + W * (1 - sec / SECONDS);
-      ctx.fillText(sec === 0 ? 'now' : `−${sec} s`, Math.min(x, PAD_L + W - 12), timeY);
+      ctx.fillText(sec === 0 ? ai('now') : `−${sec} s`, Math.min(x, PAD_L + W - 12), timeY);
     }
 
     if (!s.hop || !sampleRate) {
       ctx.fillStyle = c.ink2;
-      ctx.fillText('Waiting for audio…', PAD_L + W / 2, LEVEL_TOP + LEVEL_H / 2);
+      ctx.fillText(ai('Waiting for audio…'), PAD_L + W / 2, LEVEL_TOP + LEVEL_H / 2);
       return;
     }
 
@@ -210,7 +212,7 @@
       if (x < PAD_L || x > PAD_L + W) continue;
       const style = {
         note: { col: c.ink, dash: [] as number[], label: short(m.midi) + (m.noPick ? '~' : '') },
-        repeat: { col: c.ink2, dash: [3, 3], label: 'same' },
+        repeat: { col: c.ink2, dash: [3, 3], label: ai('same') },
         unpitched: { col: c.ink3, dash: [1, 3], label: '?' },
         onset: { col: c.ink2, dash: [1, 2], label: '…' },
       }[m.kind];
@@ -222,7 +224,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
       // Two label rows; a label that would still overlap is left off (the line stays).
-      ctx.font = m.kind === 'note' ? '600 11px system-ui, sans-serif' : '11px system-ui, sans-serif';
+      ctx.font = "11px 'Roboto Mono', monospace";
       const half = ctx.measureText(style.label).width / 2 + 3;
       const row = x - half > lastX[0] ? 0 : x - half > lastX[1] ? 1 : -1;
       if (row >= 0) {
@@ -231,7 +233,7 @@
         ctx.fillText(style.label, x, 7 + row * 12);
       }
     }
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = "11px 'Roboto Mono', monospace";
 
     // Threshold lines (draggable).
     ctx.strokeStyle = c.warn;
@@ -250,13 +252,15 @@
     const tag = (text: string, y: number, top: number) => {
       const yy = Math.max(top + 7, y - 9);
       const tw = ctx.measureText(text).width;
-      ctx.fillStyle = 'rgba(25,25,25,0.85)';
+      ctx.fillStyle = c.bg;
+      ctx.globalAlpha = 0.85;
       ctx.fillRect(PAD_L + 4, yy - 7, tw + 8, 14);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = c.ink;
       ctx.fillText(text, PAD_L + 8, yy);
     };
-    tag(`Noise gate ${gateDb} dBFS — drag`, yLevel(gateDb), LEVEL_TOP);
-    tag(`Pick sensitivity ${onsetDb} dB — drag`, yPick(onsetDb), PICK_TOP);
+    tag(ai(`Noise gate ${gateDb} dBFS — drag`), yLevel(gateDb), LEVEL_TOP);
+    tag(ai(`Pick sensitivity ${onsetDb} dB — drag`), yPick(onsetDb), PICK_TOP);
 
     // Hover crosshair.
     if (hover) {
@@ -347,31 +351,36 @@
       hoverPx = null;
       hover = null;
     }}
-    aria-label="Live detector view: input level against the noise gate, pick signal against pick sensitivity, and each detected pick"
+    aria-label={ai(
+      'Live detector view: input level against the noise gate, pick signal against pick sensitivity, and each detected pick',
+    )}
   ></canvas>
   <div class="below">
     <div class="legend">
-      <span><i class="sw" style:background="var(--accent)"></i>Level</span>
-      <span><i class="sw" style:background="#e76624"></i>Pick signal</span>
-      <span><i class="sw grey"></i>Under the noise gate (ignored)</span>
-      <span><i class="line"></i>Threshold</span>
-      <span><b>A2</b> note</span>
-      <span><b class="dim">same</b> part of the previous pick</span>
-      <span><b class="dim">?</b> pick, no clear pitch</span>
-      <span><b class="dim">A2~</b> note from a pitch change</span>
-      <span><i class="sw" style:background="var(--bad)"></i>Clipping</span>
+      <span><i class="sw" style:background="var(--accent)"></i>{ai('Level')}</span>
+      <span><i class="sw" style:background="#e76624"></i>{ai('Pick signal')}</span>
+      <span><i class="sw grey"></i>{ai('Under the noise gate (ignored)')}</span>
+      <span><i class="line"></i>{ai('Threshold')}</span>
+      <span><b>A2</b> {ai('note')}</span>
+      <span><b class="dim">{ai('same')}</b> {ai('part of the previous pick')}</span>
+      <span><b class="dim">?</b> {ai('pick, no clear pitch')}</span>
+      <span><b class="dim">A2~</b> {ai('note from a pitch change')}</span>
+      <span><i class="sw" style:background="var(--bad)"></i>{ai('Clipping')}</span>
     </div>
     <div class="right">
       <span class="readout num">
-        {#if hover}−{hover.ago.toFixed(2)} s · level {hover.level.toFixed(0)} dBFS · pick {hover.onset.toFixed(1)} dB{/if}
+        {#if hover}{ai(
+            `−${hover.ago.toFixed(2)} s · level ${hover.level.toFixed(0)} dBFS · pick ${hover.onset.toFixed(1)} dB`,
+          )}{/if}
       </span>
-      <button class="ghost" onclick={toggleFreeze}>{frozen ? 'Resume' : 'Freeze'}</button>
+      <button class="ghost" onclick={toggleFreeze}>{frozen ? ai('Resume') : ai('Freeze')}</button>
     </div>
   </div>
   {#if clipping}
     <p class="clip" role="alert">
-      ⚠ Clipping: the input is hitting full scale before it reaches NoteTrainer. Turn down the gain on your audio
-      interface (the input gain here comes after clipping and can't undo it).
+      {ai(
+        "⚠ Clipping: the input is hitting full scale before it reaches NoteTrainer. Turn down the gain on your audio interface (the input gain here comes after clipping and can't undo it).",
+      )}
     </p>
   {/if}
 </div>
@@ -408,7 +417,7 @@
   }
   .legend b.dim {
     color: var(--ink-2);
-    font-weight: 500;
+    font-weight: 400;
   }
   .sw {
     width: 10px;
