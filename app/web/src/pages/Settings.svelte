@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount, tick } from 'svelte';
-  import { fade } from 'svelte/transition';
+  import { fade, slide } from 'svelte/transition';
   import SettingsSection from '../components/SettingsSection.svelte';
   import SettingRow from '../components/SettingRow.svelte';
   import { audio, applyParams, defaultParams, startAudio, stopAudio } from '../lib/audio/engine.svelte';
@@ -14,7 +14,9 @@
     resetParams,
     setHelperPort,
     setInput,
+    setCustomHeat,
     setCustomTheme,
+    setHeatmap,
     setParam,
     setTheme,
     synced,
@@ -26,8 +28,8 @@
   import ThemePreview from '../components/ThemePreview.svelte';
   import ColorPicker from '../components/ColorPicker.svelte';
   import { midiName } from '../../../shared/theory';
-  import { DEFAULT_THEME, THEME_COLOR_KEYS, THEME_IDS, type ThemeColorKey } from '../../../shared/types';
-  import { THEMES, activeTheme, colorsOf, parseHex, shareLink } from '../lib/themes';
+  import { DEFAULT_THEME, HEAT_MAPS, THEME_COLOR_KEYS, THEME_IDS, type ThemeColorKey } from '../../../shared/types';
+  import { THEMES, activeTheme, colorsOf, heatAt, heatCss, parseHex, pickedTheme, shareLink } from '../lib/themes';
   import { AUTO_PAUSE_MAX_SEC, AUTO_PAUSE_MIN_SEC } from '../../../shared/types';
 
   let source = $state<'browser' | 'helper'>(local.input?.kind ?? 'browser');
@@ -105,6 +107,9 @@
   const gateMeta = meta('gateDb');
   const onsetMeta = meta('onsetDb');
 
+  let running = $derived(audio.status === 'running' && !!audio.info);
+  let liveOpen = $state(true);
+
   function setA4(v: number) {
     if (!Number.isFinite(v) || v < 400 || v > 480) return;
     updateSynced({ a4Hz: v });
@@ -128,7 +133,7 @@
     good: ai('correct'),
   };
   // The colors in use: Custom starts from whatever theme was picked last.
-  let custom = $derived(colorsOf(activeTheme(synced.settings)));
+  let custom = $derived(colorsOf(pickedTheme(synced.settings)));
   let customOn = $derived(synced.settings.theme === 'custom');
   let themeEl = $state<HTMLElement>();
 
@@ -156,6 +161,20 @@
     setCustomTheme({ ...custom, [k]: v });
   }
 
+  // Heatmap: the theme's, two or three colors of the user's (the middle one
+  // can be off), or a matplotlib colormap.
+  const HEAT_LABEL = { worst: ai('worst'), middle: ai('middle'), best: ai('best') };
+  let heatChoice = $derived(synced.settings.heatmap ?? 'theme');
+  let themeHeat = $derived(pickedTheme(synced.settings).heat);
+  let heat = $derived(activeTheme(synced.settings).heat);
+  let heatColors = $derived(heatChoice === 'custom' && 'colors' in heat ? heat.colors : null);
+  let hasMiddle = $derived(heatColors?.length === 3);
+  /** `n` colors that keep the heatmap looking as it does now. */
+  const colorsLike = (n: number) => Array.from({ length: n }, (_, i) => heatAt(heat, i / (n - 1)));
+  const setHeatColor = (i: number, v: string) => setCustomHeat(heatColors!.map((c, j) => (j === i ? v : c)));
+  /** Custom starts from the heatmap in use. */
+  const pickCustomHeat = () => heatChoice === 'custom' || setCustomHeat(colorsLike(3));
+
   async function copyLink() {
     const link = shareLink(custom);
     try {
@@ -174,7 +193,7 @@
     { id: 'group_live', title: ai('Live'), icon: 'M22 12h-4l-3 9L9 3l-3 9H2' },
     { id: 'group_detection', title: ai('Detection'), icon: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4' },
     { id: 'group_practice', title: ai('Practice'), icon: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
-    { id: 'group_theme', title: ai('Theme'), icon: 'M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.5 0 1.2-1.3 2.2-3 2.2zM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01' },
+    { id: 'group_appearance', title: 'Appearance', icon: 'M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.5 0 1.2-1.3 2.2-3 2.2zM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01' },
   ];
   const title = (id: string) => SECTIONS.find((s) => s.id === id)!.title;
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -196,6 +215,25 @@
   {#if defaults && overrides[m.key] !== undefined && overrides[m.key] !== defaults[m.key]}
     <span class="changed" title={ai(`Default ${defaults[m.key]}`)}>{ai('changed')}</span>
   {/if}
+{/snippet}
+
+{#snippet colorRow(label: string, v: string, set: (v: string) => void)}
+  <div class="color">
+    <span>{label}</span>
+    <input
+      type="text"
+      value={v}
+      maxlength="7"
+      spellcheck="false"
+      aria-label={ai(`${label} hex`)}
+      onchange={(e) => {
+        const h = parseHex(e.currentTarget.value);
+        if (h) set(h);
+        e.currentTarget.value = h ?? v;
+      }}
+    />
+    <ColorPicker value={v} {label} onchange={set} />
+  </div>
 {/snippet}
 
 {#snippet slider(m: ParamMeta)}
@@ -321,85 +359,92 @@
       </SettingRow>
     </SettingsSection>
 
-    <SettingsSection id="group_live" title={title('group_live')}>
-      {#if audio.status === 'running' && audio.info}
-        <SettingRow title={gainMeta.label} description={gainMeta.help}>
-          {#snippet badge()}{@render changedTag(gainMeta)}{/snippet}
-          {#snippet inputs()}{@render slider(gainMeta)}{/snippet}
-        </SettingRow>
-        <SettingRow description={ai('What the detector hears. Play a few notes, then set the two dashed lines.')}>
-          {#snippet full()}
-            <div class="live">
-              <div class="levels">
-                <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
-                <p class="muted num">{ai(`Level ${audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate`)}</p>
-              </div>
-              <dl class="num">
-                <dt>{ai('Last note')}</dt>
-                <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
-                <dt>{ai('Detector delay (pick → note)')}</dt>
-                <dd>{ai(`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
-                <dt>{ai('Delivery to page')}</dt>
-                <dd>{ai(`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
-                <dt>{ai('Input')}</dt>
-                <dd>
-                  {audio.info!.label} · {audio.info!.sampleRate} Hz{audio.info!.blockFrames ? ai(` · ${audio.info!.blockFrames} frames`) : ''}
-                  {audio.info!.inputLatencyMs != null ? ai(` · input latency ${audio.info!.inputLatencyMs.toFixed(1)} ms`) : ''}
-                </dd>
-                {#if audio.info!.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
-              </dl>
-            </div>
-            {#if defaults}
-              <Scope
-                sampleRate={audio.info!.sampleRate}
-                gateDb={value(gateMeta)}
-                onsetDb={value(onsetMeta)}
-                onGate={(v) => change(gateMeta, v)}
-                onOnset={(v) => change(onsetMeta, v)}
-              />
-            {/if}
-          {/snippet}
-        </SettingRow>
-      {:else if audio.status === 'error'}
-        <p class="error">{audio.error}</p>
-      {:else}
-        <p class="muted">{ai('Audio is off. Choose an input above.')}</p>
-      {/if}
-    </SettingsSection>
-
-    <SettingsSection id="group_detection" title={title('group_detection')}>
-      <SettingRow title={ai('Reset to defaults')}>
-        {#snippet description()}
-          {ai('Saved on this computer for')} {current ? (current.kind === 'browser' ? current.label : current.device) : ai('no input')}
-        {/snippet}
-        {#snippet inputs()}
-          <button onclick={() => { resetParams(current); void applyParams(); }}>{ai('Reset to defaults')}</button>
-        {/snippet}
-      </SettingRow>
-      {#if defaults}
-        {#each groups as g}
-          <h4 class="subgroup">{g}</h4>
-          {#each PARAM_META.filter((m) => m.group === g) as m}
+    <!-- One box for Live and Detection, so the readout can stay on screen while
+         the detection settings scroll under it. -->
+    <div>
+      <SettingsSection id="group_live" title={title('group_live')} bind:open={liveOpen} flush={running}>
+        {#if running}
+          {#each [gainMeta, gateMeta] as m}
             <SettingRow title={m.label} description={m.help}>
               {#snippet badge()}{@render changedTag(m)}{/snippet}
-              {#snippet inputs()}
-                {#if m.toggle}
-                  {@const on = value(m) >= 0.5}
-                  <div class="opts">
-                    <button aria-pressed={!on} onclick={() => change(m, 0)}>{ai('Off')}</button>
-                    <button aria-pressed={on} onclick={() => change(m, 1)}>{ai('On')}</button>
-                  </div>
-                {:else}
-                  {@render slider(m)}
-                {/if}
-              {/snippet}
+              {#snippet inputs()}{@render slider(m)}{/snippet}
             </SettingRow>
           {/each}
-        {/each}
-      {:else}
-        <p class="muted">{ai('Loading detector…')}</p>
+          <SettingRow description={ai('What the detector hears. Play a few notes, then set the two dashed lines.')} />
+        {:else if audio.status === 'error'}
+          <p class="error">{audio.error}</p>
+        {:else}
+          <p class="muted">{ai('Audio is off. Choose an input above.')}</p>
+        {/if}
+      </SettingsSection>
+      {#if running && liveOpen}
+        <div class="live-readout" transition:slide={{ duration: 125 }}>
+          <div class="live">
+            <div class="levels">
+              <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
+              <p class="muted num">{ai(`Level ${audio.levelDb.toFixed(0)} dBFS · yellow mark = noise gate`)}</p>
+            </div>
+            <dl class="num">
+              <dt>{ai('Last note')}</dt>
+              <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
+              <dt>{ai('Detector delay (pick → note)')}</dt>
+              <dd>{ai(`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+              <dt>{ai('Delivery to page')}</dt>
+              <dd>{ai(`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`)}</dd>
+              <dt>{ai('Input')}</dt>
+              <dd>
+                {audio.info!.label} · {audio.info!.sampleRate} Hz{audio.info!.blockFrames ? ai(` · ${audio.info!.blockFrames} frames`) : ''}
+                {audio.info!.inputLatencyMs != null ? ai(` · input latency ${audio.info!.inputLatencyMs.toFixed(1)} ms`) : ''}
+              </dd>
+              {#if audio.info!.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
+            </dl>
+          </div>
+          {#if defaults}
+            <Scope
+              sampleRate={audio.info!.sampleRate}
+              gateDb={value(gateMeta)}
+              onsetDb={value(onsetMeta)}
+              onGate={(v) => change(gateMeta, v)}
+              onOnset={(v) => change(onsetMeta, v)}
+            />
+          {/if}
+        </div>
       {/if}
-    </SettingsSection>
+
+      <SettingsSection id="group_detection" title={title('group_detection')}>
+        <SettingRow title={ai('Reset to defaults')}>
+          {#snippet description()}
+            {ai('Saved on this computer for')} {current ? (current.kind === 'browser' ? current.label : current.device) : ai('no input')}
+          {/snippet}
+          {#snippet inputs()}
+            <button onclick={() => { resetParams(current); void applyParams(); }}>{ai('Reset to defaults')}</button>
+          {/snippet}
+        </SettingRow>
+        {#if defaults}
+          {#each groups as g}
+            <h4 class="subgroup">{g}</h4>
+            {#each PARAM_META.filter((m) => m.group === g) as m}
+              <SettingRow title={m.label} description={m.help}>
+                {#snippet badge()}{@render changedTag(m)}{/snippet}
+                {#snippet inputs()}
+                  {#if m.toggle}
+                    {@const on = value(m) >= 0.5}
+                    <div class="opts">
+                      <button aria-pressed={!on} onclick={() => change(m, 0)}>{ai('Off')}</button>
+                      <button aria-pressed={on} onclick={() => change(m, 1)}>{ai('On')}</button>
+                    </div>
+                  {:else}
+                    {@render slider(m)}
+                  {/if}
+                {/snippet}
+              </SettingRow>
+            {/each}
+          {/each}
+        {:else}
+          <p class="muted">{ai('Loading detector…')}</p>
+        {/if}
+      </SettingsSection>
+    </div>
 
     <SettingsSection id="group_practice" title={title('group_practice')}>
       <SettingRow title={ai('Tuning reference')} description={ai('Follows your account')}>
@@ -450,10 +495,11 @@
       </SettingRow>
     </SettingsSection>
 
-    <SettingsSection id="group_theme" title={title('group_theme')}>
+    <SettingsSection id="group_appearance" title={title('group_appearance')}>
       <div bind:this={themeEl}>
         <SettingRow title={ai('Theme')} description={ai('Follows your account')}>
           {#snippet full()}
+            <div class="theme-preview"><ThemePreview /></div>
             <div class="themes" role="group" aria-label={ai('Theme')}>
               {#each THEME_IDS as id}
                 {@const t = THEMES[id]}
@@ -490,25 +536,9 @@
               <div class="editor" in:fade={{ duration: 125 }}>
                 <div class="colors">
                   {#each THEME_COLOR_KEYS as k}
-                    <div class="color">
-                      <span>{COLOR_LABEL[k]}</span>
-                      <input
-                        type="text"
-                        value={custom[k]}
-                        maxlength="7"
-                        spellcheck="false"
-                        aria-label={ai(`${COLOR_LABEL[k]} hex`)}
-                        onchange={(e) => {
-                          const v = parseHex(e.currentTarget.value);
-                          if (v) setColor(k, v);
-                          e.currentTarget.value = v ?? custom[k];
-                        }}
-                      />
-                      <ColorPicker value={custom[k]} label={COLOR_LABEL[k]} onchange={(v) => setColor(k, v)} />
-                    </div>
+                    {@render colorRow(COLOR_LABEL[k], custom[k], (v) => setColor(k, v))}
                   {/each}
                 </div>
-                <ThemePreview />
                 <div class="actions">
                   <div class="opts" role="group" aria-label={ai('Load preset')}>
                     {#each THEME_IDS as id}
@@ -526,6 +556,56 @@
           {/snippet}
         </SettingRow>
       </div>
+      <SettingRow title="Heatmap">
+        {#snippet full()}
+          <div class="heat">
+            <div class="opts" role="group" aria-label="Heatmap">
+              <button aria-pressed={heatChoice === 'theme'} onclick={() => setHeatmap('theme')}>
+                Match Theme<i class="ramp" style:background={heatCss(themeHeat)}></i>
+              </button>
+              <button aria-pressed={heatChoice === 'custom'} onclick={pickCustomHeat}>
+                Custom<i class="ramp" style:background={heatCss(heatColors ? heat : { colors: colorsLike(3) })}></i>
+              </button>
+              {#each HEAT_MAPS as m}
+                <button aria-pressed={heatChoice === m} onclick={() => setHeatmap(m)}>
+                  {m}<i class="ramp" style:background={heatCss({ map: m })}></i>
+                </button>
+              {/each}
+            </div>
+            {#if heatColors}
+              {@const last = heatColors.length - 1}
+              <div class="heat-custom" in:fade={{ duration: 125 }}>
+                <div class="heat-bar">
+                  <span class="strip" style:background={heatCss(heat, 17)}></span>
+                  <div class="end">
+                    <ColorPicker value={heatColors[0]} label={HEAT_LABEL.worst} align="left" onchange={(v) => setHeatColor(0, v)} />
+                  </div>
+                  <div class="mid">
+                    {#if hasMiddle}
+                      <ColorPicker value={heatColors[1]} label={HEAT_LABEL.middle} align="center" onchange={(v) => setHeatColor(1, v)} />
+                    {:else}
+                      <span class="off"></span>
+                    {/if}
+                  </div>
+                  <div class="end">
+                    <ColorPicker value={heatColors[last]} label={HEAT_LABEL.best} onchange={(v) => setHeatColor(last, v)} />
+                  </div>
+                </div>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    class="switch"
+                    checked={hasMiddle}
+                    onchange={(e) => setCustomHeat(e.currentTarget.checked ? colorsLike(3) : [heatColors[0], heatColors[last]])}
+                  />
+                  {ai('Middle')}
+                </label>
+              </div>
+            {/if}
+          </div>
+        {/snippet}
+      </SettingRow>
     </SettingsSection>
   </div>
 </div>
@@ -621,6 +701,22 @@
     margin: 0 0 0.5rem;
   }
 
+  /* Stays at the top of the screen while the detection settings scroll under
+     it, when the screen is tall enough to leave room for them. Margins: the
+     gap between settings above, a section's end space below. */
+  .live-readout {
+    margin-block: 2rem 6rem;
+    background: var(--bg-color);
+  }
+  @media (min-height: 760px) {
+    .live-readout {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding-block: 1rem;
+      margin-block: 1rem 5rem;
+    }
+  }
   .live {
     display: grid;
     grid-template-columns: minmax(300px, 420px) 1fr;
@@ -651,11 +747,14 @@
 
   /* Theme buttons wear their own theme's colors (doubled class: beats the
      global button and pressed styles), ringed in its main color when picked. */
+  .theme-preview {
+    margin-top: 0.5rem;
+  }
   .themes {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
     gap: 0.5rem;
-    margin-top: 0.5rem;
+    margin-top: 1rem;
   }
   .theme.theme {
     display: grid;
@@ -737,6 +836,117 @@
   }
   .color input[type='text'] {
     width: 100%;
+  }
+  .heat {
+    display: grid;
+    gap: 1rem;
+  }
+  /* Buttons as wide as their names, sharing out the rest of the row. */
+  .heat .opts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .heat .opts button {
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0.35em;
+    white-space: nowrap;
+  }
+  .ramp {
+    display: block;
+    width: 100%;
+    height: 0.35rem;
+    border-radius: 999px;
+  }
+  /* Custom heatmap: the whole gradient, with its colors' squares at the ends and middle. */
+  .heat-custom {
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+  }
+  .heat-bar {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.25rem 1fr 2.25rem;
+    align-items: center;
+    width: 100%;
+  }
+  /* The gradient runs behind the squares, through their middles. */
+  .strip {
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 1rem;
+    transform: translateY(-50%);
+    border-radius: 999px;
+  }
+  .heat-bar > div {
+    position: relative;
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .heat-bar .mid {
+    justify-self: center;
+  }
+  .heat-bar :global(.swatch) {
+    box-sizing: border-box;
+    height: 2.25rem;
+    min-height: 0;
+    box-shadow: 0 0 0 0.15rem var(--bg-color);
+  }
+  .heat-bar :global(.swatch:hover),
+  .heat-bar :global(.swatch[aria-expanded='true']) {
+    box-shadow:
+      0 0 0 0.15rem var(--bg-color),
+      0 0 0 0.3rem var(--sub-color);
+  }
+  .off {
+    display: block;
+    height: 100%;
+    box-sizing: border-box;
+    border: 2px dashed var(--sub-color);
+    border-radius: var(--roundness);
+  }
+  /* An on/off switch drawn over a checkbox (as on the fretboard page). */
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--sub-color);
+    cursor: pointer;
+  }
+  .switch {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 2rem;
+    height: 1.1rem;
+    margin: 0;
+    padding: 0;
+    border-radius: 999px;
+    background: var(--sub-alt-color);
+    cursor: pointer;
+    transition: background 0.125s;
+  }
+  .switch::before {
+    content: '';
+    position: absolute;
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
+    background: var(--sub-color);
+    transition:
+      transform 0.125s,
+      background 0.125s;
+  }
+  .switch:checked {
+    background: var(--main-color);
+  }
+  .switch:checked::before {
+    transform: translateX(0.9rem);
+    background: var(--bg-color);
   }
   .actions {
     display: grid;

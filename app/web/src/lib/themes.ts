@@ -1,24 +1,35 @@
 // Color themes. Each theme is seven of the eight colors a Monkeytype theme has
 // (background, main accent, caret, sub text, sub-alt surface, text, error; no
 // extra error color) plus `good`,
-// the color of a right answer. app.css maps the app's own color names onto
-// these; nothing else in the app picks colors.
+// the color of a right answer, and `heat`, the fretboard heatmap's gradient
+// (which the Heatmap setting can swap for another). app.css maps the app's
+// own color names onto these; nothing else in the app picks colors.
 
 import {
   DEFAULT_THEME,
   THEME_COLOR_KEYS,
+  isHeatColors,
+  isHeatMap,
   isThemeColors,
   isThemeId,
+  type HeatMap,
   type SyncedSettings,
   type ThemeColors,
   type ThemeId,
 } from '../../../shared/types';
 import { ai } from '../../../shared/ai';
 
+/**
+ * The fretboard heatmap's colors, worst to best: two or three colors blended,
+ * or a matplotlib colormap (its bright end is best).
+ */
+export type HeatGradient = { colors: string[] } | { map: HeatMap };
+
 export interface Theme extends ThemeColors {
   name: string;
   /** Light themes need a different color-scheme for form controls and scrollbars. */
   light: boolean;
+  heat: HeatGradient;
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
@@ -34,6 +45,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#d1d0c5',
     error: '#ca4754',
     good: '#e2b714',
+    heat: { colors: ['#4b483b', '#e2b714'] },
   },
   // Monkeytype's "modern ink" with its reds and white swapped for the Fender
   // logo's red (#ef382a, PMS Bright Red C) and white.
@@ -48,6 +60,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#000000',
     error: '#ef382a',
     good: '#000000',
+    heat: { colors: ['#ffe3de', '#ef382a'] },
   },
   // Gibson's colors: black, white, metallic gold (PMS 871) and Heritage Cherry.
   pickled_onion: {
@@ -61,6 +74,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#ffffff',
     error: '#ff3200',
     good: '#86764e',
+    heat: { colors: ['#292621', '#86764e'] },
   },
   // John Mayer, Sob Rock: the teal wall, the lettering's cream face and plum
   // shadow, the lavender pennants, hot pink stripes and coral rule.
@@ -75,6 +89,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#3d2342',
     error: '#e0547c',
     good: '#fbf7ea',
+    heat: { colors: ['#8ab1b8', '#fbf7ea'] },
   },
   // Paramore, After Laughter: the pink at the top of the wall, the black and
   // white of the type, the yellow block as surfaces (yellow or white text on
@@ -90,6 +105,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#0d1011',
     error: '#c92a1a',
     good: '#fefefe',
+    heat: { colors: ['#b68ead', '#0d1011'] },
   },
   // Pure black and the teals of a glowing, smeared face, nothing else.
   lost_weekend: {
@@ -103,6 +119,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#9be0e1',
     error: '#ffffff',
     good: '#3abbb9',
+    heat: { colors: ['#010707', '#3abbb9'] },
   },
   // Phoenix, Wolfgang Amadeus Phoenix: pink paper, the black banner, the red
   // and blue bombs, the white paper edge.
@@ -117,6 +134,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#020202',
     error: '#c10928',
     good: '#2363c6',
+    heat: { colors: ['#f5a3b3', '#c10928'] },
   },
   // Cannonball Adderley, Somethin' Else (Blue Note 1595): black, the white
   // title, the green leader's name and the blue sidemen. The cover has no red,
@@ -132,25 +150,41 @@ export const THEMES: Record<ThemeId, Theme> = {
     text: '#f5f7f1',
     error: '#e0473a',
     good: '#adc43f',
+    heat: { colors: ['#081219', '#0282c0'] },
   },
 };
 
 export const themeOf = (id: unknown): Theme => THEMES[isThemeId(id) ? id : DEFAULT_THEME];
 
 /** Just the colors of a theme. */
-export const colorsOf = (t: Theme): ThemeColors =>
+export const colorsOf = (t: ThemeColors): ThemeColors =>
   Object.fromEntries(THEME_COLOR_KEYS.map((k) => [k, t[k]])) as ThemeColors;
 
-/** The user's own colors as a theme: light when black text reads better than white on its background. */
+/**
+ * The user's own colors as a theme: light when black text reads better than
+ * white on its background. Its heatmap runs from near the background to the
+ * main color, as the presets' do.
+ */
 export const customTheme = (c: ThemeColors): Theme => ({
-  ...c,
+  ...colorsOf(c),
   name: ai('Custom'),
   light: contrast(c.bg, '#000000') > contrast(c.bg, '#ffffff'),
+  heat: { colors: [mix(c.bg, c.main, 0.16), c.main] },
 });
 
-/** The theme the settings pick (a custom choice with no saved colors falls back to the default). */
-export const activeTheme = (s: Pick<SyncedSettings, 'theme' | 'customTheme'>): Theme =>
+type ThemeSettings = Pick<SyncedSettings, 'theme' | 'customTheme' | 'heatmap' | 'customHeat'>;
+
+/** The theme the settings pick, with its own heatmap (a custom choice with no saved colors falls back to the default). */
+export const pickedTheme = (s: ThemeSettings): Theme =>
   s.theme === 'custom' && s.customTheme ? customTheme(s.customTheme) : themeOf(s.theme);
+
+/** The picked theme with the heatmap the settings pick (custom with no saved colors: the theme's). */
+export function activeTheme(s: ThemeSettings): Theme {
+  const t = pickedTheme(s);
+  if (isHeatMap(s.heatmap)) return { ...t, heat: { map: s.heatmap } };
+  if (s.heatmap === 'custom' && isHeatColors(s.customHeat)) return { ...t, heat: { colors: s.customHeat } };
+  return t;
+}
 
 // --- Sharing ---------------------------------------------------------------
 // A custom theme travels in a link as ?theme=323437-e2b714-..., the colors in
@@ -204,13 +238,36 @@ export function hslToHex(h: number, s: number, l: number): string {
 }
 
 // --- Heat ramp -------------------------------------------------------------
-// The fretboard colors squares on a 7-step ramp from the main color (fast,
-// accurate) to near the background (slow, missed), so the brightest squares
-// are the best ones in every theme. Mixed in OKLab, like CSS color-mix(in oklab).
+// The fretboard colors squares on a 7-step ramp taken from the theme's heat
+// gradient. The presets run from near the background (slow, missed) to the
+// main color (fast, accurate). Two or three colors are blended in OKLab, like
+// CSS color-mix(in oklab); a colormap in sRGB, as matplotlib does.
 
 export const HEAT_STEPS = 7;
-/** How far each step is mixed from the background toward the main color, fast/accurate first. */
-const HEAT_MIX = [1, 0.86, 0.72, 0.58, 0.44, 0.3, 0.16];
+
+/** Each colormap at 17 evenly spaced points of matplotlib's 256, dark to bright. */
+const MAP_STOPS: Record<HeatMap, string[]> = {
+  viridis: [
+    '#440154', '#48186a', '#472d7b', '#424086', '#3b528b', '#33638d', '#2c728e', '#26828e', '#21918c',
+    '#1f9f88', '#27ad81', '#3dbc74', '#5cc863', '#81d34d', '#aadc32', '#d5e21a', '#fde725',
+  ],
+  plasma: [
+    '#0d0887', '#310597', '#4c02a1', '#6600a7', '#7e03a8', '#9511a1', '#aa2395', '#bc3587', '#cc4778',
+    '#d9586a', '#e56b5d', '#f07f4f', '#f89441', '#fdab33', '#fdc328', '#f9dd25', '#f0f921',
+  ],
+  inferno: [
+    '#000004', '#0b0724', '#210c4a', '#3d0965', '#57106e', '#71196e', '#8a226a', '#a32c61', '#bc3754',
+    '#d04545', '#e35933', '#f1711f', '#f98c0a', '#fcaa0f', '#f9c932', '#f2e865', '#fcffa4',
+  ],
+  magma: [
+    '#000004', '#0a0822', '#1d1147', '#36106b', '#51127c', '#6a1c81', '#832681', '#9c2e7f', '#b73779',
+    '#cf4070', '#e55064', '#f4695c', '#fb8761', '#fea571', '#fec287', '#fde0a1', '#fcfdbf',
+  ],
+  cividis: [
+    '#00224e', '#002e6a', '#1a386f', '#32436d', '#434e6c', '#535a6d', '#61656f', '#6f7073', '#7d7c78',
+    '#8b8778', '#9a9376', '#aaa073', '#bbad6d', '#ccba64', '#ddc858', '#efd748', '#fee838',
+  ],
+};
 
 type Rgb = [number, number, number];
 const hex = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as Rgb;
@@ -263,8 +320,22 @@ export interface Heat {
   bgInk: boolean[];
 }
 
+/** The gradient's color at `p`, 0 (worst) to 1 (best). */
+export function heatAt(h: HeatGradient, p: number): string {
+  const stops = 'map' in h ? MAP_STOPS[h.map] : h.colors;
+  const x = Math.min(1, Math.max(0, p)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(x));
+  if (!('map' in h)) return mix(stops[i], stops[i + 1], x - i);
+  const [a, b] = [hex(stops[i]), hex(stops[i + 1])];
+  return toHex([0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * (x - i)) as Rgb);
+}
+
+/** The gradient as a CSS background, worst on the left. */
+export const heatCss = (h: HeatGradient, n = 9) =>
+  `linear-gradient(to right, ${Array.from({ length: n }, (_, i) => heatAt(h, i / (n - 1))).join(', ')})`;
+
 export function heatOf(t: Theme): Heat {
-  const fills = HEAT_MIX.map((p) => mix(t.bg, t.main, p));
+  const fills = Array.from({ length: HEAT_STEPS }, (_, i) => heatAt(t.heat, 1 - i / (HEAT_STEPS - 1)));
   return { fills, bgInk: fills.map((f) => contrast(f, t.bg) > contrast(f, t.text)) };
 }
 

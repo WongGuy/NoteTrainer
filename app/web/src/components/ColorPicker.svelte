@@ -8,7 +8,18 @@
   import { hexToHsl, hexToRgb, hslToHex, rgbToHex, type Hsl, type Rgb255 } from '../lib/themes';
   import { local, setColorModel, type ColorModel } from '../lib/settings.svelte';
 
-  let { value, label, onchange }: { value: string; label: string; onchange: (hex: string) => void } = $props();
+  let {
+    value,
+    label,
+    onchange,
+    align = 'right',
+  }: {
+    value: string;
+    label: string;
+    onchange: (hex: string) => void;
+    /** Which edge of the swatch the sliders line up with (center: under its middle). */
+    align?: 'left' | 'center' | 'right';
+  } = $props();
 
   let open = $state(false);
   let hsl = $state<Hsl>(untrack(() => hexToHsl(value)));
@@ -134,7 +145,7 @@
     onclick={() => (open = !open)}
   ></button>
   {#if open}
-    <div class="pop" role="group" aria-label={label} transition:fade={{ duration: 100 }}>
+    <div class="pop {align}" role="group" aria-label={label} transition:fade={{ duration: 100 }}>
       <div class="models">
         {#each MODELS as m}
           <button class:sel={local.colorModel === m.id} aria-pressed={local.colorModel === m.id} onclick={() => setColorModel(m.id)}
@@ -203,6 +214,15 @@
     border-radius: var(--roundness);
     background: var(--sub-alt-color);
     box-shadow: 0 0 0 6px var(--bg-color);
+  }
+  .pop.left {
+    right: auto;
+    left: 0;
+  }
+  .pop.center {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
   }
   /* A bar of two choices, the chosen one in the main color. */
   .models {

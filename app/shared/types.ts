@@ -126,6 +126,10 @@ export interface SyncedSettings {
   theme?: ThemeChoice;
   /** The user's own colors, used when `theme` is 'custom'. */
   customTheme?: ThemeColors;
+  /** Added later: older saved settings leave it out (the theme's heatmap applies). */
+  heatmap?: HeatmapChoice;
+  /** The user's own heatmap colors, used when `heatmap` is 'custom'. */
+  customHeat?: string[];
 }
 
 /** Color themes (their colors live in web/src/lib/themes.ts). */
@@ -158,6 +162,18 @@ export function isThemeColors(v: unknown): v is ThemeColors {
   const keys = Object.keys(c).filter((k) => k !== 'errorExtra');
   return keys.length === THEME_COLOR_KEYS.length && THEME_COLOR_KEYS.every((k) => isHexColor(c[k]));
 }
+
+/** Matplotlib's perceptually uniform sequential colormaps. */
+export const HEAT_MAPS = ['viridis', 'plasma', 'inferno', 'magma', 'cividis'] as const;
+export type HeatMap = (typeof HEAT_MAPS)[number];
+export const isHeatMap = (v: unknown): v is HeatMap => (HEAT_MAPS as readonly unknown[]).includes(v);
+
+/** The fretboard heatmap: the theme's own, the user's colors (`customHeat`), or a colormap. */
+export type HeatmapChoice = 'theme' | 'custom' | HeatMap;
+export const isHeatmapChoice = (v: unknown): v is HeatmapChoice => v === 'theme' || v === 'custom' || isHeatMap(v);
+/** Two or three colors, worst to best. */
+export const isHeatColors = (v: unknown): v is string[] =>
+  Array.isArray(v) && (v.length === 2 || v.length === 3) && v.every(isHexColor);
 
 export const AUTO_PAUSE_MIN_SEC = 2;
 export const AUTO_PAUSE_MAX_SEC = 60;

@@ -6,7 +6,7 @@ import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, toSpelling } from '../../../shared/fretboard';
-import { DEFAULT_SYNCED, fretCount, type SyncedSettings, type ThemeChoice, type ThemeColors } from '../../../shared/types';
+import { DEFAULT_SYNCED, fretCount, type HeatmapChoice, type SyncedSettings, type ThemeChoice, type ThemeColors } from '../../../shared/types';
 import { activeTheme, applyTheme, parseShared } from './themes';
 
 export type InputSelection =
@@ -93,6 +93,15 @@ export function setCustomTheme(customTheme: ThemeColors) {
   updateSynced({ theme: 'custom', customTheme });
 }
 
+export function setHeatmap(heatmap: HeatmapChoice) {
+  updateSynced({ heatmap });
+}
+
+/** Use these colors (worst to best) as the custom heatmap (and switch to it). */
+export function setCustomHeat(customHeat: string[]) {
+  updateSynced({ heatmap: 'custom', customHeat });
+}
+
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function updateSynced(patch: Partial<SyncedSettings>) {
@@ -136,11 +145,13 @@ async function pushSynced() {
 export async function loadSynced(preferServer = false) {
   const res = await api<{ settings: SyncedSettings | null; updatedAt: number }>('GET', '/api/settings');
   if (res.settings && (preferServer || res.updatedAt >= synced.updatedAt)) {
-    // An account saved before themes existed keeps the theme in use here.
+    // An account saved before themes (or heatmaps) existed keeps the ones in use here.
     synced.settings = withDefaults({
       ...res.settings,
       theme: res.settings.theme ?? synced.settings.theme,
       customTheme: res.settings.customTheme ?? synced.settings.customTheme,
+      heatmap: res.settings.heatmap ?? synced.settings.heatmap,
+      customHeat: res.settings.customHeat ?? synced.settings.customHeat,
     });
     synced.updatedAt = res.updatedAt;
     save('nt.synced', synced.settings);
@@ -153,15 +164,16 @@ export async function loadSynced(preferServer = false) {
 
 /**
  * Forget account-specific data on this computer when signing out. The theme
- * stays: the page shouldn't change color under the user as they sign out.
+ * and heatmap stay: the page shouldn't change color under the user as they
+ * sign out.
  */
 export function clearSyncedCache() {
-  const { theme, customTheme } = synced.settings;
-  const kept = { ...(theme && { theme }), ...(customTheme && { customTheme }) };
+  const { theme, customTheme, heatmap, customHeat } = synced.settings;
+  const kept = Object.fromEntries(Object.entries({ theme, customTheme, heatmap, customHeat }).filter(([, v]) => v !== undefined));
   synced.settings = { ...DEFAULT_SYNCED, ...kept };
   synced.updatedAt = 0;
   localStorage.removeItem('nt.syncedAt');
-  if (theme || customTheme) save('nt.synced', kept);
+  if (Object.keys(kept).length) save('nt.synced', kept);
   else localStorage.removeItem('nt.synced');
 }
 

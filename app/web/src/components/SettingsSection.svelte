@@ -4,8 +4,20 @@
   import type { Snippet } from 'svelte';
   import { slide } from 'svelte/transition';
 
-  let { id, title, children }: { id: string; title: string; children: Snippet } = $props();
-  let open = $state(true);
+  let {
+    id,
+    title,
+    children,
+    open = $bindable(true),
+    flush = false,
+  }: {
+    id: string;
+    title: string;
+    children: Snippet;
+    open?: boolean;
+    /** No space after the settings: the page puts more of this group right after it. */
+    flush?: boolean;
+  } = $props();
 </script>
 
 <section class="group" {id}>
@@ -16,7 +28,7 @@
   {#if open}
     <div class="body" transition:slide={{ duration: 125 }}>
       {@render children()}
-      <div class="spacer"></div>
+      {#if !flush}<div class="spacer"></div>{/if}
     </div>
   {/if}
 </section>

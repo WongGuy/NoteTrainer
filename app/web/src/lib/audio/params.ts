@@ -43,7 +43,7 @@ export interface ParamMeta {
 export const PARAM_META: ParamMeta[] = [
   { key: 'inputGainDb', group: 'Input', label: ai('Input gain'), unit: 'dB', min: -24, max: 36, step: 0.5,
     help: ai('Boosts or cuts the signal before detection (the level meter and the noise gate are after it). If the input clips, turn down the gain on your audio interface instead: clipping happens before this.') },
-  { key: 'gateDb', group: 'Picks', label: ai('Noise gate'), unit: 'dBFS', min: -100, max: 0, step: 1,
+  { key: 'gateDb', group: 'Input', label: ai('Noise gate'), unit: 'dBFS', min: -100, max: 0, step: 1,
     help: ai('Sounds quieter than this are ignored. Set it above the hiss and handling noise between notes (the grey part of the level trace), below your softest notes.') },
   { key: 'onsetDb', group: 'Picks', label: ai('Pick sensitivity'), unit: 'dB', min: 0.5, max: 20, step: 0.5,
     help: ai('How sharply the level must jump to count as a pick (the yellow line in the pick trace). Lower catches softer picks but risks double counts.') },

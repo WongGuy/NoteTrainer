@@ -23,6 +23,8 @@ import {
   isDrillMode,
   isFretboardConfig,
   isThemeChoice,
+  isHeatColors,
+  isHeatmapChoice,
   isThemeColors,
   isToneOrder,
   type AttemptRecord,
@@ -226,7 +228,9 @@ function validSettings(s: unknown): s is SyncedSettings {
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
     (v.fretboard === undefined || isFretboardConfig(v.fretboard)) &&
     (v.theme === undefined || isThemeChoice(v.theme)) &&
-    (v.customTheme === undefined || isThemeColors(v.customTheme))
+    (v.customTheme === undefined || isThemeColors(v.customTheme)) &&
+    (v.heatmap === undefined || isHeatmapChoice(v.heatmap)) &&
+    (v.customHeat === undefined || isHeatColors(v.customHeat))
   );
 }
 

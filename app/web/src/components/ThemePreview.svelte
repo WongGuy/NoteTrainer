@@ -1,6 +1,6 @@
 <script lang="ts">
-  // A still life of the app's parts in the current colors, for the custom theme
-  // editor: a corner of the real fretboard, the real note lane, a chart and a few
+  // A still life of the app's parts in the current colors, above the theme
+  // choices in Settings: a corner of the real fretboard, the real note lane, a chart and a few
   // controls. They read the same theme variables as everywhere else, so the
   // preview follows every color change as it happens; nothing in it can be used.
   // The chart and controls copy RoundResults and the pages' styles, so keep them

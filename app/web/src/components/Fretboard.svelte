@@ -92,8 +92,7 @@
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
   const sy = (s: number) => TOP + (s - 1) * ROW_H;
 
-  // The theme's heat ramp (lib/themes.ts), from the main color toward the
-  // background: the brighter and more saturated, the faster / more accurate.
+  // The theme's heat ramp (lib/themes.ts), fast / accurate first.
   const STEPS = Array.from({ length: HEAT_STEPS }, (_, i) => `var(--heat-${i})`);
   /** Per step: text on it in the background color (otherwise the text color). */
   let BG_INK = $derived(heatOf(activeTheme(synced.settings)).bgInk);
