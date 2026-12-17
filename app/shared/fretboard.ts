@@ -253,6 +253,12 @@ export function drillPitchClasses(box: FretBox, spelling: Spelling, tuning: read
 
 export const STATS_WINDOW = 30;
 
+/**
+ * Tries a name needs before its square counts as filled in: drawn solid on the
+ * board, and weighted by its stats alone in the bag (see spelledCounts).
+ */
+export const FILL_TRIES = 20;
+
 /** One answered target, reduced to what the fretboard needs. */
 export interface FretTry {
   string: number;
@@ -376,13 +382,13 @@ function countsFromWeights(
   weight: ReadonlyMap<number, number>,
   perNote: number,
   lastPc: number | null,
+  floor: ReadonlyMap<number, number> = new Map(),
 ): Map<number, number> {
   const total = perNote * pcs.length;
   const sum = pcs.reduce((s, pc) => s + weight.get(pc)!, 0);
-  return capForNoRepeats(
-    new Map(pcs.map((pc) => [pc, Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round((total * weight.get(pc)!) / sum)))])),
-    lastPc,
-  );
+  const copies = (pc: number) =>
+    Math.min(MAX_COPIES, Math.max(MIN_COPIES, floor.get(pc) ?? 0, Math.round((total * weight.get(pc)!) / sum)));
+  return capForNoRepeats(new Map(pcs.map((pc) => [pc, copies(pc)])), lastPc);
 }
 
 /** Every bag, by pitch class: each note gets copies in proportion to its need weight (see needWeights). */
@@ -402,6 +408,12 @@ export function weightedCounts(
  * asked both ways takes the same share as a natural), then its copies are split
  * between those names by weight, each name keeping at least one copy when there
  * are two or more. A single copy goes to one name at random, by weight.
+ *
+ * A name with fewer than FILL_TRIES tries gets at least the average copies per
+ * name (the bag's usual size over the number of names), so every square fills
+ * in at about the same pace. Its pitch class grows to make room, so the other
+ * name keeps its own share; only a pitch class at its limit (MAX_COPIES, or
+ * the no-repeat cap) takes the copies from the other name, down to one.
  */
 export function spelledCounts(
   names: readonly string[],
@@ -417,34 +429,67 @@ export function spelledCounts(
     byPc.set(pc, [...(byPc.get(pc) ?? []), n]);
   }
   const pcWeight = new Map([...byPc].map(([pc, ns]) => [pc, ns.reduce((s, n) => s + weight.get(n)!, 0) / ns.length]));
+  const fill = Math.max(MIN_COPIES, Math.round((perNote * byPc.size) / names.length));
+  const floor = (n: string) => ((stats.get(n)?.n ?? 0) < FILL_TRIES ? fill : MIN_COPIES);
+  // Each name's share of its pitch class's usual copies, raised to its floor.
+  const pcSum = [...pcWeight.values()].reduce((s, w) => s + w, 0);
+  const pcFloor = new Map(
+    [...byPc].map(([pc, ns]) => {
+      const usual = Math.round((perNote * byPc.size * pcWeight.get(pc)!) / pcSum);
+      const nsSum = ns.reduce((s, n) => s + weight.get(n)!, 0);
+      return [pc, ns.reduce((s, n) => s + Math.max(floor(n), Math.round((usual * weight.get(n)!) / nsSum)), 0)];
+    }),
+  );
   const out = new Map<string, number>();
-  for (const [pc, copies] of countsFromWeights([...byPc.keys()], pcWeight, perNote, lastPc)) {
+  for (const [pc, copies] of countsFromWeights([...byPc.keys()], pcWeight, perNote, lastPc, pcFloor)) {
     const ns = byPc.get(pc)!;
     if (ns.length === 1) {
       out.set(ns[0], copies);
       continue;
     }
-    const sum = ns.reduce((s, n) => s + weight.get(n)!, 0);
-    if (copies < ns.length) {
-      // Too few copies for every name: hand them out at random, by weight.
-      for (const n of ns) out.set(n, 0);
-      for (let i = 0; i < copies; i++) {
-        let r = rng() * sum;
-        const pick = ns.find((n) => (r -= weight.get(n)!) < 0) ?? ns[ns.length - 1];
-        out.set(pick, out.get(pick)! + 1);
+    splitByWeight(ns, copies, weight, out, rng);
+    // Names still filling in: top up to their floor from the name with the most to spare.
+    for (const n of ns) {
+      while (out.get(n)! < floor(n)) {
+        const donor = ns
+          .filter((m) => m !== n && out.get(m)! > floor(m))
+          .sort((a, b) => out.get(b)! - floor(b) - (out.get(a)! - floor(a)))[0];
+        if (!donor) break;
+        out.set(donor, out.get(donor)! - 1);
+        out.set(n, out.get(n)! + 1);
       }
-      continue;
     }
-    let left = copies;
-    ns.forEach((n, i) => {
-      const rest = ns.length - 1 - i;
-      const share = i === ns.length - 1 ? left : Math.round((copies * weight.get(n)!) / sum);
-      const c = Math.min(left - rest, Math.max(1, share));
-      out.set(n, c);
-      left -= c;
-    });
   }
   return out;
+}
+
+/** A pitch class's copies split between its names by weight (see spelledCounts). */
+function splitByWeight(
+  ns: readonly string[],
+  copies: number,
+  weight: ReadonlyMap<string, number>,
+  out: Map<string, number>,
+  rng: () => number,
+): void {
+  const sum = ns.reduce((s, n) => s + weight.get(n)!, 0);
+  if (copies < ns.length) {
+    // Too few copies for every name: hand them out at random, by weight.
+    for (const n of ns) out.set(n, 0);
+    for (let i = 0; i < copies; i++) {
+      let r = rng() * sum;
+      const pick = ns.find((n) => (r -= weight.get(n)!) < 0) ?? ns[ns.length - 1];
+      out.set(pick, out.get(pick)! + 1);
+    }
+    return;
+  }
+  let left = copies;
+  ns.forEach((n, i) => {
+    const rest = ns.length - 1 - i;
+    const share = i === ns.length - 1 ? left : Math.round((copies * weight.get(n)!) / sum);
+    const c = Math.min(left - rest, Math.max(1, share));
+    out.set(n, c);
+    left -= c;
+  });
 }
 
 /**

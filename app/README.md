@@ -33,12 +33,15 @@ rounds:
   made, so it can never run into a corner. **Go again** keeps the bag's size
   but gives each note 1 to 8 copies, in proportion to its average time relative
   to the other notes, raised by its error rate (a note missed half the time
-  counts double). Notes never tried count as weak. No note may hold more than
+  counts double). Notes never tried count as weak. A note name with fewer than
+  20 tries keeps at least the average number of copies per name, so every
+  square fills in at about the same pace. No note may hold more than
   about half the bag, so a repeat-free order always exists (a box with a single
   note is the one exception).
 - Each square shows its speed (notes per minute, from its average time) and
   accuracy over its last 30 tries, colored by speed or by accuracy (brighter =
-  needs work). Accuracy = tries with no wrong note before the right one.
+  needs work). Squares with fewer than 20 tries are drawn faintly. Accuracy =
+  tries with no wrong note before the right one.
   Paused tries are left out of the time.
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.

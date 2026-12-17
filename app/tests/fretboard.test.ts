@@ -3,6 +3,7 @@ import {
   DEFAULT_BOX,
   FRET_COUNT,
   MAX_COPIES,
+  FILL_TRIES,
   MIN_COPIES,
   PER_NOTE,
   boxPitchClasses,
@@ -288,7 +289,7 @@ describe('bag weights', () => {
 });
 
 describe('bag weights by name', () => {
-  const st = (meanMs: number | null, errorRate = 0, n = 10): CellStats => ({ n, meanMs, errorRate });
+  const st = (meanMs: number | null, errorRate = 0, n = FILL_TRIES): CellStats => ({ n, meanMs, errorRate });
   const names = ['C', 'C#', 'Db', 'D', 'A#', 'Bb'];
   const total = (c: Map<string, number>) => [...c.values()].reduce((a, b) => a + b, 0);
 
@@ -328,6 +329,50 @@ describe('bag weights by name', () => {
   it('works with one name per note (sharps or flats only)', () => {
     const c = spelledCounts(['C', 'Db', 'D'], new Map());
     expect([...c.values()]).toEqual([4, 4, 4]);
+  });
+
+  it('keeps a name still filling in at the average copies per name, even when it is fast', () => {
+    const stats = new Map(names.map((n) => [n, st(1000)]));
+    stats.set('Bb', st(500, 0, FILL_TRIES - 1)); // fast, but not filled in yet
+    stats.set('A#', st(3000)); // slow
+    const c = spelledCounts(names, stats);
+    expect(c.get('Bb')).toBe(3); // 16 copies over 6 names, rounded
+    expect(c.get('A#')!).toBeGreaterThan(c.get('Bb')!);
+    // Filled in: back to its weight alone.
+    stats.set('Bb', st(500));
+    expect(spelledCounts(names, stats).get('Bb')).toBe(1);
+  });
+
+  it('fills in every name of a fresh box at about the same pace', () => {
+    const all = ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'];
+    const c = spelledCounts(all, new Map());
+    for (const n of all) expect(c.get(n)!).toBeGreaterThanOrEqual(3); // 48 copies over 17 names, rounded
+  });
+
+  it('keeps one copy for a filled name next to one filling in', () => {
+    const stats = new Map(names.map((n) => [n, st(1000)]));
+    stats.set('C#', st(400));
+    stats.set('Db', st(400, 0, 0));
+    const c = spelledCounts(names, stats);
+    expect(c.get('Db')!).toBeGreaterThanOrEqual(3);
+    expect(c.get('C#')!).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never orders a bag that must repeat a pitch while names are filling in', () => {
+    let seed = 7;
+    const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const pcOf = { C: 0, 'C#': 1, Db: 1, D: 2, 'A#': 10, Bb: 10 } as Record<string, number>;
+    for (let trial = 0; trial < 500; trial++) {
+      const stats = new Map(
+        names.map((n) => [n, st(200 + rng() * 20_000, rng() < 0.5 ? 0 : rng(), Math.floor(rng() * 2 * FILL_TRIES))]),
+      );
+      const lastPc = rng() < 0.3 ? null : [0, 1, 2, 10][Math.floor(rng() * 4)];
+      const c = spelledCounts(names, stats, PER_NOTE, lastPc, rng);
+      const byPc = new Map<number, number>();
+      for (const [n, k] of c) byPc.set(pcOf[n], (byPc.get(pcOf[n]) ?? 0) + k);
+      expect(minRepeats(byPc, lastPc)).toBe(0);
+      for (const [n, k] of c) if (stats.get(n)!.n < FILL_TRIES) expect(k).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

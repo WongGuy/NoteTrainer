@@ -8,7 +8,7 @@
   // sharp's stats on the left, the flat's on the right.
   import {
     STANDARD_TUNING,
-    STATS_WINDOW,
+    FILL_TRIES,
     cellKey,
     drillPitchClasses,
     enharmonicNames,
@@ -98,7 +98,7 @@
   /** Per step: text on it in the background color (otherwise the text color). */
   let BG_INK = $derived(heatOf(activeTheme(synced.settings)).bgInk);
   /**
-   * A square with fewer than a full window of tries is filled faintly: its color
+   * A square with fewer than FILL_TRIES tries is filled faintly: its color
    * is only a first guess. Faint fills stay dark enough for white text.
    */
   const FAINT_OPACITY = 0.35;
@@ -436,7 +436,7 @@
         {#each fretList as f}
           {@const st = cells[cellKey(s, f)]}
           {@const k = step(st)}
-          {@const faint = k != null && st.n < STATS_WINDOW}
+          {@const faint = k != null && st.n < FILL_TRIES}
           {@const dark = k != null && !faint && BG_INK[k]}
           {@const cx = fx(f) + fw(f) / 2}
           {#if drawSplit(s, f)}
@@ -446,7 +446,7 @@
               {#each hv.sides as side, i}
                 {@const hst = spelled[spelledKey(s, f, side.name)]}
                 {@const hk = step(hst)}
-                {@const hfaint = hk != null && hst.n < STATS_WINDOW}
+                {@const hfaint = hk != null && hst.n < FILL_TRIES}
                 {@const hdark = hk != null && !hfaint && BG_INK[hk]}
                 <g
                   class="half"
@@ -604,7 +604,7 @@
   </span>
   <span class="swatch-cell none">
     <span class="swatch faint" style:background={STEPS[3]} style:opacity={FAINT_OPACITY}></span>
-    <span class="lab">&lt;{STATS_WINDOW} tries</span>
+    <span class="lab">&lt;{FILL_TRIES} tries</span>
   </span>
   <span class="swatch-cell none">
     <span class="swatch empty"></span>
