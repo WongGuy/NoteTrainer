@@ -134,6 +134,7 @@ export interface SyncedSettings {
 
 /** Color themes (their colors live in web/src/lib/themes.ts). */
 export const THEME_IDS = [
+  'turtle',
   'monkeytype',
   'car_bumper',
   'pickled_onion',
@@ -144,7 +145,7 @@ export const THEME_IDS = [
   'somethin_else',
 ] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
-export const DEFAULT_THEME: ThemeId = 'monkeytype';
+export const DEFAULT_THEME: ThemeId = 'turtle';
 export const isThemeId = (v: unknown): v is ThemeId => (THEME_IDS as readonly unknown[]).includes(v);
 /** A preset, or the user's own colors (`customTheme`). */
 export type ThemeChoice = ThemeId | 'custom';

@@ -558,7 +558,7 @@
       </div>
       <SettingRow title="Heatmap">
         {#snippet full()}
-          <div class="heat">
+          <div class="heat" class:room-for-custom={!heatColors}>
             <div class="opts" role="group" aria-label="Heatmap">
               <button aria-pressed={heatChoice === 'theme'} onclick={() => setHeatmap('theme')}>
                 Match Theme<i class="ramp" style:background={heatCss(themeHeat)}></i>
@@ -578,17 +578,17 @@
                 <div class="heat-bar">
                   <span class="strip" style:background={heatCss(heat, 17)}></span>
                   <div class="end">
-                    <ColorPicker value={heatColors[0]} label={HEAT_LABEL.worst} align="left" onchange={(v) => setHeatColor(0, v)} />
+                    <ColorPicker value={heatColors[0]} label={HEAT_LABEL.worst} align="left" hex onchange={(v) => setHeatColor(0, v)} />
                   </div>
                   <div class="mid">
                     {#if hasMiddle}
-                      <ColorPicker value={heatColors[1]} label={HEAT_LABEL.middle} align="center" onchange={(v) => setHeatColor(1, v)} />
+                      <ColorPicker value={heatColors[1]} label={HEAT_LABEL.middle} align="center" hex onchange={(v) => setHeatColor(1, v)} />
                     {:else}
                       <span class="off"></span>
                     {/if}
                   </div>
                   <div class="end">
-                    <ColorPicker value={heatColors[last]} label={HEAT_LABEL.best} onchange={(v) => setHeatColor(last, v)} />
+                    <ColorPicker value={heatColors[last]} label={HEAT_LABEL.best} hex onchange={(v) => setHeatColor(last, v)} />
                   </div>
                 </div>
                 <label class="check">
@@ -837,9 +837,16 @@
   .color input[type='text'] {
     width: 100%;
   }
+  /* Heatmap is the last setting. Room below it for an open color picker, and
+     for the custom colors before Custom is picked, so the page doesn't grow
+     (and need scrolling) when either opens. */
   .heat {
     display: grid;
     gap: 1rem;
+    padding-bottom: 14rem;
+  }
+  .heat.room-for-custom {
+    padding-bottom: calc(14rem + 1rem + 4.3rem);
   }
   /* Buttons as wide as their names, sharing out the rest of the row. */
   .heat .opts {

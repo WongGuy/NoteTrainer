@@ -5,7 +5,7 @@
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import { ai } from '../../../shared/ai';
-  import { hexToHsl, hexToRgb, hslToHex, rgbToHex, type Hsl, type Rgb255 } from '../lib/themes';
+  import { hexToHsl, hexToRgb, hslToHex, parseHex, rgbToHex, type Hsl, type Rgb255 } from '../lib/themes';
   import { local, setColorModel, type ColorModel } from '../lib/settings.svelte';
 
   let {
@@ -13,12 +13,15 @@
     label,
     onchange,
     align = 'right',
+    hex = false,
   }: {
     value: string;
     label: string;
     onchange: (hex: string) => void;
     /** Which edge of the swatch the sliders line up with (center: under its middle). */
     align?: 'left' | 'center' | 'right';
+    /** Show a hex field above the sliders. */
+    hex?: boolean;
   } = $props();
 
   let open = $state(false);
@@ -146,6 +149,27 @@
   ></button>
   {#if open}
     <div class="pop {align}" role="group" aria-label={label} transition:fade={{ duration: 100 }}>
+      {#if hex}
+        <input
+          class="hex"
+          type="text"
+          value={value}
+          maxlength="7"
+          spellcheck="false"
+          aria-label={ai(`${label} hex`)}
+          oninput={(e) => {
+            // Live only for a whole 6-digit code: "#abc" mid-typing isn't meant as #aabbcc.
+            const t = e.currentTarget.value.trim();
+            const h = /^#?[0-9a-f]{6}$/i.test(t) ? parseHex(t) : null;
+            if (h && h !== value) onchange(h);
+          }}
+          onchange={(e) => {
+            const h = parseHex(e.currentTarget.value);
+            if (h && h !== value) onchange(h);
+            e.currentTarget.value = h ?? value;
+          }}
+        />
+      {/if}
       <div class="models">
         {#each MODELS as m}
           <button class:sel={local.colorModel === m.id} aria-pressed={local.colorModel === m.id} onclick={() => setColorModel(m.id)}
@@ -223,6 +247,13 @@
     right: auto;
     left: 50%;
     transform: translateX(-50%);
+  }
+  .hex {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4em 0.6em;
+    font-size: 0.9rem;
+    background: var(--bg-color);
   }
   /* A bar of two choices, the chosen one in the main color. */
   .models {

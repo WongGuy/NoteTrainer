@@ -33,6 +33,20 @@ export interface Theme extends ThemeColors {
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
+  // The default. Started from Monkeytype's "earthsong", color for color.
+  turtle: {
+    name: 'Turtle',
+    light: false,
+    bg: '#1f1c19',
+    main: '#66b268',
+    caret: '#1298ba',
+    sub: '#e2b96f',
+    subAlt: '#191715',
+    text: '#e6c7a8',
+    error: '#7e2a33',
+    good: '#4b954d',
+    heat: { colors: ['#7e2a33', '#66b268', '#e6c7a8'] },
+  },
   // Monkeytype's default theme, "serika dark", color for color.
   monkeytype: {
     name: 'Monkey Wannabe',

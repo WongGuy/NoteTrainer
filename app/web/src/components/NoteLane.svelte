@@ -224,7 +224,6 @@
     border-radius: 3px;
     transform: translateX(-50%);
     background: var(--caret-color);
-    box-shadow: 0 0 18px 2px color-mix(in srgb, var(--caret-color) 45%, transparent);
   }
   .notes {
     position: absolute;

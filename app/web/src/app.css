@@ -1,22 +1,22 @@
 /* Look and layout after Monkeytype: one flat background, Roboto Mono, quiet
    sub-colored labels, and filled buttons that invert on hover. Colors come from
    the theme (lib/themes.ts sets the --*-color variables); the fallbacks below
-   are the Monkeytype theme, for the moment before the script runs. */
+   are the Turtle theme, for the moment before the script runs. */
 
 @import '@fontsource/roboto-mono/400.css';
 @import '@fontsource/roboto-mono/700.css';
 @import '@fontsource/lexend-deca/400.css';
 
 :root {
-  --bg-color: #323437;
-  --main-color: #e2b714;
-  --caret-color: #e2b714;
-  --sub-color: #646669;
-  --sub-alt-color: #2c2e31;
-  --text-color: #d1d0c5;
-  --error-color: #ca4754;
-  --good-color: #e2b714;
-  --faint-color: #4d4f52;
+  --bg-color: #1f1c19;
+  --main-color: #66b268;
+  --caret-color: #1298ba;
+  --sub-color: #e2b96f;
+  --sub-alt-color: #191715;
+  --text-color: #e6c7a8;
+  --error-color: #7e2a33;
+  --good-color: #4b954d;
+  --faint-color: #8d754b;
 
   /* The app's color names, all drawn from the theme. Surfaces are the page
      itself: content sits on one background, not on stacked cards. */
