@@ -244,6 +244,15 @@ export function endSession() {
 function endRound(early: boolean) {
   if (fret.phase !== 'running') return;
   board.suspend();
+  if (roundEvents.length === 0) {
+    // Nothing played: no results, back to the page as first opened.
+    fret.phase = 'idle';
+    fret.summary = null;
+    fret.msLeft = 0;
+    fret.msPlayed = 0;
+    board.resetSession();
+    return;
+  }
   const limit = roundMs(fret.limit);
   const played = board.engine.activeMs(performance.now());
   fret.phase = 'done';

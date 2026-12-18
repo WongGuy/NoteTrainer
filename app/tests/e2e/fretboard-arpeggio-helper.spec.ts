@@ -20,6 +20,16 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
     await expect(page.locator('.count .ok')).toHaveText('0 ✓');
     await expect(page.locator('.count .no')).toHaveText('0 ✗');
 
+    // Ended with no notes played: no results, back to the page as first opened.
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'End session' }).click();
+    await expect(page.locator('.results')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
+    for (const m of [base, base + 4, base + 7, base + 12]) await g.pluck(m);
+    await expect(page.locator('.item.current .root')).toBeVisible();
+    await g.pluck(base + 1);
+    await expect(page.locator('.count .ok, .count .no').filter({ hasText: /^1 / })).toHaveCount(1);
+
     // After a round, on its results, the arpeggio starts the next one ("Again"),
     // its notes in any order.
     await page.keyboard.press('Space');
