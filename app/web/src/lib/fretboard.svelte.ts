@@ -244,8 +244,8 @@ export function endSession() {
 function endRound(early: boolean) {
   if (fret.phase !== 'running') return;
   board.suspend();
-  if (roundEvents.length === 0) {
-    // Nothing played: no results, back to the page as first opened.
+  if (fret.right === 0) {
+    // No right notes (so nothing saved): no results, back to the page as first opened.
     fret.phase = 'idle';
     fret.summary = null;
     fret.msLeft = 0;

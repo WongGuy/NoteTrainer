@@ -1,5 +1,13 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
+import { mod12, pitchClass } from '../../shared/theory';
 import { guitar, register, useHelper } from './fixtures';
+
+/** The pitch inside the default box for the note on screen. */
+async function target(page: Page) {
+  const pc = pitchClass((await page.locator('.item.current .root').textContent())!.trim());
+  return { cell: boxCells(DEFAULT_BOX).find((c) => mod12(c.midi) === pc)! };
+}
 
 test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page }) => {
   await register(page);
@@ -20,15 +28,22 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
     await expect(page.locator('.count .ok')).toHaveText('0 ✓');
     await expect(page.locator('.count .no')).toHaveText('0 ✗');
 
-    // Ended with no notes played: no results, back to the page as first opened.
-    await page.keyboard.press('Space');
-    await page.getByRole('button', { name: 'End session' }).click();
-    await expect(page.locator('.results')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
-    for (const m of [base, base + 4, base + 7, base + 12]) await g.pluck(m);
-    await expect(page.locator('.item.current .root')).toBeVisible();
-    await g.pluck(base + 1);
-    await expect(page.locator('.count .ok, .count .no').filter({ hasText: /^1 / })).toHaveCount(1);
+    // Ended with no right notes (none played, or only wrong ones): no results,
+    // back to the page as first opened.
+    const endSkipsResults = async () => {
+      await page.keyboard.press('Space');
+      await page.getByRole('button', { name: 'End session' }).click();
+      await expect(page.locator('.results')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
+      for (const m of [base, base + 4, base + 7, base + 12]) await g.pluck(m);
+      await expect(page.locator('.item.current .root')).toBeVisible();
+    };
+    await endSkipsResults();
+    await g.pluck((await target(page)).cell.midi + 1);
+    await expect(page.locator('.count .no')).toHaveText('1 ✗');
+    await endSkipsResults();
+    await g.pluck((await target(page)).cell.midi);
+    await expect(page.locator('.count .ok')).toHaveText('1 ✓');
 
     // After a round, on its results, the arpeggio starts the next one ("Again"),
     // its notes in any order.
