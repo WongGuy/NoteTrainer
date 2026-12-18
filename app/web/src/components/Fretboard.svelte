@@ -132,8 +132,8 @@
   /** Accuracy (100% best) from the error rate. */
   const acc = (errorRate: number) => `${Math.round((1 - errorRate) * 100)}%`;
   const noteName = (s: number, f: number) => labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/');
-  /** The note set asks this square's note (naturals-only leaves the black keys out). */
-  const asked = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).length > 0;
+  /** Name printed on a square: only names the drill asks (naturals-only leaves the black keys blank). */
+  const squareName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
   const stringName = (s: number) => SHARP_NAMES[mod12(pitchAt(s, 0, tuning))];
   /** Note and octave, in the chosen spelling (the first one when both are shown): A3, B♭4. */
   const pitchLabel = (midi: number) => `${labelNames(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
@@ -144,6 +144,10 @@
   // through the square's centre: the sharp half is wide at the bottom, the flat
   // half wide at the top, so each half's numbers sit in its wide end.
   const SLANT_DEG = 30;
+  /** Gap between a square's fill and its edge, outside the box. */
+  const CELL_PAD = 2;
+  /** The same inside the box, kept small so the box reads as one block; also each side of a split square's cut. */
+  const BOX_PAD = 0.5;
   /** Space left between the two halves' fills, each side of the cut. */
   const HALF_GAP = 1.2;
   const isBlack = (s: number, f: number) => {
@@ -159,44 +163,52 @@
     split &&
     isBlack(s, f) &&
     enharmonicNames(pitchAt(s, f, tuning)).some((n) => (spelled[spelledKey(s, f, n)]?.n ?? 0) > 0);
-  /** The note set asks this name. */
-  const askedName = (s: number, f: number, name: string) => spellings(mod12(pitchAt(s, f, tuning)), spelling).includes(name);
 
-  /** A split square's two halves: fill outlines, the cut, and where each line of text goes. */
-  function halves(s: number, f: number) {
-    const x0 = fx(f) + 2;
-    const x1 = fx(f) + fw(f) - 2;
-    const y0 = sy(s) + 2;
-    const y1 = sy(s) + ROW_H - 2;
+  /**
+   * A split square's two halves: fill outlines and where each line of text goes.
+   * `pad` is the fill's inset from the square's edge; text sits as for the usual inset.
+   */
+  function halves(s: number, f: number, pad = CELL_PAD) {
+    const x0 = fx(f) + pad;
+    const x1 = fx(f) + fw(f) - pad;
+    const y0 = sy(s) + pad;
+    const y1 = sy(s) + ROW_H - pad;
     const h = y1 - y0;
     const cx = (x0 + x1) / 2;
     const d = (h / 2) * Math.tan((SLANT_DEG * Math.PI) / 180);
     const xt = cx - d;
     const xb = cx + d;
-    /** Where the cut crosses height y. */
+    /** Where the cut crosses height y (the same line whatever the inset: it turns about the centre). */
     const cut = (y: number) => xt + ((y - y0) / h) * (xb - xt);
-    const g = HALF_GAP;
-    /** Centre of a half at text baseline y (font size fs), between the square's side and the cut. */
+    // Measured across the row; in the box, widened so the gap across the slant matches the gap between squares.
+    const g = pad === BOX_PAD ? BOX_PAD / Math.cos((SLANT_DEG * Math.PI) / 180) : HALF_GAP;
+    const tx0 = fx(f) + CELL_PAD;
+    const tx1 = fx(f) + fw(f) - CELL_PAD;
+    const ty0 = sy(s) + CELL_PAD;
+    /**
+     * Centre of a half at text baseline y (font size fs), between the square's side and the cut.
+     * Laid out for the usual inset and gap, so text stays put when the box moves over the square.
+     */
     const mid = (left: boolean, y: number, fs: number) => {
       const c = cut(y - fs * 0.35);
-      return left ? (x0 + c - g) / 2 : (c + g + x1) / 2;
+      const x = left ? (tx0 + c - HALF_GAP) / 2 : (c + HALF_GAP + tx1) / 2;
+      return Math.round(x * 100) / 100;
     };
     const pc = mod12(pitchAt(s, f, tuning));
     return {
-      cut: { x1: xt, y1: y0, x2: xb, y2: y1 },
       box: { x: x0, y: y0, w: x1 - x0, h },
       sides: [
         {
           name: SHARP_NAMES[pc],
           points: `${x0},${y0} ${xt - g},${y0} ${xb - g},${y1} ${x0},${y1}`,
           // Narrow top: name; wide bottom: speed, then accuracy.
-          text: { name: { x: mid(true, y0 + 9, 8.5), y: y0 + 9 }, time: { x: mid(true, y0 + 23, 11), y: y0 + 23 }, err: { x: mid(true, y0 + 33, 8.5), y: y0 + 33 } },
+          text: { name: { x: mid(true, ty0 + 9, 8.5), y: ty0 + 9 }, time: { x: mid(true, ty0 + 23, 11), y: ty0 + 23 }, err: { x: mid(true, ty0 + 33, 8.5), y: ty0 + 33 } },
         },
         {
           name: FLAT_NAMES[pc],
           points: `${xt + g},${y0} ${x1},${y0} ${x1},${y1} ${xb + g},${y1}`,
           // Wide top: accuracy, then speed; narrow bottom: name.
-          text: { err: { x: mid(false, y0 + 9, 8.5), y: y0 + 9 }, time: { x: mid(false, y0 + 21, 11), y: y0 + 21 }, name: { x: mid(false, y0 + 33, 8.5), y: y0 + 33 } },
+          text: { err: { x: mid(false, ty0 + 9, 8.5), y: ty0 + 9 }, time: { x: mid(false, ty0 + 21, 11), y: ty0 + 21 }, name: { x: mid(false, ty0 + 33, 8.5), y: ty0 + 33 } },
         },
       ],
     };
@@ -388,9 +400,9 @@
           <rect width={W} height={H} fill="white" />
           {#each strings as s}
             {#each fretList as f}
-              {#if !drawSplit(s, f)}
+              {#if !drawSplit(s, f) && squareName(s, f)}
                 <text x={fx(f) + fw(f) / 2} y={cells[cellKey(s, f)]?.n ? sy(s) + 11 : sy(s) + ROW_H / 2 + 4} class="name-gap"
-                  >{noteName(s, f)}</text
+                  >{squareName(s, f)}</text
                 >
               {/if}
             {/each}
@@ -438,10 +450,10 @@
           {@const faint = k != null && st.n < FILL_TRIES}
           {@const dark = k != null && !faint && BG_INK[k]}
           {@const cx = fx(f) + fw(f) / 2}
+          {@const pad = inBox(box, s, f) ? BOX_PAD : CELL_PAD}
           {#if drawSplit(s, f)}
-            {@const hv = halves(s, f)}
-            <g class="cell split" class:out={!inBox(box, s, f)} data-cell={cellKey(s, f)}>
-              <line {...hv.cut} class="cut" />
+            {@const hv = halves(s, f, pad)}
+            <g class="cell split" data-cell={cellKey(s, f)}>
               {#each hv.sides as side, i}
                 {@const hst = spelled[spelledKey(s, f, side.name)]}
                 {@const hk = step(hst)}
@@ -449,17 +461,16 @@
                 {@const hdark = hk != null && !hfaint && BG_INK[hk]}
                 <g
                   class="half"
-                  class:out={inBox(box, s, f) && !askedName(s, f, side.name)}
                   class:faint={hfaint}
                   data-half={spelledKey(s, f, side.name)}
                 >
                   {#if hk != null}
-                    <g clip-path="url(#cell-round)">
+                    <g clip-path={pad === CELL_PAD ? 'url(#cell-round)' : undefined}>
                       <rect x={hv.box.x} y={hv.box.y} width={hv.box.w} height={hv.box.h} fill="none" />
                       <polygon points={side.points} style:fill={STEPS[hk]} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
                     </g>
                   {/if}
-                  {#if names}
+                  {#if names && spelling !== 'natural'}
                     <text {...side.text.name} class="name half-name" class:on-fill={hk != null} class:dark={hdark}>{side.name}</text>
                   {/if}
                   {#if hst?.n}
@@ -470,26 +481,27 @@
               {/each}
             </g>
           {:else}
-          <g class="cell" class:out={!inBox(box, s, f) || !asked(s, f)} class:faint data-cell={cellKey(s, f)}>
+          {@const label = names ? squareName(s, f) : ''}
+          <g class="cell" class:faint data-cell={cellKey(s, f)}>
             {#if k != null}
               <rect
-                x={fx(f) + 2}
-                y={sy(s) + 2}
-                width={fw(f) - 4}
-                height={ROW_H - 4}
-                rx="4"
+                x={fx(f) + pad}
+                y={sy(s) + pad}
+                width={fw(f) - 2 * pad}
+                height={ROW_H - 2 * pad}
+                rx={pad === CELL_PAD ? 4 : 0}
                 style:fill={STEPS[k]}
                 fill-opacity={faint ? FAINT_OPACITY : 1}
               />
             {/if}
-            {#if names}
+            {#if label}
               <text x={cx} y={st?.n ? sy(s) + 11 : sy(s) + ROW_H / 2 + 4} class="name" class:on-fill={k != null} class:dark
-                >{noteName(s, f)}</text
+                >{label}</text
               >
             {/if}
             {#if st?.n}
-              <text x={cx} y={sy(s) + (names ? 25 : 19)} class="time" class:on-fill={k != null} class:dark>{npm(st.meanMs)}</text>
-              <text x={cx} y={sy(s) + (names ? 35 : 32)} class="err" class:on-fill={k != null} class:dark>{acc(st.errorRate)}</text>
+              <text x={cx} y={sy(s) + (label ? 25 : 19)} class="time" class:on-fill={k != null} class:dark>{npm(st.meanMs)}</text>
+              <text x={cx} y={sy(s) + (label ? 35 : 32)} class="err" class:on-fill={k != null} class:dark>{acc(st.errorRate)}</text>
             {/if}
           </g>
           {/if}
@@ -667,15 +679,6 @@
     font-size: 12px;
     font-weight: 600;
     text-anchor: middle;
-  }
-  .cell.out,
-  .half.out {
-    opacity: 0.38;
-  }
-  .cut {
-    stroke: var(--axis);
-    stroke-width: 1;
-    stroke-dasharray: 2 2;
   }
   /* Smaller than a whole square's text (more specific than .name, .time, .err below). */
   .half .half-name,
