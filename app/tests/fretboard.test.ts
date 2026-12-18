@@ -527,10 +527,10 @@ describe('settings', () => {
   });
 });
 
-describe('endless bag', () => {
-  // Endless sessions never weight the bag: each bag holds every note PER_NOTE
-  // times, whatever note came just before it, so any stretch of whole bags is
-  // perfectly balanced.
+describe('even bag', () => {
+  // An even bag (what any session draws with no history yet) holds every note
+  // PER_NOTE times: the no-repeat cap never trims it, whatever note came just
+  // before it, so any stretch of whole even bags is perfectly balanced.
   it('keeps every note at PER_NOTE copies, bag after bag', () => {
     let seed = 7;
     const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
