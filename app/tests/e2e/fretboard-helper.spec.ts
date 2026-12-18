@@ -103,6 +103,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     // Go again: a new round with the bag weighted by the stats.
     await page.getByRole('button', { name: /^Again/ }).click();
     await expect(page.locator('.item.current .root')).toBeVisible();
+    await answer(page, g, (await target(page)).cell.midi);
     await page.keyboard.press('Space');
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 
