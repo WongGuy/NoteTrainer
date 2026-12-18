@@ -15,6 +15,8 @@ export const audio = $state({
   error: '',
   info: null as InputInfo | null,
   levelDb: -120,
+  /** Noise gate the running detector uses, dBFS. */
+  gateDb: null as number | null,
   peak: 0,
   dropouts: 0,
   /** Most recent pitched note, for the live readout. */
@@ -114,6 +116,7 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
     const info = await input.start(params);
     capLog('input-start', { sel, info, params });
     if (current !== input) return input.stop();
+    audio.gateDb = params.gateDb;
     audio.info = info;
     audio.status = 'running';
   } catch (e) {
@@ -158,6 +161,7 @@ export async function applyParams() {
     const params = await effectiveParams();
     capLog('params', { params });
     current.setParams(params);
+    audio.gateDb = params.gateDb;
   }
 }
 

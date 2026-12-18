@@ -25,13 +25,14 @@
     display: inline-flex;
     background: var(--sub-alt-color);
     border-radius: var(--roundness);
-    padding: 0 0.6rem;
+    padding: 0 0.4rem;
+    flex: none;
   }
   .seg button {
     background: transparent;
     color: var(--sub-color);
-    font-size: 0.9rem;
-    padding: 0.6em 0.7em;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.5rem;
   }
   .seg button:hover:not(:disabled) {
     background: transparent;

@@ -8,9 +8,6 @@
 @import '@fontsource/lexend-deca/400.css';
 
 :root {
-  /* Height of the row above each page that holds the Guitar | Bass switch (and, on
-     Settings, the quick nav beside it). */
-  --switch-row-h: 2.5rem;
   --bg-color: #1f1c19;
   --main-color: #66b268;
   --caret-color: #1298ba;
@@ -177,6 +174,27 @@ button[aria-pressed='true']:hover,
 button[aria-selected='true']:hover {
   background: var(--text-color);
   color: var(--bg-color);
+}
+/* One big button: the action, and below it the ways to press it (Start, Start Audio). */
+button.big {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 16rem;
+  padding: 1.1rem 2.5rem 0.9rem;
+  margin: 1.6rem 0;
+}
+.big .start-label {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+.big .start-help {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.big .start-help.blank {
+  visibility: hidden;
 }
 /* Text buttons: no fill, sub color until hovered. */
 button.ghost,

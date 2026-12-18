@@ -90,5 +90,5 @@ export async function useHelper(page: Page) {
   await page.getByRole('button', { name: /^(Connect|Reconnect)$/ }).click();
   await expect(page.getByText('Connected (fake test device)')).toBeVisible();
   await page.getByRole('button', { name: 'Use this input' }).click();
-  await expect(page.locator('header')).toContainText('kHz');
+  await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
 }

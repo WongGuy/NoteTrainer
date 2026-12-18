@@ -41,7 +41,10 @@
   {#if audio.status !== 'running'}
     <div class="center">
       {#if currentInput()}
-        <button class="primary" onclick={() => startAudio()} disabled={audio.status === 'starting'}>{ai('Start audio')}</button>
+        <button class="primary big" onclick={() => startAudio()} disabled={audio.status === 'starting'}>
+          <span class="start-label">{audio.status === 'starting' ? 'Starting audio...' : 'Start Audio'}</span>
+          <span class="start-help blank" aria-hidden="true">&nbsp;</span>
+        </button>
         {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
       {:else}
         <p>{ai('Choose an input in')} <a href="#/settings">{ai('Settings')}</a> {ai('first.')}</p>

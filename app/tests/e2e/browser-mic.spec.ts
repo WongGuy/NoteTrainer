@@ -10,7 +10,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
 
   await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Use this input' }).click();
-  await expect(page.locator('header')).toContainText('kHz');
+  await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
 
   // Notes are detected in the AudioWorklet, with a sensible detector delay.
   await expect(page.locator('dd').first()).toContainText('A2', { timeout: 10_000 });

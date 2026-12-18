@@ -26,6 +26,7 @@
     type Spelling,
   } from '../../../shared/fretboard';
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
+  import { stringNames } from '../../../shared/instruments';
   import type { ColorBy } from '../../../shared/types';
   import { HEAT_STEPS, activeTheme, heatOf } from '../lib/themes';
   import { synced } from '../lib/settings.svelte';
@@ -81,7 +82,9 @@
   const OPEN_W = 42;
   const FRET_W = 44;
   const ROW_H = 40;
-  const TOP = 6;
+  /** Row of position dots above the neck. */
+  const DOTS_H = 14;
+  const TOP = DOTS_H + 4;
   const NUMS_H = 22;
   const RIGHT = 4;
   const NUT_X = LABEL_W + OPEN_W;
@@ -138,7 +141,8 @@
   const noteName = (s: number, f: number) => labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/');
   /** Name printed on a square: only names the drill asks (naturals-only leaves the black keys blank). */
   const squareName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
-  const stringName = (s: number) => SHARP_NAMES[mod12(pitchAt(s, 0, tuning))];
+  let openNames = $derived(stringNames(tuning));
+  const stringName = (s: number) => openNames[s - 1];
   /** Note and octave, in the chosen spelling (the first one when both are shown): A3, B♭4. */
   const pitchLabel = (midi: number) => `${labelNames(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
 
@@ -426,6 +430,14 @@
           <circle cx={fx(m) + FRET_W / 2} cy={TOP + NECK_H / 2} r="5" class="inlay" />
         {/if}
       {/each}
+      {#each markers as m}
+        {#if DOUBLE.has(m)}
+          <circle cx={fx(m) + FRET_W / 2 - 5} cy={DOTS_H / 2 + 1} r="3" class="top-dot" />
+          <circle cx={fx(m) + FRET_W / 2 + 5} cy={DOTS_H / 2 + 1} r="3" class="top-dot" />
+        {:else}
+          <circle cx={fx(m) + FRET_W / 2} cy={DOTS_H / 2 + 1} r="3" class="top-dot" />
+        {/if}
+      {/each}
       {#each fretList.slice(1) as f}
         <line x1={fx(f) + FRET_W} x2={fx(f) + FRET_W} y1={TOP} y2={TOP + NECK_H} class="wire" />
       {/each}
@@ -657,6 +669,9 @@
   }
   .inlay {
     fill: var(--bg-color);
+  }
+  .top-dot {
+    fill: var(--sub-color);
   }
   .wire {
     stroke: var(--bg-color);

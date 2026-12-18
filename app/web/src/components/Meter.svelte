@@ -8,7 +8,7 @@
 
 <div class="meter" style:width={`${width}px`} role="meter" aria-label={ai('Input level')} aria-valuemin={-80}
   aria-valuemax={0} aria-valuenow={Math.round(levelDb)}>
-  <div class="fill" class:hot={levelDb > -3} style:width={`${pos(levelDb) * 100}%`}></div>
+  <div class="fill" class:hot={levelDb > -3} class:closed={gateDb != null && levelDb < gateDb} style:width={`${pos(levelDb) * 100}%`}></div>
   {#if gateDb != null}
     <div class="gate" style:left={`${pos(gateDb) * 100}%`} title={ai(`Noise gate ${gateDb} dBFS`)}></div>
   {/if}
@@ -28,6 +28,9 @@
     background: var(--accent);
     border-radius: 4px;
     transition: width 50ms linear;
+  }
+  .fill.closed {
+    background: var(--ink-3);
   }
   .fill.hot {
     background: var(--bad);

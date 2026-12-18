@@ -131,6 +131,8 @@
         {:else}
           <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
             <span class="start-label">{audio.status === 'starting' ? 'Starting audio...' : 'Start Audio'}</span>
+            <!-- Keeps the button as tall as Start. -->
+            <span class="start-help blank" aria-hidden="true">&nbsp;</span>
           </button>
         {/if}
         {#if audio.status === 'error'}<p class="error" role="alert">{audio.error}</p>{/if}
@@ -194,22 +196,6 @@
   }
   .start p {
     margin: 0;
-  }
-  /* One big button: the action, and below it the ways to press it. */
-  .big {
-    flex-direction: column;
-    gap: 0.35rem;
-    min-width: 16rem;
-    padding: 1.1rem 2.5rem 0.9rem;
-    margin: 1.6rem 0;
-  }
-  .start-label {
-    font-size: 1.8rem;
-    line-height: 1;
-  }
-  .start-help {
-    font-size: 0.8rem;
-    opacity: 0.75;
   }
   .arp-notes {
     display: inline-flex;

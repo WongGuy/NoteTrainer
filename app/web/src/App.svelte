@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account } from './lib/account.svelte';
-  import { bothInstruments, clearSyncedCache, instrument, loadSynced, synced } from './lib/settings.svelte';
+  import { clearSyncedCache, instrument, loadSynced, synced } from './lib/settings.svelte';
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
@@ -159,7 +159,8 @@
         <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{LABELS[r]}</a>
       {/each}
     </nav>
-    <AudioStatus />
+    <div class="audio"><AudioStatus /></div>
+    <InstrumentSwitch />
     {#if !account.checking}
       <div class="user-wrap" class:open={menuOpen} bind:this={menuEl}>
         <a
@@ -198,12 +199,6 @@
     {/if}
   </header>
   <main>
-    <!-- One Guitar | Bass switch, in the same place on every page it applies to. It
-         sits outside the page fade, so it stays put when the page changes; Settings
-         lifts its quick nav into the same row. -->
-    {#if bothInstruments() && route !== 'login' && route !== 'account-settings'}
-      <div class="instrument"><InstrumentSwitch /></div>
-    {/if}
     {#key route}
       <div class="page-fade">
         {#if route === 'login'}
@@ -269,6 +264,11 @@
   nav {
     display: flex;
     gap: 0.25rem;
+  }
+  /* The audio bar follows the nav; the switch and user button sit at the right. */
+  .audio {
+    display: flex;
+    min-width: 0;
     margin-right: auto;
   }
   nav a,
@@ -363,18 +363,15 @@
   main {
     min-width: 0;
   }
-  .instrument {
-    display: flex;
-    align-items: center;
-    height: var(--switch-row-h);
-    margin-bottom: 1rem;
+  /* Room in the header for the audio bar and the Guitar | Bass switch. */
+  @media (max-width: 1100px) {
+    .logo-text {
+      display: none;
+    }
   }
   @media (max-width: 900px) {
     header {
       flex-wrap: wrap;
-    }
-    .logo-text {
-      display: none;
     }
   }
 </style>

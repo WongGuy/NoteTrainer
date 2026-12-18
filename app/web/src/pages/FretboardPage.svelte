@@ -178,11 +178,13 @@
         </label>
         <div class="group" role="group" aria-label="Color the squares by">
           <span class="lbl">Color</span>
-          {#each COLOR_BY as c}
-            <button class="chip" class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
-              >{COLOR_LABEL[c]}</button
-            >
-          {/each}
+          <span class="seg small">
+            {#each COLOR_BY as c}
+              <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
+                >{COLOR_LABEL[c]}</button
+              >
+            {/each}
+          </span>
         </div>
         <label class="check">
           <input
@@ -361,6 +363,13 @@
   .seg button.sel {
     background: transparent;
     color: var(--main-color);
+  }
+  .seg.small {
+    padding: 0 0.3rem;
+  }
+  .seg.small button {
+    font-size: 0.8rem;
+    padding: 0.35em 0.6em;
   }
   .intro {
     max-width: 34rem;

@@ -284,7 +284,7 @@
 {/snippet}
 
 <div class="settings">
-  <div class="quick-nav" class:beside-switch={bothInstruments()}>
+  <div class="quick-nav">
     {#each SECTIONS as s}
       <button class="ghost" onclick={() => jump(s.id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.icon} /></svg>
@@ -678,16 +678,6 @@
     .quick-nav {
       display: block;
       width: max-content;
-    }
-  }
-  /* Up into the row of the Guitar | Bass switch (App.svelte), centred beside it, once
-     there is room for both. Narrower, the quick nav sits under the switch instead. */
-  @media (min-width: 1100px) {
-    .quick-nav.beside-switch {
-      display: flex;
-      align-items: center;
-      height: var(--switch-row-h);
-      margin-top: calc(-1 * (var(--switch-row-h) + 1rem));
     }
   }
   svg {

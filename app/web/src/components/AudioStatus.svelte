@@ -1,6 +1,21 @@
 <script lang="ts">
   import { audio, releaseAudio } from '../lib/audio/engine.svelte';
   import Meter from './Meter.svelte';
+  import { midiName } from '../../../shared/theory';
+  import { ai } from '../../../shared/ai';
+
+  const MAX_LABEL = 20;
+  const shorten = (t: string) => (t.length > MAX_LABEL ? `${t.slice(0, MAX_LABEL).trimEnd()}…` : t);
+
+  /** The last detected note stays this long, then fades. */
+  const NOTE_HOLD_MS = 2000;
+  let noteShown = $state(false);
+  $effect(() => {
+    if (!audio.lastNote) return;
+    noteShown = true;
+    const t = setTimeout(() => (noteShown = false), NOTE_HOLD_MS);
+    return () => clearTimeout(t);
+  });
 </script>
 
 <div class="status" title={audio.error || ''}>
@@ -11,13 +26,14 @@
       aria-label="Release input device"
       onclick={releaseAudio}
     ></button>
-    <span class="label">{audio.info.label}</span>
-    <span class="muted num detail">
-      {(audio.info.sampleRate / 1000).toFixed(1)} kHz{audio.info.blockFrames
-        ? ` · ${audio.info.blockFrames}`
-        : ''}{audio.dropouts ? ` · ${audio.dropouts} dropouts` : ''}
-    </span>
-    <Meter levelDb={audio.levelDb} width={70} />
+    <span class="label" title={audio.info.label.length > MAX_LABEL ? audio.info.label : undefined}
+      >{shorten(audio.info.label)}</span
+    >
+    {#if audio.dropouts}<span class="muted num detail">{audio.dropouts} dropouts</span>{/if}
+    <Meter levelDb={audio.levelDb} gateDb={audio.gateDb} width={70} />
+    <span class="note num" class:shown={noteShown} aria-label={ai('detected note')} aria-live="off"
+      >{audio.lastNote ? midiName(audio.lastNote.midi) : ''}</span
+    >
   {:else if audio.status === 'starting'}
     <span class="dot" aria-hidden="true"></span><span class="muted">Starting audio…</span>
   {:else if audio.status === 'error'}
@@ -39,7 +55,11 @@
     flex: 0 1 auto;
     overflow: hidden;
     /* Room for the release dot's hover ring, which overflow would clip. */
-    padding: 4px;
+    padding: 4px 0 4px 4px;
+  }
+  /* A lone button doesn't shrink (it would be cut off); the header wraps instead. */
+  .status:has(.configure) {
+    flex: none;
   }
   .configure {
     font-size: 0.85rem;
@@ -54,8 +74,20 @@
     min-width: 0;
   }
   .label {
-    max-width: 14rem;
     flex: 0 1 auto;
+  }
+  .note {
+    flex: none;
+    /* Room for the longest name (C#/Db4), so the meter stays put. */
+    width: 6ch;
+    font-weight: 600;
+    color: var(--text-color);
+    opacity: 0;
+    transition: opacity 0.8s;
+  }
+  .note.shown {
+    opacity: 1;
+    transition: none;
   }
   .detail {
     flex: 0 2 auto;

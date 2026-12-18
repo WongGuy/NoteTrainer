@@ -14,7 +14,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
 
   // Connect the helper and choose its input.
   await useHelper(page);
-  await expect(page.locator('header')).toContainText('48.0 kHz');
+  await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
 
   // A short auto-pause keeps the test quick (the default is 10 s).
   await page.getByLabel('Pause after').fill('3');
