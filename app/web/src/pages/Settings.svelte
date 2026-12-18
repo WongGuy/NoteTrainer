@@ -4,12 +4,15 @@
   import { fade, slide } from 'svelte/transition';
   import SettingsSection from '../components/SettingsSection.svelte';
   import SettingRow from '../components/SettingRow.svelte';
-  import { audio, applyParams, defaultParams, startAudio, stopAudio } from '../lib/audio/engine.svelte';
+  import { audio, applyParams, instrumentDefaults, startAudio, stopAudio } from '../lib/audio/engine.svelte';
   import { listBrowserInputs, type BrowserDevice } from '../lib/audio/browser';
   import { probeHelper, type HelperHello } from '../lib/audio/helper';
   import { PARAM_META, type DetectorParams, type ParamMeta } from '../lib/audio/params';
   import {
+    bothInstruments,
+    currentInput,
     inputKey,
+    instrument,
     local,
     resetParams,
     setHelperPort,
@@ -24,6 +27,7 @@
     type InputSelection,
   } from '../lib/settings.svelte';
   import Meter from '../components/Meter.svelte';
+  import { INSTRUMENT_LABEL } from '../lib/instruments';
   import Scope from '../components/Scope.svelte';
   import ThemePreview from '../components/ThemePreview.svelte';
   import ColorPicker from '../components/ColorPicker.svelte';
@@ -32,12 +36,13 @@
   import { THEMES, activeTheme, colorsOf, heatAt, heatCss, parseHex, pickedTheme, shareLink } from '../lib/themes';
   import { AUTO_PAUSE_MAX_SEC, AUTO_PAUSE_MIN_SEC } from '../../../shared/types';
 
-  let source = $state<'browser' | 'helper'>(local.input?.kind ?? 'browser');
+  let inst = $derived(instrument());
+  let source = $state<'browser' | 'helper'>(currentInput()?.kind ?? 'browser');
 
   // Browser inputs
   let devices = $state<BrowserDevice[]>([]);
-  let deviceId = $state(local.input?.kind === 'browser' ? local.input.deviceId : '');
-  let channel = $state(local.input?.kind === 'browser' ? local.input.channel : 0);
+  let deviceId = $state('');
+  let channel = $state(0);
   let needsPermission = $derived(devices.length > 0 && devices.every((d) => d.label.startsWith('Input ')));
 
   // Helper
@@ -45,11 +50,41 @@
   let hello = $state<HelperHello | null>(null);
   let probing = $state(false);
   let probeError = $state('');
-  let helperDevice = $state(local.input?.kind === 'helper' ? local.input.device : '');
-  let helperChannel = $state(local.input?.kind === 'helper' ? local.input.channel : 0);
-  let bufferSize = $state<number | null>(local.input?.kind === 'helper' ? local.input.bufferSize : null);
+  let helperDevice = $state('');
+  let helperChannel = $state(0);
+  let bufferSize = $state<number | null>(null);
 
   let defaults = $state<DetectorParams | null>(null);
+
+  /** Show an instrument's saved input in the form (each instrument has its own). */
+  function fill(sel: InputSelection | null) {
+    source = sel?.kind ?? source;
+    deviceId = sel?.kind === 'browser' ? sel.deviceId : (devices[0]?.deviceId ?? '');
+    channel = sel?.kind === 'browser' ? sel.channel : 0;
+    if (sel?.kind === 'helper') {
+      helperDevice = sel.device;
+      helperChannel = sel.channel;
+      bufferSize = sel.bufferSize;
+    } else {
+      helperDevice = hello?.devices[0]?.name ?? '';
+      helperChannel = 0;
+      bufferSize = null;
+    }
+  }
+  fill(currentInput());
+
+  // Switching instrument shows its input and its detection defaults.
+  let filledFor = instrument();
+  $effect(() => {
+    const i = inst;
+    void instrumentDefaults(i).then((d) => {
+      if (instrument() === i) defaults = d;
+    });
+    if (i === filledFor) return;
+    filledFor = i;
+    fill(currentInput());
+    if (source === 'helper' && !hello) void connectHelper();
+  });
 
   async function refreshDevices(ask = false) {
     try {
@@ -92,7 +127,7 @@
     await startAudio(sel);
   }
 
-  let current = $derived(local.input);
+  let current = $derived(currentInput());
   let overrides = $derived(local.params[inputKey(current)] ?? {});
   const value = (m: ParamMeta) => (overrides[m.key] ?? defaults?.[m.key] ?? 0) as number;
 
@@ -189,20 +224,23 @@
 
   // Quick nav, as on Monkeytype's settings page. Icon paths are Lucide's (ISC).
   const SECTIONS = [
-    { id: 'group_input', title: ai('Input'), icon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3' },
-    { id: 'group_live', title: ai('Live'), icon: 'M22 12h-4l-3 9L9 3l-3 9H2' },
-    { id: 'group_detection', title: ai('Detection'), icon: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4' },
+    { id: 'group_input', title: ai('Input'), icon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3', perInstrument: true },
+    { id: 'group_live', title: ai('Live'), icon: 'M22 12h-4l-3 9L9 3l-3 9H2', perInstrument: true },
+    { id: 'group_detection', title: ai('Detection'), icon: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4', perInstrument: true },
     { id: 'group_practice', title: ai('Practice'), icon: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
     { id: 'group_appearance', title: 'Appearance', icon: 'M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.5 0 1.2-1.3 2.2-3 2.2zM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01' },
   ];
-  const title = (id: string) => SECTIONS.find((s) => s.id === id)!.title;
+  /** Input, Live and Detection are per instrument: named for it when both are played ("Bass Input"). */
+  const title = (id: string) => {
+    const s = SECTIONS.find((x) => x.id === id)!;
+    return 'perInstrument' in s && bothInstruments() ? `${INSTRUMENT_LABEL[inst]} ${s.title}` : s.title;
+  };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
   const groups = [ai('Picks'), ai('Pitch'), ai('Range'), ai('Safety net')] as const;
   const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
 
   onMount(() => {
-    void defaultParams().then((d) => (defaults = d));
     void refreshDevices();
     const onChange = () => void refreshDevices();
     navigator.mediaDevices.addEventListener('devicechange', onChange);
@@ -246,11 +284,11 @@
 {/snippet}
 
 <div class="settings">
-  <div class="quick-nav">
+  <div class="quick-nav" class:beside-switch={bothInstruments()}>
     {#each SECTIONS as s}
       <button class="ghost" onclick={() => jump(s.id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={s.icon} /></svg>
-        {s.title}
+        {title(s.id)}
       </button>
     {/each}
   </div>
@@ -277,7 +315,7 @@
       {#if source === 'browser'}
         <SettingRow
           title={ai('Device')}
-          description={ai('Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your guitar is on.')}
+          description={ai(`Interfaces show up as stereo pairs (e.g. "Analogue 1 + 2"): pick the pair, then the side your ${INSTRUMENT_LABEL[inst].toLowerCase()} is on.`)}
         >
           {#snippet inputs()}
             <select bind:value={deviceId} aria-label={ai('Device')}>
@@ -640,6 +678,16 @@
     .quick-nav {
       display: block;
       width: max-content;
+    }
+  }
+  /* Up into the row of the Guitar | Bass switch (App.svelte), centred beside it, once
+     there is room for both. Narrower, the quick nav sits under the switch instead. */
+  @media (min-width: 1100px) {
+    .quick-nav.beside-switch {
+      display: flex;
+      align-items: center;
+      height: var(--switch-row-h);
+      margin-top: calc(-1 * (var(--switch-row-h) + 1rem));
     }
   }
   svg {

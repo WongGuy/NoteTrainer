@@ -6,7 +6,19 @@ import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, toSpelling } from '../../../shared/fretboard';
-import { DEFAULT_SYNCED, fretCount, type HeatmapChoice, type SyncedSettings, type ThemeChoice, type ThemeColors } from '../../../shared/types';
+import { activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
+import {
+  DEFAULT_SYNCED,
+  fretCount,
+  instrumentPatch,
+  instrumentSettings,
+  type FretboardConfig,
+  type HeatmapChoice,
+  type InstrumentSettings,
+  type SyncedSettings,
+  type ThemeChoice,
+  type ThemeColors,
+} from '../../../shared/types';
 import { activeTheme, applyTheme, parseShared } from './themes';
 
 export type InputSelection =
@@ -25,10 +37,18 @@ function save(key: string, value: unknown) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+/** Each instrument's input. Before bass there was one ('nt.input'): it is guitar's. */
+function loadInputs(): Record<InstrumentId, InputSelection | null> {
+  const saved = load<Partial<Record<InstrumentId, InputSelection | null>> | null>('nt.inputs', null);
+  return saved
+    ? { guitar: saved.guitar ?? null, bass: saved.bass ?? null }
+    : { guitar: load<InputSelection | null>('nt.input', null), bass: null };
+}
+
 export const local = $state({
-  input: load<InputSelection | null>('nt.input', null),
+  inputs: loadInputs(),
   helperPort: load<number>('nt.helperPort', DEFAULT_HELPER_PORT),
-  /** Detection overrides per input device (only values changed from the defaults). */
+  /** Detection overrides per input device and instrument (only values changed from the defaults); keys from inputKey. */
   params: load<Record<string, Partial<DetectorParams>>>('nt.params', {}),
   /** Which sliders the custom theme's color picker shows. */
   colorModel: load<ColorModel>('nt.colorModel', 'hsl'),
@@ -41,15 +61,25 @@ export function setColorModel(m: ColorModel) {
   save('nt.colorModel', m);
 }
 
-/** Detection settings are kept per device: a Focusrite and a laptop mic need different gates. */
-export function inputKey(sel: InputSelection | null): string {
-  if (!sel) return 'none';
-  return sel.kind === 'browser' ? `browser:${sel.label}` : `helper:${sel.device}`;
+/**
+ * Detection settings are kept per device and instrument: a Focusrite and a laptop
+ * mic need different gates, and a bass needs a lower range than a guitar on the
+ * same input. Guitar keys are as they were before bass.
+ */
+export function inputKey(sel: InputSelection | null, inst: InstrumentId = instrument()): string {
+  const dev = !sel ? 'none' : sel.kind === 'browser' ? `browser:${sel.label}` : `helper:${sel.device}`;
+  return inst === 'guitar' ? dev : `${inst}|${dev}`;
 }
 
+/** The current instrument's input. */
+export function currentInput(): InputSelection | null {
+  return local.inputs[instrument()];
+}
+
+/** Set the current instrument's input. */
 export function setInput(sel: InputSelection | null) {
-  local.input = sel;
-  save('nt.input', sel);
+  local.inputs = { ...local.inputs, [instrument()]: sel };
+  save('nt.inputs', local.inputs);
 }
 
 export function setHelperPort(port: number) {
@@ -68,21 +98,57 @@ export function resetParams(sel: InputSelection | null) {
   save('nt.params', local.params);
 }
 
-/**
- * Fill in defaults, keep the practice box on the frets shown (saved boxes may
- * predate the fret count), and read an old 'both' spelling as 'all'.
- */
+/** Keep the practice box on the frets shown (saved boxes may predate the fret count), and read an old 'both' spelling as 'all'. */
+function tidyFretboard(f: FretboardConfig, inst: InstrumentId): FretboardConfig {
+  const box = fitBox(f.box, fretCount(f, inst));
+  const spelling = toSpelling(f.spelling);
+  return box === f.box && spelling === f.spelling ? f : { ...f, box, spelling };
+}
+
 function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
   const s = { ...DEFAULT_SYNCED, ...saved };
-  const box = fitBox(s.fretboard.box, fretCount(s.fretboard));
-  const spelling = toSpelling(s.fretboard.spelling);
-  return box === s.fretboard.box && spelling === s.fretboard.spelling ? s : { ...s, fretboard: { ...s.fretboard, box, spelling } };
+  const fretboard = tidyFretboard(s.fretboard, 'guitar');
+  const bass = s.bass && { ...s.bass, fretboard: tidyFretboard(s.bass.fretboard, 'bass') };
+  return fretboard === s.fretboard && bass?.fretboard === s.bass?.fretboard ? s : { ...s, fretboard, bass };
 }
 
 export const synced = $state({
   settings: withDefaults(load<Partial<SyncedSettings>>('nt.synced', {})),
   updatedAt: load<number>('nt.syncedAt', 0),
 });
+
+/** The instruments the user plays (at least one). */
+export function played(): InstrumentId[] {
+  return playedInstruments(synced.settings.instruments);
+}
+
+/** The instrument in use: its input, detection settings, drill choices and stats. */
+export function instrument(): InstrumentId {
+  return activeInstrument(synced.settings.instrument, played());
+}
+
+/** Both instruments are played, so pages show the Guitar | Bass switch and instrument names. */
+export function bothInstruments(): boolean {
+  return played().length > 1;
+}
+
+export function setInstrument(inst: InstrumentId) {
+  if (inst !== instrument()) updateSynced({ instrument: inst });
+}
+
+export function setPlayed(list: InstrumentId[]) {
+  if (list.length) updateSynced({ instruments: list });
+}
+
+/** The current instrument's drill choices. */
+export function drillSettings(inst: InstrumentId = instrument()): InstrumentSettings {
+  return instrumentSettings(synced.settings, inst);
+}
+
+/** Change an instrument's drill choices. */
+export function updateInstrument(patch: Partial<InstrumentSettings>, inst: InstrumentId = instrument()) {
+  updateSynced(instrumentPatch(synced.settings, inst, patch));
+}
 
 export function setTheme(theme: ThemeChoice) {
   updateSynced({ theme });

@@ -15,7 +15,8 @@ import {
 } from './auth';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { ai } from '../shared/ai';
-import { FRET_COUNT, STATS_WINDOW, STANDARD_TUNING, inBox, isFretBox, type FretTry } from '../shared/fretboard';
+import { FRET_COUNT, STATS_WINDOW, inBox, isFretBox, type FretTry } from '../shared/fretboard';
+import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
 import {
   AUTO_PAUSE_MAX_SEC,
@@ -28,6 +29,7 @@ import {
   isThemeColors,
   isToneOrder,
   type AttemptRecord,
+  type DrillConfig,
   type FretboardHistory,
   type SegmentRecord,
   type StatsRange,
@@ -120,7 +122,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     case 'GET /api/stats':
       return stats(req, env, url);
     case 'GET /api/fretboard':
-      return fretboard(req, env);
+      return fretboard(req, env, url);
     default:
       return json({ error: ai('Not found') }, 404);
   }
@@ -213,16 +215,12 @@ function validSettings(s: unknown): s is SyncedSettings {
     typeof v.a4Hz === 'number' &&
     v.a4Hz >= 400 &&
     v.a4Hz <= 480 &&
-    !!v.drill &&
-    Array.isArray(v.drill.roots) &&
-    v.drill.roots.length >= 1 &&
-    v.drill.roots.every(isRoot) &&
-    Array.isArray(v.drill.intervals) &&
-    v.drill.intervals.length >= 1 &&
-    v.drill.intervals.every(isInterval) &&
+    validDrill(v.drill) &&
     // Added later: older clients leave these out.
-    (v.drill.order === undefined || isToneOrder(v.drill.order)) &&
-    // Added later: older clients leave these out.
+    (v.bass === undefined ||
+      (!!v.bass && validDrill(v.bass.drill) && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning))) &&
+    (v.instruments === undefined || isInstrumentList(v.instruments)) &&
+    (v.instrument === undefined || isInstrumentId(v.instrument)) &&
     (v.autoPause === undefined || typeof v.autoPause === 'boolean') &&
     (v.autoPauseSec === undefined ||
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
@@ -233,6 +231,23 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.customHeat === undefined || isHeatColors(v.customHeat))
   );
 }
+
+function validDrill(d: DrillConfig | undefined): boolean {
+  return (
+    !!d &&
+    Array.isArray(d.roots) &&
+    d.roots.length >= 1 &&
+    d.roots.every(isRoot) &&
+    Array.isArray(d.intervals) &&
+    d.intervals.length >= 1 &&
+    d.intervals.every(isInterval) &&
+    // Added later: older clients leave it out.
+    (d.order === undefined || isToneOrder(d.order))
+  );
+}
+
+/** A record's instrument (missing on records from before bass: guitar). */
+const instrumentOf = (r: { instrument?: InstrumentId }): InstrumentId => r.instrument ?? 'guitar';
 
 async function getSettings(req: Request, env: Env): Promise<Response> {
   const user = await requireUser(env, req);
@@ -275,15 +290,17 @@ function validSegment(s: SegmentRecord): boolean {
     (s.drill.order === undefined || isToneOrder(s.drill.order)) &&
     // Added later: older clients leave these out.
     (s.mode === undefined || isDrillMode(s.mode)) &&
-    (s.box === undefined || isFretBox(s.box))
+    (s.instrument === undefined || isInstrumentId(s.instrument)) &&
+    (s.box === undefined || isFretBox(s.box, INSTRUMENTS[instrumentOf(s)].tuning))
   );
 }
 
 const isMidi = (m: unknown) => Number.isInteger(m) && (m as number) >= 0 && (m as number) <= 127;
 
 function validAttempt(a: AttemptRecord): boolean {
+  if (!a || (a.instrument !== undefined && !isInstrumentId(a.instrument))) return false;
+  const tuning = INSTRUMENTS[instrumentOf(a)].tuning;
   return (
-    !!a &&
     ID_RE.test(a.id) &&
     ID_RE.test(a.segmentId) &&
     Number.isFinite(a.at) &&
@@ -306,12 +323,12 @@ function validAttempt(a: AttemptRecord): boolean {
     (a.mode === 'fretboard'
       ? Number.isInteger(a.string) &&
         a.string! >= 1 &&
-        a.string! <= STANDARD_TUNING.length &&
+        a.string! <= tuning.length &&
         Number.isInteger(a.fret) &&
         a.fret! >= 0 &&
         a.fret! <= FRET_COUNT &&
         // Added later: the box the note was played in, which holds the square played.
-        (a.box === undefined || (isFretBox(a.box) && inBox(a.box, a.string!, a.fret!)))
+        (a.box === undefined || (isFretBox(a.box, tuning) && inBox(a.box, a.string!, a.fret!)))
       : a.string === undefined && a.fret === undefined && a.box === undefined)
   );
 }
@@ -326,7 +343,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
   for (const s of segments.filter(validSegment)) {
     stmts.push(
       env.DB.prepare(
-        'INSERT OR IGNORE INTO segments (user_id, id, started_at, drill, source, mode) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO segments (user_id, id, started_at, drill, source, mode, instrument) VALUES (?, ?, ?, ?, ?, ?, ?)',
       ).bind(
         user.id,
         s.id,
@@ -334,6 +351,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         JSON.stringify(s.box ? { ...s.drill, box: s.box } : s.drill),
         s.source,
         s.mode ?? 'chords',
+        instrumentOf(s),
       ),
     );
   }
@@ -343,8 +361,8 @@ async function sync(req: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         `INSERT OR IGNORE INTO attempts
          (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count, source,
-          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         user.id,
         a.id,
@@ -367,6 +385,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         a.box?.hiString ?? null,
         a.box?.loFret ?? null,
         a.box?.hiFret ?? null,
+        instrumentOf(a),
       ),
     );
   }
@@ -377,6 +396,13 @@ async function sync(req: Request, env: Env): Promise<Response> {
 
 const RANGES = new Set<StatsRange>(['today', '7d', '30d', 'all']);
 
+/** The ?instrument= of a stats request (missing: guitar, as before bass). */
+function instrumentParam(url: URL): InstrumentId {
+  const v = url.searchParams.get('instrument') ?? 'guitar';
+  if (!isInstrumentId(v)) throw new HttpError(400, ai('Bad instrument'));
+  return v;
+}
+
 async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const range = (url.searchParams.get('range') ?? '7d') as StatsRange;
@@ -384,27 +410,29 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   const tz = Number(url.searchParams.get('tz') ?? '0');
   const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
   const since = rangeStart(range, Date.now(), tzOffsetMin);
+  const instrument = instrumentParam(url);
   const { results } = await env.DB.prepare(
     `SELECT at, root, interval, response_ms, interrupted, auto_paused, wrong_count
-     FROM attempts WHERE user_id = ? AND mode = 'chords' AND at >= ? ORDER BY at`,
+     FROM attempts WHERE user_id = ? AND mode = 'chords' AND instrument = ? AND at >= ? ORDER BY at`,
   )
-    .bind(user.id, since)
+    .bind(user.id, instrument, since)
     .all<AttemptRow>();
   return json(computeStats(results, range, tzOffsetMin));
 }
 
 /** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart), for its rolling averages. */
-async function fretboard(req: Request, env: Env): Promise<Response> {
+async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
+  const instrument = instrumentParam(url);
   const { results } = await env.DB.prepare(
     `SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count FROM (
        SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count,
               ROW_NUMBER() OVER (PARTITION BY string_no, fret, root ORDER BY at DESC) AS rn
        FROM attempts
-       WHERE user_id = ? AND mode = 'fretboard' AND string_no IS NOT NULL AND fret IS NOT NULL
+       WHERE user_id = ? AND mode = 'fretboard' AND instrument = ? AND string_no IS NOT NULL AND fret IS NOT NULL
      ) WHERE rn <= ?`,
   )
-    .bind(user.id, STATS_WINDOW)
+    .bind(user.id, instrument, STATS_WINDOW)
     .all<{ string_no: number; fret: number; root: string; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
   const tries: FretTry[] = results.map((r) => ({
     string: r.string_no,

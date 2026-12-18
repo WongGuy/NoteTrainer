@@ -2,7 +2,7 @@
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
-  import { local, synced } from '../lib/settings.svelte';
+  import { currentInput, synced } from '../lib/settings.svelte';
   import { pcName } from '../../../shared/theory';
 
   // Smooth the cents needle a little; snap when the note changes.
@@ -40,7 +40,7 @@
 <div class="tuner panel">
   {#if audio.status !== 'running'}
     <div class="center">
-      {#if local.input}
+      {#if currentInput()}
         <button class="primary" onclick={() => startAudio()} disabled={audio.status === 'starting'}>{ai('Start audio')}</button>
         {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
       {:else}

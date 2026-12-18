@@ -3,6 +3,7 @@
 
 import { api, ApiError } from './api';
 import type { AttemptRecord, DrillMode, SegmentRecord } from '../../../shared/types';
+import type { InstrumentId } from '../../../shared/instruments';
 
 interface Outbox {
   segments: SegmentRecord[];
@@ -125,9 +126,9 @@ export function clearGuestAttempts() {
   sessionStorage.removeItem(GUEST_KEY);
 }
 
-/** Forget one drill's guest answers, keeping the others'. */
-export function clearGuestMode(mode: DrillMode) {
-  const keep = guestAttempts().filter((a) => a.mode !== mode);
+/** Forget one drill's guest answers on one instrument, keeping the others'. */
+export function clearGuestMode(mode: DrillMode, instrument: InstrumentId) {
+  const keep = guestAttempts().filter((a) => a.mode !== mode || (a.instrument ?? 'guitar') !== instrument);
   if (keep.length) sessionStorage.setItem(GUEST_KEY, JSON.stringify(keep));
   else sessionStorage.removeItem(GUEST_KEY);
 }

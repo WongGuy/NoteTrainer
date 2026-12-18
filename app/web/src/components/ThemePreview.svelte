@@ -8,13 +8,13 @@
   import { ai } from '../../../shared/ai';
   import { STANDARD_TUNING, cellKey, pitchAt, spelledKey, type CellStats, type FretBox } from '../../../shared/fretboard';
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
-  import { synced } from '../lib/settings.svelte';
+  import { drillSettings } from '../lib/settings.svelte';
   import Fretboard from './Fretboard.svelte';
   import NoteLane from './NoteLane.svelte';
   import Meter from './Meter.svelte';
 
   // --- Fretboard: open strings to fret 5, the user's own board settings. ---
-  let cfg = $derived(synced.settings.fretboard);
+  let cfg = $derived(drillSettings().fretboard);
   const box: FretBox = { loString: 2, hiString: 5, loFret: 1, hiFret: 4 };
   /** Growing the box to fret 5 would repeat C4 (G string, fret 5; B string, fret 1). */
   const still = { block: { want: { ...box, hiFret: 5 }, move: false } };

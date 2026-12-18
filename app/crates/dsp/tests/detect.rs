@@ -7,6 +7,13 @@ use nt_dsp::{midi_to_hz, Detector, Event, EventKind, Params};
 
 /// Standard tuning, low to high: E2 A2 D3 G3 B3 E4.
 const OPEN: [i32; 6] = [40, 45, 50, 55, 59, 64];
+/// Bass, low to high: E1 A1 D2 G2.
+const BASS_OPEN: [i32; 4] = [28, 33, 38, 43];
+
+/// The web app's bass defaults (INSTRUMENTS.bass.params in shared/instruments.ts).
+fn bass() -> Params {
+    Params { min_freq_hz: 35.0, max_freq_hz: 500.0, ..Params::default() }
+}
 const BLOCK: usize = 128;
 
 #[derive(Clone, Copy)]
@@ -140,9 +147,13 @@ fn score(sr: f32, plucks: &[Pluck], events: &[Event], label: &str) -> Report {
 }
 
 fn every_fret(sr: f32, frets: i32, gap_s: f32, amp: f32) -> Vec<Pluck> {
+    every_fret_on(&OPEN, sr, frets, gap_s, amp)
+}
+
+fn every_fret_on(open_strings: &[i32], sr: f32, frets: i32, gap_s: f32, amp: f32) -> Vec<Pluck> {
     let mut v = Vec::new();
     let mut t = 0.2f32;
-    for (s, &open) in OPEN.iter().enumerate() {
+    for (s, &open) in open_strings.iter().enumerate() {
         for f in 0..=frets {
             let mut p = pl((t * sr) as u64, open + f, s, amp);
             if f == 0 && s > 0 {
@@ -197,6 +208,75 @@ fn soft_picks_are_found() {
     let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
     let ev = run(sr, &plucks, secs, Params::default(), -80.0);
     let r = score(sr, &plucks, &ev, "soft picks");
+    assert_eq!(r.exact, r.total);
+}
+
+#[test]
+fn bass_every_fret() {
+    for sr in [44100.0, 48000.0] {
+        let plucks = every_fret_on(&BASS_OPEN, sr, 20, 0.4, 0.3);
+        let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
+        let ev = run(sr, &plucks, secs, bass(), -75.0);
+        let r = score(sr, &plucks, &ev, &format!("bass every fret 0-20 @{sr}"));
+        assert_eq!(r.exact, r.total);
+        assert_eq!(r.extra, 0);
+        // About two periods of low E (24 ms each), plus confirmations.
+        assert!(*r.latencies_ms.last().unwrap() < 80.0, "slowest bass detection too slow");
+    }
+}
+
+#[test]
+fn bass_soft_picks_and_octave_check() {
+    let sr = 48000.0;
+    let plucks = every_fret_on(&BASS_OPEN, sr, 7, 0.4, 0.03);
+    let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
+    let ev = run(sr, &plucks, secs, bass(), -80.0);
+    let r = score(sr, &plucks, &ev, "bass soft picks");
+    assert_eq!(r.exact, r.total);
+
+    let plucks = every_fret_on(&BASS_OPEN, sr, 12, 0.4, 0.3);
+    let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
+    let ev = run(sr, &plucks, secs, Params { subharmonic_check: 1.0, ..bass() }, -75.0);
+    let r = score(sr, &plucks, &ev, "bass every fret 0-12, octave check on");
+    assert_eq!(r.exact, r.total);
+}
+
+/// Quick single notes on bass, each string muted as the next is picked (a bassist's
+/// usual technique), down to eighth notes at 150 bpm.
+#[test]
+fn bass_fast_lines() {
+    let sr = 48000.0;
+    for (gap, min_ok, max_extra) in [(0.3f32, 1.0f32, 0usize), (0.2, 0.97, 1)] {
+        let mut rng = nt_dsp::synth::Rng::new(9);
+        let mut plucks = Vec::new();
+        let mut t = 0.2f32;
+        let mut last: Option<usize> = None;
+        for _ in 0..60 {
+            let s = ((rng.next_f32() * 0.5 + 0.5) * 4.0) as usize % 4;
+            let fret = ((rng.next_f32() * 0.5 + 0.5) * 13.0) as i32;
+            let mut p = pl((t * sr) as u64, BASS_OPEN[s] + fret, s, 0.3);
+            if let Some(ls) = last {
+                p.mutes = 1 << ls;
+            }
+            plucks.push(p);
+            last = Some(s);
+            t += gap;
+        }
+        let ev = run(sr, &plucks, t + 0.5, bass(), -75.0);
+        let r = score(sr, &plucks, &ev, &format!("bass line {:.0} ms apart", gap * 1000.0));
+        assert!(r.exact as f32 >= min_ok * r.total as f32, "too many misses: {}/{}", r.exact, r.total);
+        assert!(r.extra <= max_extra, "too many extra notes: {}", r.extra);
+    }
+}
+
+/// The bass range leaves guitar notes alone: the same guitar run, bass settings.
+#[test]
+fn guitar_notes_with_bass_range() {
+    let sr = 48000.0;
+    let plucks: Vec<Pluck> = every_fret(sr, 12, 0.35, 0.3).into_iter().filter(|p| p.midi <= 71).collect();
+    let secs = plucks.last().unwrap().frame as f32 / sr + 0.5;
+    let ev = run(sr, &plucks, secs, bass(), -75.0);
+    let r = score(sr, &plucks, &ev, "guitar notes up to B4 with bass settings");
     assert_eq!(r.exact, r.total);
 }
 

@@ -5,6 +5,7 @@
   import { statsFromRecords } from '../../../shared/stats';
   import { account } from '../lib/account.svelte';
   import TrendChart from '../components/TrendChart.svelte';
+  import { instrument } from '../lib/settings.svelte';
   import type { StatsGroup, StatsRange, StatsResponse } from '../../../shared/types';
 
   const RANGES: { id: StatsRange; label: string }[] = [
@@ -25,16 +26,18 @@
   let loading = $state(false);
 
   async function load() {
+    const inst = instrument();
     if (!account.user) {
       // Guest: this browser session's answers, same math as the server.
-      data = statsFromRecords(guestAttempts(), range, new Date().getTimezoneOffset());
+      const mine = guestAttempts().filter((a) => (a.instrument ?? 'guitar') === inst);
+      data = statsFromRecords(mine, range, new Date().getTimezoneOffset());
       return;
     }
     loading = true;
     error = '';
     try {
       await flush(); // include this session's answers
-      data = await api<StatsResponse>('GET', `/api/stats?range=${range}&tz=${new Date().getTimezoneOffset()}`);
+      data = await api<StatsResponse>('GET', `/api/stats?range=${range}&tz=${new Date().getTimezoneOffset()}&instrument=${inst}`);
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -45,6 +48,7 @@
   $effect(() => {
     void range;
     void account.user;
+    void instrument();
     if (!account.checking) void load();
   });
 

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account } from './lib/account.svelte';
-  import { clearSyncedCache, loadSynced, synced } from './lib/settings.svelte';
+  import { bothInstruments, clearSyncedCache, instrument, loadSynced, synced } from './lib/settings.svelte';
+  import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
-  import { accountChanged } from './lib/practice.svelte';
-  import { fretboardAccountChanged } from './lib/fretboard.svelte';
+  import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
+  import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
   import { ai } from '../../shared/ai';
   import Login from './pages/Login.svelte';
   import AccountSettings from './pages/AccountSettings.svelte';
@@ -16,6 +17,7 @@
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
+  import InstrumentSwitch from './components/InstrumentSwitch.svelte';
 
   const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'settings'] as const;
   /** Pages reached from the user menu: stats, account settings, and sign in. */
@@ -36,6 +38,20 @@
   let returnTo = $state<Route>('fretboard');
 
   $effect(() => applyTheme(activeTheme(synced.settings)));
+
+  // Switching instrument (here, on another device, or by turning one off) moves
+  // the drills and the audio input over to it.
+  let shownInstrument = instrument();
+  $effect(() => {
+    const inst = instrument();
+    if (inst === shownInstrument) return;
+    shownInstrument = inst;
+    untrack(() => {
+      chordsInstrumentChanged();
+      fretboardInstrumentChanged();
+      void instrumentChanged();
+    });
+  });
 
   function readRoute(): Route {
     const raw = location.hash.replace(/^#\/?/, '');
@@ -182,6 +198,12 @@
     {/if}
   </header>
   <main>
+    <!-- One Guitar | Bass switch, in the same place on every page it applies to. It
+         sits outside the page fade, so it stays put when the page changes; Settings
+         lifts its quick nav into the same row. -->
+    {#if bothInstruments() && route !== 'login' && route !== 'account-settings'}
+      <div class="instrument"><InstrumentSwitch /></div>
+    {/if}
     {#key route}
       <div class="page-fade">
         {#if route === 'login'}
@@ -340,6 +362,12 @@
   }
   main {
     min-width: 0;
+  }
+  .instrument {
+    display: flex;
+    align-items: center;
+    height: var(--switch-row-h);
+    margin-bottom: 1rem;
   }
   @media (max-width: 900px) {
     header {

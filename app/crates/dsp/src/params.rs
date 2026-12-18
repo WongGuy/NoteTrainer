@@ -19,7 +19,7 @@ pub struct Params {
     pub gate_db: f32,
     /// How many dB the short-term level must jump over the long-term level to count as a pick.
     pub onset_db: f32,
-    /// 1 = also look for level jumps in six octave bands (catches a new note that
+    /// 1 = also look for level jumps in octave bands (catches a new note that
     /// replaces an equally loud one). 0 = whole-signal level only.
     pub onset_bands: f32,
     /// Time constant of the fast level follower, ms.

@@ -11,7 +11,8 @@ import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
 import { api } from './api';
-import { synced, updateSynced } from './settings.svelte';
+import { drillSettings, instrument, updateInstrument } from './settings.svelte';
+import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
 import { clearGuestMode, flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
@@ -57,6 +58,7 @@ export type RoundResult = RoundSummary & {
   /** The box and note set the round was played with. */
   box: FretBox;
   spelling: Spelling;
+  instrument: InstrumentId;
 };
 /** A note picked just before time ran out still counts if it is detected a moment later. */
 const GRACE_MS = 150;
@@ -81,32 +83,36 @@ export const fret = $state({
   loadError: '',
 });
 
-/** Newest tries per square and name asked, keyed by spelledKey (at most STATS_WINDOW each). */
+/** Newest tries per square and name asked, keyed by spelledKey (at most STATS_WINDOW each), on `boardInstrument`. */
 const tries = new Map<string, FretTry[]>();
+/** The instrument whose squares `tries` and `fret.cells` hold. */
+let boardInstrument: InstrumentId = instrument();
+const boardTuning = () => INSTRUMENTS[boardInstrument].tuning;
 /** The box as it was when the round started (it can't change mid-round). */
-let roundBox: FretBox = { ...synced.settings.fretboard.box };
-let roundSpelling: Spelling = synced.settings.fretboard.spelling;
+let roundBox: FretBox = { ...drillSettings().fretboard.box };
+let roundSpelling: Spelling = drillSettings().fretboard.spelling;
 /** Every right and wrong note of the round, for its results. */
 let roundEvents: RoundEvent[] = [];
 
+/** The current instrument's fretboard choices. */
 export function fretConfig(): FretboardConfig {
-  return synced.settings.fretboard;
+  return drillSettings().fretboard;
 }
 
 export function setFretboard(patch: Partial<FretboardConfig>) {
   const next = { ...fretConfig(), ...patch };
   // Fewer frets shown: slide the box back onto the board.
-  updateSynced({ fretboard: { ...next, box: fitBox(next.box, fretCount(next)) } });
+  updateInstrument({ fretboard: { ...next, box: fitBox(next.box, fretCount(next, instrument())) } });
 }
 
 /** The notes of a box as drill roots: each pitch class asked, under the names it may be shown as. */
-function drillFor(box: FretBox, cfg: FretboardConfig): DrillConfig {
-  return { roots: drillPitchClasses(box, cfg.spelling).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
+function drillFor(box: FretBox, cfg: FretboardConfig, tuning: readonly number[]): DrillConfig {
+  return { roots: drillPitchClasses(box, cfg.spelling, tuning).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
 }
 
 /** The box holds at least one note the chosen note set asks. */
-export function canStart(cfg: FretboardConfig = fretConfig()): boolean {
-  return drillPitchClasses(cfg.box, cfg.spelling).length > 0;
+export function canStart(cfg: FretboardConfig = fretConfig(), inst: InstrumentId = instrument()): boolean {
+  return drillPitchClasses(cfg.box, cfg.spelling, INSTRUMENTS[inst].tuning).length > 0;
 }
 
 /**
@@ -115,7 +121,7 @@ export function canStart(cfg: FretboardConfig = fretConfig()): boolean {
  * spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  const counts = spelledCounts(roots, statsBySpelling(roundBox, tries), PER_NOTE, lastPc, rng);
+  const counts = spelledCounts(roots, statsBySpelling(roundBox, tries, boardTuning()), PER_NOTE, lastPc, rng);
   const bag = [...counts].flatMap(([name, n]) => Array<string>(n).fill(name));
   return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
 }
@@ -130,7 +136,7 @@ function setTries(list: readonly FretTry[]) {
   for (const [k, l] of tries) tries.set(k, latest(l));
   fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(l)]));
   const squares = new Map(list.map((t) => [cellKey(t.string, t.fret), t]));
-  fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, tries))]));
+  fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, tries, boardTuning()))]));
 }
 
 function addTry(t: FretTry) {
@@ -138,7 +144,7 @@ function addTry(t: FretTry) {
   const list = latest([...(tries.get(k) ?? []), t]);
   tries.set(k, list);
   fret.spelled[k] = summarize(list);
-  fret.cells[cellKey(t.string, t.fret)] = summarize(cellTries(t.string, t.fret, tries));
+  fret.cells[cellKey(t.string, t.fret)] = summarize(cellTries(t.string, t.fret, tries, boardTuning()));
 }
 
 function toTry(a: AttemptRecord): FretTry {
@@ -162,15 +168,16 @@ function onAttempt(a: AttemptRecord) {
 
 export const board = new DrillSession(
   () =>
-    new DrillEngine(drillFor(roundBox, fretConfig()), {
+    new DrillEngine(drillFor(roundBox, fretConfig(), boardTuning()), {
       source: audio.info?.kind ?? 'browser',
       mode: 'fretboard',
+      instrument: boardInstrument,
       makeBag,
       // The right note, in an octave the box holds: the octave says which square was played.
       // Each answer also keeps the box it was played in.
       judge: (midi, target) => {
         if (mod12(midi) !== target.pc) return null;
-        const c = cellForMidi(roundBox, midi);
+        const c = cellForMidi(roundBox, midi, boardTuning());
         return c ? { string: c.string, fret: c.fret, box: { ...roundBox } } : null;
       },
       segmentInfo: () => ({ box: { ...roundBox } }),
@@ -214,13 +221,14 @@ export function startOrResume() {
     if (board.view.paused) board.togglePause();
     return;
   }
-  if (!canStart()) return;
+  if (!canStart() || boardInstrument !== instrument()) return;
   fret.limit = roundLimit(fretConfig());
   fret.right = 0;
   roundBox = { ...fretConfig().box };
   roundSpelling = fretConfig().spelling;
   roundEvents = [];
-  board.engine.setConfig(drillFor(roundBox, fretConfig()), performance.now()); // fresh bag, queue and segment
+  board.engine.setInstrument(boardInstrument);
+  board.engine.setConfig(drillFor(roundBox, fretConfig(), boardTuning()), performance.now()); // fresh bag, queue and segment
   board.resetSession();
   board.start();
   fret.phase = 'running';
@@ -248,6 +256,7 @@ function endRound(early: boolean) {
     activeMs: fret.msPlayed,
     box: { ...roundBox },
     spelling: roundSpelling,
+    instrument: boardInstrument,
   };
 }
 
@@ -261,28 +270,35 @@ setInterval(() => {
   if (used >= limit + GRACE_MS) endRound(false);
 }, 100);
 
-/** The account whose history `tries` holds (undefined: not loaded). */
-let loadedFor: string | null | undefined;
+/** The account and instrument whose history `tries` holds (undefined: not loaded). */
+let loadedFor: string | undefined;
 
-/** Load the squares' history: from the server for an account, from this tab for a guest. */
+/** Load the current instrument's squares' history: from the server for an account, from this tab for a guest. */
 export async function loadHistory() {
   const who = account.user;
-  if (loadedFor === who) return;
-  loadedFor = who;
+  const inst = instrument();
+  const key = `${who ?? ''}|${inst}`;
+  if (loadedFor === key) return;
+  if (inst !== boardInstrument) {
+    clearBoard();
+    boardInstrument = inst;
+  }
+  loadedFor = key;
   fret.loadError = '';
   const local = [...tries.values()].flat();
   if (!who) {
-    setTries([...guestAttempts().filter((a) => a.mode === 'fretboard' && a.string != null).map(toTry), ...local]);
+    const mine = (a: AttemptRecord) => a.mode === 'fretboard' && a.string != null && (a.instrument ?? 'guitar') === inst;
+    setTries([...guestAttempts().filter(mine).map(toTry), ...local]);
     return;
   }
   try {
     await flush(); // include answers still waiting to be sent
-    const res = await api<FretboardHistory>('GET', '/api/fretboard');
-    if (account.user !== who) return;
+    const res = await api<FretboardHistory>('GET', `/api/fretboard?instrument=${inst}`);
+    if (account.user !== who || instrument() !== inst) return;
     // Keep answers made while the request was out.
     setTries([...res.tries, ...[...tries.values()].flat()]);
   } catch (e) {
-    if (account.user === who) {
+    if (account.user === who && instrument() === inst) {
       loadedFor = undefined;
       fret.loadError = (e as Error).message;
     }
@@ -311,12 +327,19 @@ export function fretboardAccountChanged() {
   void loadHistory();
 }
 
+/** The instrument changed: its own board, stats and rounds. */
+export function fretboardInstrumentChanged() {
+  if (instrument() === boardInstrument) return;
+  void loadHistory();
+}
+
 /**
- * Guests only: erase every fretboard answer kept in this tab, so the squares,
- * the bag weights and the round results all start over. Chord-tone answers stay.
+ * Guests only: erase the current instrument's fretboard answers kept in this tab,
+ * so the squares, the bag weights and the round results all start over.
+ * Chord-tone answers and the other instrument's stay.
  */
 export function resetGuestFretboard() {
   if (account.user || fret.phase === 'running') return;
-  clearGuestMode('fretboard');
+  clearGuestMode('fretboard', boardInstrument);
   clearBoard();
 }

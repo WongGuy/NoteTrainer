@@ -7,6 +7,7 @@
   import type { RoundResult } from '../lib/fretboard.svelte';
   import type { Spelling } from '../../../shared/fretboard';
   import { pcName } from '../../../shared/theory';
+  import { INSTRUMENTS, stringNames } from '../../../shared/instruments';
 
   let { result }: { result: RoundResult } = $props();
 
@@ -18,8 +19,8 @@
   };
 
   const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
-  /** String names, string 1 (high e) to 6 (low E). */
-  const STRING_NAMES = ['e', 'B', 'G', 'D', 'A', 'E'];
+  /** String names from string 1 down, e.g. e B G D A E on guitar. */
+  let STRING_NAMES = $derived(stringNames(INSTRUMENTS[result.instrument].tuning));
   /** The box's strings low to high, e.g. "EADGBe". */
   const strings = (lo: number, hi: number) =>
     Array.from({ length: hi - lo + 1 }, (_, i) => STRING_NAMES[hi - 1 - i]).join('');

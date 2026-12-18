@@ -8,6 +8,9 @@
 @import '@fontsource/lexend-deca/400.css';
 
 :root {
+  /* Height of the row above each page that holds the Guitar | Bass switch (and, on
+     Settings, the quick nav beside it). */
+  --switch-row-h: 2.5rem;
   --bg-color: #1f1c19;
   --main-color: #66b268;
   --caret-color: #1298ba;

@@ -5,7 +5,8 @@ import { HelperInput } from './helper';
 import { loadDsp, type DetectorParams } from './params';
 import type { AudioInput, DetectorEvent, InputInfo } from './types';
 import { addScopeChunk, addScopeEvent, resetScope } from './scope';
-import { inputKey, local, synced, type InputSelection } from '../settings.svelte';
+import { currentInput, inputKey, instrument, local, synced, type InputSelection } from '../settings.svelte';
+import { INSTRUMENTS, type InstrumentId } from '../../../../shared/instruments';
 import { capLog } from '../debug/capture';
 import { ai } from '../../../../shared/ai';
 
@@ -30,6 +31,8 @@ export const audio = $state({
 });
 
 let current: AudioInput | null = null;
+/** The input `current` was started on. */
+let currentSel: InputSelection | null = null;
 let defaults: DetectorParams | null = null;
 const listeners = new Set<(e: DetectorEvent) => void>();
 
@@ -44,9 +47,14 @@ export async function defaultParams(): Promise<DetectorParams> {
   return defaults;
 }
 
-/** Defaults, then this device's overrides, then account A4 and the tuner switch. */
-export async function effectiveParams(sel: InputSelection | null = local.input): Promise<DetectorParams> {
-  const base = await defaultParams();
+/** The detector's defaults with the instrument's own on top (a bass reaches lower). */
+export async function instrumentDefaults(inst: InstrumentId = instrument()): Promise<DetectorParams> {
+  return { ...(await defaultParams()), ...INSTRUMENTS[inst].params };
+}
+
+/** The instrument's defaults, then this device's overrides, then account A4 and the tuner switch. */
+export async function effectiveParams(sel: InputSelection | null = currentInput()): Promise<DetectorParams> {
+  const base = await instrumentDefaults();
   return {
     ...base,
     ...(local.params[inputKey(sel)] ?? {}),
@@ -60,7 +68,7 @@ function push(list: number[], v: number) {
   if (list.length > 20) list.shift();
 }
 
-export async function startAudio(sel: InputSelection | null = local.input) {
+export async function startAudio(sel: InputSelection | null = currentInput()) {
   stopAudio();
   audio.released = false;
   if (!sel) {
@@ -75,6 +83,7 @@ export async function startAudio(sel: InputSelection | null = local.input) {
       ? new BrowserInput(sel.deviceId, sel.label, sel.channel)
       : new HelperInput(local.helperPort, sel.device, sel.channel, sel.bufferSize);
   current = input;
+  currentSel = sel;
   resetScope();
   input.onScope = addScopeChunk;
   input.onEvent = (e) => {
@@ -126,6 +135,7 @@ function explain(e: unknown): string {
 export function stopAudio(resetStatus = true) {
   current?.stop();
   current = null;
+  currentSel = null;
   audio.info = null;
   audio.levelDb = -120;
   audio.peak = 0;
@@ -149,6 +159,21 @@ export async function applyParams() {
     capLog('params', { params });
     current.setParams(params);
   }
+}
+
+const sameInput = (a: InputSelection | null, b: InputSelection | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The instrument changed: keep listening, now on its input with its detection
+ * settings. Same input: only the settings change. Its own input: start that one.
+ * No input yet: audio goes off.
+ */
+export async function instrumentChanged() {
+  const sel = currentInput();
+  const wasOn = audio.status === 'running' || audio.status === 'starting' || audio.status === 'error';
+  if (current && sameInput(sel, currentSel)) return applyParams();
+  stopAudio();
+  if (wasOn && sel && !audio.released) await startAudio(sel);
 }
 
 export async function setTunerMode(on: boolean) {

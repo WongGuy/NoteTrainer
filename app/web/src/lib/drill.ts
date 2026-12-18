@@ -6,6 +6,7 @@
 // detection finished, so detection and driver delay never inflate response times.
 
 import { INTERVAL_NAMES, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
+import type { InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_SYNCED,
   autoPauseMs,
@@ -155,6 +156,8 @@ export interface EngineOptions {
   source: AudioSourceKind;
   /** Which drill this is, stamped on its records. Default: chord tones. */
   mode?: DrillMode;
+  /** The instrument played, stamped on its records. Default: guitar. */
+  instrument?: InstrumentId;
   /** Default: every root twice, never the same pitch twice in a row (makeBag). */
   makeBag?: BagMaker;
   /** Default: any octave of the right pitch class. */
@@ -219,6 +222,18 @@ export class DrillEngine {
     return this.config;
   }
 
+  get instrument(): InstrumentId {
+    return this.opts.instrument ?? 'guitar';
+  }
+
+  /** Switch instrument. Starts a new segment; call setConfig next for its drill. */
+  setInstrument(instrument: InstrumentId) {
+    if (instrument !== this.instrument) {
+      this.opts.instrument = instrument;
+      this.newSegment();
+    }
+  }
+
   setSource(source: AudioSourceKind) {
     if (source !== this.opts.source) {
       this.opts.source = source;
@@ -247,6 +262,7 @@ export class DrillEngine {
       drill: this.config,
       source: this.opts.source,
       mode: this.opts.mode ?? 'chords',
+      instrument: this.instrument,
       ...this.opts.segmentInfo?.(),
     };
     this.segmentSent = false;
@@ -361,6 +377,7 @@ export class DrillEngine {
       wrong: this.wrong,
       source: this.opts.source,
       mode: this.opts.mode ?? 'chords',
+      instrument: this.instrument,
       midi: played,
       ...extra,
     };

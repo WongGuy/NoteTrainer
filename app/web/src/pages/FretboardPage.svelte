@@ -3,7 +3,8 @@
   import { onMount } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
-  import { synced } from '../lib/settings.svelte';
+  import { drillSettings, instrument } from '../lib/settings.svelte';
+  import { INSTRUMENTS } from '../../../shared/instruments';
   import {
     board,
     boardView,
@@ -42,9 +43,10 @@
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
   const GOAL_LABEL: Record<RoundGoal, string> = { time: ai('Time'), notes: ai('Notes'), endless: 'Endless' };
 
-  let cfg = $derived(synced.settings.fretboard);
+  let cfg = $derived(drillSettings().fretboard);
+  let inst = $derived(instrument());
   let inRound = $derived(fret.phase === 'running');
-  let frets = $derived(fretCount(cfg));
+  let frets = $derived(fretCount(cfg, inst));
   let startable = $derived(canStart(cfg));
   /** How the next round will end. */
   let next = $derived(roundLimit(cfg));
@@ -206,6 +208,7 @@
     </div>
 
     <Fretboard
+      tuning={INSTRUMENTS[inst].tuning}
       box={cfg.box}
       onBoxChange={(box) => setFretboard({ box })}
       locked={inRound}

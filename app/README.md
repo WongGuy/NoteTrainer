@@ -1,8 +1,15 @@
 # Turtlepick
 
-Learn the guitar fretboard by ear and by hand. The site shows a note (or a root
-and its chord tones); you pick it on the neck; it hears what you played and
-times you. Your history syncs across computers.
+Learn the guitar or bass fretboard by ear and by hand. The site shows a note
+(or a root and its chord tones); you pick it on the neck; it hears what you
+played and times you. Your history syncs across computers.
+
+**Instruments.** Guitar (6-string, standard tuning) and bass (4-string, E A D G).
+New accounts play both; Account Settings turns either off. With both on, a
+Guitar | Bass switch on each page picks the instrument in use, for the whole app:
+each instrument has its own input, detection settings, drill choices and stats.
+Instruments are data (`shared/instruments.ts`), and strings count from the
+highest, so a 5-string bass can be added without renumbering.
 
 - **Web app** (Svelte + TypeScript) with the note detector written in Rust and
   compiled to WebAssembly, running in an AudioWorklet.
@@ -21,8 +28,8 @@ Chrome on desktop only, for now.
 move it, drag an edge or corner to resize it; arrow keys move it, Shift+arrows
 resize it). The box can never hold the same pitch twice, so every note you play
 maps to one square: in standard tuning that means at most 4 frets across all six
-strings, or 5 frets when the box leaves out the G-B pair. Then play one-minute
-rounds:
+strings, or 5 frets when the box leaves out the G-B pair (on bass, 5 frets across
+all four strings). Then play one-minute rounds:
 
 - The prompt shows a note name. Any octave of it inside the box counts; the
   octave you play tells the board which square you used. The same note outside
@@ -59,8 +66,8 @@ counts as right.
 
 `crates/dsp` is one detector shared by the browser and the helper:
 
-1. **Picks**: fast/slow level followers on the whole signal and on six octave
-   bands. The fast one rises in 2 ms but falls over ~1.5 periods of the lowest
+1. **Picks**: fast/slow level followers on the whole signal and on octave
+   bands (a 55 Hz band joins when the range reaches below 80 Hz, for bass). The fast one rises in 2 ms but falls over ~1.5 periods of the lowest
    note, so it doesn't ripple with low strings. A pick is a jump of `onsetDb`
    above the recent level, louder than the noise gate.
 2. **Double-pick guards**: within `minGapMs` of a pick, only a much louder attack
@@ -230,7 +237,8 @@ accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
 ## Limitations (MVP)
 
 - Desktop Chrome only. The layout is kept simple so a phone version is not a rewrite.
-- Picked notes only (no hammer-ons as answers), six-string standard tuning assumed
-  for ranges (the detector itself only needs a pitch range).
+- Picked notes only (no hammer-ons as answers). Standard tunings only: 6-string
+  guitar and 4-string bass (the detector itself only needs a pitch range; bass
+  defaults to 35-500 Hz). Bass detection is tested on synthesized strings only.
 - No offline mode, no password reset, no saved drill presets. Only the fretboard
   drill adapts to your results; chord tones are asked in a fixed pattern.

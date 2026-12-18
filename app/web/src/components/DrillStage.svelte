@@ -8,7 +8,7 @@
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
   import NoteLane from './NoteLane.svelte';
   import { laneRootPx } from '../lib/lane';
-  import { local } from '../lib/settings.svelte';
+  import { currentInput } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
 
   let {
@@ -65,7 +65,7 @@
   // Start-by-arpeggio: always C E G C.
   const arp = arpeggio('C');
   let arpPlayed = $state<boolean[]>([]);
-  let listening = $derived(!live && !!local.input && audio.status === 'running');
+  let listening = $derived(!live && !!currentInput() && audio.status === 'running');
 
   $effect(() => {
     if (!listening) return;
@@ -84,8 +84,8 @@
   // already allowed. (The helper needs no click at all; for the microphone, see
   // BrowserInput: if a browser holds audio until a click, it resumes on the first.)
   $effect(() => {
-    if (live || audio.status !== 'off' || audio.released || !local.input) return;
-    const sel = local.input;
+    const sel = currentInput();
+    if (live || audio.status !== 'off' || audio.released || !sel) return;
     let cancelled = false;
     void (async () => {
       if (sel.kind === 'browser') {
@@ -114,7 +114,7 @@
 <div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
   {#if !live}
     <div class="start" class:wide>
-      {#if !local.input}
+      {#if !currentInput()}
         <p>Audio not set up.</p>
         <a class="button primary" href="#/settings">Configure Audio</a>
       {:else}

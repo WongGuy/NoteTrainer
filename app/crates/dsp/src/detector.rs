@@ -6,7 +6,7 @@
 //! input ─┬─ (anti-alias + decimate when the device runs above 64 kHz)
 //!        └─ high-pass (DC/rumble) ─ low-pass (5 kHz) ─┬─ ring buffer ── YIN (after a pick)
 //!                                                     ├─ broadband level followers ───────┐
-//!                                                     └─ 6 octave bands ─ level followers ─┴─ pick (onset) detector
+//!                                                     └─ octave bands ─── level followers ─┴─ pick (onset) detector
 //! ```
 //!
 //! Level followers: the fast one rises within `onset_fast_ms` but falls over about
@@ -39,9 +39,12 @@ use crate::{hz_to_midi, MIN_FREQ_FLOOR_HZ};
 /// Most events a single `process` call can report. Extra events are dropped.
 pub const MAX_EVENTS: usize = 16;
 
-/// Centre frequencies of the onset detector's octave bands.
-const BAND_HZ: [f32; 6] = [110.0, 220.0, 440.0, 880.0, 1760.0, 3520.0];
+/// Centre frequencies of the onset detector's octave bands. The lowest (bass) band
+/// runs only when the pitch range reaches below [`LOW_BAND_BELOW_HZ`].
+const BAND_HZ: [f32; 7] = [55.0, 110.0, 220.0, 440.0, 880.0, 1760.0, 3520.0];
 const NB: usize = BAND_HZ.len();
+/// The 55 Hz band covers roughly 40-75 Hz: only worth running for a range that goes there.
+const LOW_BAND_BELOW_HZ: f32 = 80.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u32)]
@@ -187,6 +190,8 @@ struct Derived {
     repeat: u64,
     scope_hop: usize,
     bands_on: bool,
+    /// First band that can fire a pick (leaves out the bass band when the range doesn't need it).
+    band_lo: usize,
     confirmations: u32,
     subharmonic: bool,
     tuner: bool,
@@ -370,6 +375,7 @@ impl Detector {
             repeat: (p.repeat_ms * self.sample_rate / 1000.0) as u64,
             scope_hop: ms(SCOPE_MS),
             bands_on: p.onset_bands >= 0.5,
+            band_lo: if p.min_freq_hz < LOW_BAND_BELOW_HZ { 0 } else { 1 },
             confirmations: p.confirmations as u32,
             subharmonic: p.subharmonic_check >= 0.5,
             tuner: p.tuner_mode >= 0.5,
@@ -513,6 +519,8 @@ impl Detector {
             // Largest jump among bands loud enough to matter (10 dB under the gate).
             let band_gate = dv.gate_pow * 0.1;
             let mut max_r = 0.0f32;
+            // Every band keeps running so it is warm if the range changes; only bands from
+            // `band_lo` up can fire a pick.
             for b in 0..NB {
                 let v = self.bands[b].run(y);
                 let e = v * v;
@@ -520,7 +528,7 @@ impl Detector {
                 let f = f + if e > f { dv.k_fast } else { dv.k_rel_band[b] } * (e - f);
                 self.band_fast[b] = f;
                 self.band_slow[b] += dv.k_slow * (f - self.band_slow[b]);
-                if self.band_fast[b] > band_gate {
+                if b >= dv.band_lo && self.band_fast[b] > band_gate {
                     let r = self.band_fast[b] / (self.band_slow[b] + 1e-12);
                     if r > max_r {
                         max_r = r;

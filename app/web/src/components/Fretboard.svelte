@@ -31,6 +31,7 @@
   import { synced } from '../lib/settings.svelte';
 
   let {
+    tuning = STANDARD_TUNING,
     box,
     onBoxChange,
     locked = false,
@@ -44,6 +45,8 @@
     frets,
     still = null,
   }: {
+    /** Open strings, lowest first: the instrument drawn. */
+    tuning?: readonly number[];
     box: FretBox;
     onBoxChange: (box: FretBox) => void;
     /** A round is running: the box stays put, names and tooltips are hidden. */
@@ -66,9 +69,8 @@
     still?: { block?: { want: FretBox; move: boolean } } | null;
   } = $props();
 
-  const tuning = STANDARD_TUNING;
-  const N = tuning.length;
-  const strings = Array.from({ length: N }, (_, i) => i + 1);
+  let N = $derived(tuning.length);
+  let strings = $derived(Array.from({ length: N }, (_, i) => i + 1));
   let fretList = $derived(Array.from({ length: frets + 1 }, (_, f) => f));
   const MARKERS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
   let markers = $derived([...MARKERS].filter((m) => m <= frets));
@@ -83,11 +85,13 @@
   const NUMS_H = 22;
   const RIGHT = 4;
   const NUT_X = LABEL_W + OPEN_W;
-  const NECK_H = N * ROW_H;
+  let NECK_H = $derived(N * ROW_H);
   let W = $derived(NUT_X + frets * FRET_W + RIGHT);
   /** Width of a 20-fret board: its height is the tallest the board gets, so fewer frets only make it narrower. */
   const MAX_H_W = NUT_X + 20 * FRET_W + RIGHT;
-  const H = TOP + NECK_H + NUMS_H;
+  let H = $derived(TOP + NECK_H + NUMS_H);
+  /** Double inlays sit a third of the way in from each edge (between strings), singles in the middle. */
+  let inlayRows = $derived(Math.max(1, Math.floor(N / 3)));
   const fx = (f: number) => (f === 0 ? LABEL_W : NUT_X + (f - 1) * FRET_W);
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
   const sy = (s: number) => TOP + (s - 1) * ROW_H;
@@ -416,10 +420,10 @@
       <rect x={NUT_X} y={TOP} width={frets * FRET_W} height={NECK_H} class="neck" />
       {#each markers as m}
         {#if DOUBLE.has(m)}
-          <circle cx={fx(m) + FRET_W / 2} cy={sy(2) + ROW_H} r="5" class="inlay" />
-          <circle cx={fx(m) + FRET_W / 2} cy={sy(5)} r="5" class="inlay" />
+          <circle cx={fx(m) + FRET_W / 2} cy={TOP + inlayRows * ROW_H} r="5" class="inlay" />
+          <circle cx={fx(m) + FRET_W / 2} cy={TOP + (N - inlayRows) * ROW_H} r="5" class="inlay" />
         {:else}
-          <circle cx={fx(m) + FRET_W / 2} cy={sy(4)} r="5" class="inlay" />
+          <circle cx={fx(m) + FRET_W / 2} cy={TOP + NECK_H / 2} r="5" class="inlay" />
         {/if}
       {/each}
       {#each fretList.slice(1) as f}
@@ -433,7 +437,7 @@
             y1={sy(s) + ROW_H / 2}
             y2={sy(s) + ROW_H / 2}
             class="string"
-            stroke-width={0.9 + (s - 1) * 0.3}
+            stroke-width={0.9 + (64 - pitchAt(s, 0, tuning)) * 0.0625}
           />
         {/each}
       </g>

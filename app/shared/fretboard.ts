@@ -87,8 +87,8 @@ export function repeatedPitches(box: FretBox, tuning: readonly number[] = STANDA
   return [...byMidi.values()].filter((g) => g.length > 1);
 }
 
-export function isFretBox(v: unknown): v is FretBox {
-  return !!v && typeof v === 'object' && validBox(v as FretBox);
+export function isFretBox(v: unknown, tuning: readonly number[] = STANDARD_TUNING): v is FretBox {
+  return !!v && typeof v === 'object' && validBox(v as FretBox, tuning);
 }
 
 /**

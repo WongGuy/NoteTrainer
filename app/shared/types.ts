@@ -1,6 +1,7 @@
 // Records exchanged between the web app and the Worker.
 
-import { DEFAULT_BOX, DEFAULT_FRETS, isFretBox, isFretCount, isSavedSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
+import { STANDARD_TUNING, isFretBox, isFretCount, isSavedSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
+import { INSTRUMENTS, type InstrumentId } from './instruments';
 
 /** Which drill a record comes from. Records made before the fretboard drill have none: chord tones. */
 export const DRILL_MODES = ['chords', 'fretboard'] as const;
@@ -46,14 +47,14 @@ export interface FretboardConfig {
   goal?: RoundGoal;
   /** Right notes in a notes session. Added later: missing means the first of NOTE_COUNTS (see roundLimit). */
   notes?: NoteCount;
-  /** Frets drawn on the board. Added later: missing means DEFAULT_FRETS (see fretCount). */
+  /** Frets drawn on the board. Added later: missing means the instrument's default (see fretCount). */
   frets?: number;
   /** Split black-key squares into a sharp half and a flat half, each with its own stats. Added later: missing means off. */
   splitSpellings?: boolean;
 }
 
-export function fretCount(c: FretboardConfig): number {
-  return isFretCount(c.frets) ? c.frets : DEFAULT_FRETS;
+export function fretCount(c: FretboardConfig, instrument: InstrumentId = 'guitar'): number {
+  return isFretCount(c.frets) ? c.frets : INSTRUMENTS[instrument].defaultFrets;
 }
 
 /** Timed round lengths in minutes. */
@@ -94,13 +95,18 @@ export function roundLimit(c: FretboardConfig): RoundLimit {
   return { goal, length: roundLength(c) };
 }
 
-export const DEFAULT_FRETBOARD: FretboardConfig = { box: DEFAULT_BOX, spelling: 'all', colorBy: 'speed', showNames: false };
+export function defaultFretboard(instrument: InstrumentId): FretboardConfig {
+  return { box: INSTRUMENTS[instrument].defaultBox, spelling: 'all', colorBy: 'speed', showNames: false };
+}
 
-export function isFretboardConfig(v: unknown): v is FretboardConfig {
+export const DEFAULT_FRETBOARD: FretboardConfig = defaultFretboard('guitar');
+
+/** `tuning`: the instrument the box is on (a box can be valid on one and not another). */
+export function isFretboardConfig(v: unknown, tuning: readonly number[] = STANDARD_TUNING): v is FretboardConfig {
   if (!v || typeof v !== 'object') return false;
   const c = v as FretboardConfig;
   return (
-    isFretBox(c.box) &&
+    isFretBox(c.box, tuning) &&
     isSavedSpelling(c.spelling) &&
     typeof c.colorBy === 'string' &&
     (COLOR_BY as readonly string[]).includes(c.colorBy) &&
@@ -113,11 +119,24 @@ export function isFretboardConfig(v: unknown): v is FretboardConfig {
   );
 }
 
+/** One instrument's drill choices. */
+export interface InstrumentSettings {
+  drill: DrillConfig;
+  fretboard: FretboardConfig;
+}
+
 /** Settings that follow the user across devices. */
 export interface SyncedSettings {
+  /** Guitar's chord-tone choices (bass has its own, in `bass`). */
   drill: DrillConfig;
-  /** Added later: older saved settings leave it out (the default applies). */
+  /** Guitar's fretboard choices. Added later: older saved settings leave it out (the default applies). */
   fretboard: FretboardConfig;
+  /** Bass's drill choices. Added later: missing means the defaults. */
+  bass?: InstrumentSettings;
+  /** The instruments the user plays (at least one). Added later: missing means both. */
+  instruments?: InstrumentId[];
+  /** The instrument in use. Added later: missing means the first one played. */
+  instrument?: InstrumentId;
   a4Hz: number;
   /** Pause the drill when no note is picked for `autoPauseSec` seconds. */
   autoPause: boolean;
@@ -179,16 +198,30 @@ export const isHeatColors = (v: unknown): v is string[] =>
 export const AUTO_PAUSE_MIN_SEC = 2;
 export const AUTO_PAUSE_MAX_SEC = 60;
 
+export const DEFAULT_DRILL: DrillConfig = {
+  roots: ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'],
+  intervals: ['1'],
+};
+
 export const DEFAULT_SYNCED: SyncedSettings = {
-  drill: {
-    roots: ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'],
-    intervals: ['1'],
-  },
+  drill: DEFAULT_DRILL,
   fretboard: DEFAULT_FRETBOARD,
   a4Hz: 440,
   autoPause: true,
   autoPauseSec: 10,
 };
+
+/** An instrument's drill choices (guitar's sit at the top level, where they were before bass). */
+export function instrumentSettings(s: SyncedSettings, id: InstrumentId): InstrumentSettings {
+  if (id === 'guitar') return { drill: s.drill, fretboard: s.fretboard };
+  return s.bass ?? { drill: DEFAULT_DRILL, fretboard: defaultFretboard('bass') };
+}
+
+/** The settings change that stores an instrument's drill choices. */
+export function instrumentPatch(s: SyncedSettings, id: InstrumentId, patch: Partial<InstrumentSettings>): Partial<SyncedSettings> {
+  if (id === 'guitar') return patch;
+  return { bass: { ...instrumentSettings(s, id), ...patch } };
+}
 
 /** The auto-pause window in ms, or null when auto-pause is off. */
 export function autoPauseMs(s: SyncedSettings): number | null {
@@ -207,6 +240,8 @@ export interface SegmentRecord {
   mode?: DrillMode;
   /** Fretboard drill: the box being practised. */
   box?: FretBox;
+  /** Added later: missing means guitar. */
+  instrument?: InstrumentId;
 }
 
 /** One answered target. Append-only: never edited after creation. */
@@ -236,6 +271,8 @@ export interface AttemptRecord {
   fret?: number;
   /** Fretboard drill: the box the note was played in (added later; older answers have it on their segment only). */
   box?: FretBox;
+  /** Added later: missing means guitar. */
+  instrument?: InstrumentId;
 }
 
 export interface SyncRequest {

@@ -5,12 +5,21 @@
   import { api } from '../lib/api';
   import { account, PASSWORDS_DIFFER } from '../lib/account.svelte';
   import { discardOutbox, startSync, stopSync } from '../lib/sync';
-  import { forgetSyncedSettings } from '../lib/settings.svelte';
+  import { forgetSyncedSettings, played, setPlayed } from '../lib/settings.svelte';
+  import { fret } from '../lib/fretboard.svelte';
+  import { INSTRUMENT_LABEL } from '../lib/instruments';
+  import { INSTRUMENT_IDS, type InstrumentId } from '../../../shared/instruments';
   import SettingRow from '../components/SettingRow.svelte';
   import Modal from '../components/Modal.svelte';
 
   let pw = $state({ open: false, current: '', password: '', verify: '', busy: false, error: '', done: false });
   let reset = $state({ open: false, password: '', busy: false, error: '' });
+
+  let locked = $derived(fret.phase === 'running');
+  function toggleInstrument(id: InstrumentId) {
+    const now = played();
+    setPlayed(now.includes(id) ? now.filter((x) => x !== id) : INSTRUMENT_IDS.filter((x) => x === id || now.includes(x)));
+  }
 
   function openPassword() {
     Object.assign(pw, { open: true, current: '', password: '', verify: '', error: '', done: false });
@@ -62,6 +71,20 @@
 </script>
 
 <div class="account-settings">
+  <SettingRow title={ai('Instruments')}>
+    {#snippet inputs()}
+      <div class="opts" role="group" aria-label={ai('Instruments')} title={locked ? ai('Locked until fretboard session is ended') : undefined}>
+        {#each INSTRUMENT_IDS as id}
+          {@const on = played().includes(id)}
+          {@const last = on && played().length === 1}
+          <button aria-pressed={on} disabled={locked || last} title={last ? ai('At least one instrument') : undefined} onclick={() => toggleInstrument(id)}
+            >{INSTRUMENT_LABEL[id]}</button
+          >
+        {/each}
+      </div>
+    {/snippet}
+  </SettingRow>
+
   <SettingRow title={ai('Update Password')}>
     {#snippet description()}
       {#if pw.done}<span class="done">{ai('Password updated.')}</span>{/if}
@@ -139,6 +162,11 @@
   }
   .done {
     color: var(--main-color);
+  }
+  .opts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+    gap: 0.5rem;
   }
   form {
     display: grid;

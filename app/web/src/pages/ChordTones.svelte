@@ -2,7 +2,7 @@
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
-  import { synced } from '../lib/settings.svelte';
+  import { drillSettings } from '../lib/settings.svelte';
   import { chords, practice, setDrill, syncDrillFromSettings } from '../lib/practice.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import RootsPicker from '../components/RootsPicker.svelte';
@@ -10,6 +10,7 @@
   import { account } from '../lib/account.svelte';
 
   const secs = (ms: number | null) => (ms == null ? '–' : (ms / 1000).toFixed(2));
+  let drill = $derived(drillSettings().drill);
   let accuracy = $derived(
     practice.correct + practice.wrong ? Math.round((100 * practice.correct) / (practice.correct + practice.wrong)) : null,
   );
@@ -49,14 +50,14 @@
 
   <div class="pickers">
     <section class="panel" aria-label={ai('Roots')}>
-      <RootsPicker roots={synced.settings.drill.roots} onChange={(roots) => setDrill({ ...synced.settings.drill, roots })} />
+      <RootsPicker roots={drill.roots} onChange={(roots) => setDrill({ ...drill, roots })} />
     </section>
     <section class="panel" aria-label={ai('Tones')}>
       <TonesPicker
-        intervals={synced.settings.drill.intervals}
-        order={synced.settings.drill.order ?? 'ascending'}
-        onChange={(intervals) => setDrill({ ...synced.settings.drill, intervals })}
-        onOrder={(order) => setDrill({ ...synced.settings.drill, order })}
+        intervals={drill.intervals}
+        order={drill.order ?? 'ascending'}
+        onChange={(intervals) => setDrill({ ...drill, intervals })}
+        onOrder={(order) => setDrill({ ...drill, order })}
       />
     </section>
   </div>

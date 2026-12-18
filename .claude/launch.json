@@ -18,6 +18,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "app", "exec", "--", "vite", "--config", "app/vite.config.ts", "--port", "5174", "--strictPort", "--bypass-lock"],
       "port": 5174
+    },
+    {
+      "name": "preview-8788",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["app/scripts/e2e-server.mjs"],
+      "port": 8788
     }
   ]
 }
