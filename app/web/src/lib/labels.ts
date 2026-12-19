@@ -1,0 +1,15 @@
+// Labels shown in more than one place, stored once.
+
+import type { BoxShape } from '../../../shared/fretboard';
+import type { ColorBy } from '../../../shared/types';
+
+export const PAGE_LABEL = {
+  fretboard: 'Fretboard',
+  'chord-tones': 'Chord Tones',
+  tuner: 'Tuner',
+  settings: 'Settings',
+} as const;
+
+export const SHAPE_LABEL: Record<BoxShape, string> = { '12x1': '12x1', '4x3': '4x3', custom: 'Custom' };
+
+export const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };

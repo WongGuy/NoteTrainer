@@ -342,6 +342,37 @@ export interface FretboardHistory {
   tries: FretTry[];
 }
 
+/** How the Stats page's fretboard chart groups tries: a point per day, or per session. */
+export type TallyBy = 'day' | 'session';
+
+/**
+ * One fretboard square's tries in one box, on one local day or in one session:
+ * sums, so the page can work out speed and accuracy.
+ */
+export interface FretTally {
+  string: number;
+  fret: number;
+  /** Local date (YYYY-MM-DD) of the day, or of the session's first try. */
+  day: string;
+  /** The session's id (its segment); null when grouped by day. */
+  session: string | null;
+  /** The first try's time (epoch ms). */
+  at: number;
+  /** The box the tries were played in, and its size (see boxSize); null for answers saved without a box. */
+  box: FretBox | null;
+  size: string | null;
+  n: number;
+  /** Tries with no pause in them, and their total time: the speed. */
+  timed: number;
+  sumMs: number;
+  /** Tries with a wrong note before the right one. */
+  missed: number;
+}
+
+export interface FretTalliesResponse {
+  tallies: FretTally[];
+}
+
 export interface StatsResponse {
   range: StatsRange;
   totals: { n: number; wrong: number; accuracy: number | null; medianMs: number | null; timeouts: number };

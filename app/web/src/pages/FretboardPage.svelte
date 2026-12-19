@@ -22,6 +22,7 @@
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
+  import { COLOR_LABEL, SHAPE_LABEL } from '../lib/labels';
   import RoundResults from '../components/RoundResults.svelte';
   import { BOX_SHAPES, FRET_COUNTS, boxSize, SPELLINGS, type BoxShape, type Spelling } from '../../../shared/fretboard';
   import {
@@ -33,7 +34,6 @@
     boxShape,
     fretCount,
     roundLimit,
-    type ColorBy,
     type RoundGoal,
   } from '../../../shared/types';
 
@@ -44,8 +44,6 @@
     flat: 'Accidentals as flats',
     sharp: 'Accidentals as sharps',
   };
-  const SHAPE_LABEL: Record<BoxShape, string> = { '12x1': '12x1', '4x3': '4x3', custom: 'Custom' };
-  const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
   const GOAL_LABEL: Record<RoundGoal, string> = { time: ai('Time'), notes: ai('Notes'), endless: 'Endless' };
 
   let cfg = $derived(drillSettings().fretboard);
@@ -254,7 +252,7 @@
       {frets}
     />
     {#if fret.loadError}
-      <p class="error" role="alert">Couldn't load your fretboard history: {fret.loadError}</p>
+      <p class="error" role="alert">{fret.loadError}</p>
     {/if}
   </section>
 
@@ -374,34 +372,6 @@
   .top .right {
     grid-column: 3;
     justify-self: start;
-  }
-  /* A bar of options, the chosen one in the main color. */
-  .seg {
-    display: inline-flex;
-    background: var(--sub-alt-color);
-    border-radius: var(--roundness);
-    padding: 0 0.6rem;
-  }
-  .seg button {
-    background: transparent;
-    color: var(--sub-color);
-    font-size: 0.9rem;
-    padding: 0.75em 0.7em;
-  }
-  .seg button:hover {
-    background: transparent;
-    color: var(--text-color);
-  }
-  .seg button.sel {
-    background: transparent;
-    color: var(--main-color);
-  }
-  .seg.small {
-    padding: 0 0.3rem;
-  }
-  .seg.small button {
-    font-size: 0.8rem;
-    padding: 0.35em 0.6em;
   }
   .intro {
     max-width: 34rem;

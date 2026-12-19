@@ -1,12 +1,27 @@
+<script module lang="ts">
+  /**
+   * Fretboard or chord-tone stats, and the box size whose fretboard answers show
+   * (null: the Fretboard tab's box size); kept while the app is open.
+   */
+  const shown = $state({ view: 'fretboard' as 'fretboard' | 'chords', size: null as string | null });
+</script>
+
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { api } from '../lib/api';
   import { flush, guestAttempts } from '../lib/sync';
-  import { statsFromRecords } from '../../../shared/stats';
+  import { fretTalliesFromRecords, rangeStart, statsFromRecords } from '../../../shared/stats';
   import { account } from '../lib/account.svelte';
   import TrendChart from '../components/TrendChart.svelte';
-  import { instrument } from '../lib/settings.svelte';
-  import type { StatsGroup, StatsRange, StatsResponse } from '../../../shared/types';
+  import Fretboard from '../components/Fretboard.svelte';
+  import FretTrendChart from '../components/FretTrendChart.svelte';
+  import { drillSettings, instrument } from '../lib/settings.svelte';
+  import { fret, loadHistory, setFretboard, sizesPlayed, statsForSize } from '../lib/fretboard.svelte';
+  import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
+  import { INSTRUMENTS } from '../../../shared/instruments';
+  import { COLOR_BY } from '../../../shared/types';
+  import { boxKey, boxSize, fretsToShow, inBox, type FretBox } from '../../../shared/fretboard';
+  import type { FretTalliesResponse, FretTally, StatsGroup, StatsRange, StatsResponse, TallyBy } from '../../../shared/types';
 
   const RANGES: { id: StatsRange; label: string }[] = [
     { id: 'today', label: ai('Today') },
@@ -45,11 +60,122 @@
     }
   }
 
+  const VIEWS = [
+    { id: 'fretboard', label: PAGE_LABEL.fretboard },
+    { id: 'chords', label: PAGE_LABEL['chord-tones'] },
+  ] as const;
+
+  let cfg = $derived(drillSettings().fretboard);
+  let inst = $derived(instrument());
+
   $effect(() => {
     void range;
     void account.user;
     void instrument();
-    if (!account.checking) void load();
+    if (shown.view === 'chords' && !account.checking) void load();
+  });
+
+  let tallies = $state<FretTally[]>([]);
+  /** A point per session for a day or a week, per day for longer. */
+  let by = $derived<TallyBy>(range === 'today' || range === '7d' ? 'session' : 'day');
+  const PRESETS = ['12x1', '4x3'] as const;
+  let size = $derived(shown.size ?? boxSize(cfg.box));
+  let isCustom = $derived(!(PRESETS as readonly string[]).includes(size));
+  /** Every other box size ever played, smallest first. */
+  let customSizes = $derived.by(() => {
+    void fret.version;
+    const all = new Set([...sizesPlayed(), ...tallies.flatMap((d) => (d.size ? [d.size] : []))]);
+    const dims = (s: string) => s.split('x').map(Number);
+    return [...all]
+      .filter((s) => !(PRESETS as readonly string[]).includes(s))
+      .sort((a, b) => {
+        const [af, as] = dims(a);
+        const [bf, bs] = dims(b);
+        return af * as - bf * bs || af - bf;
+      });
+  });
+  let heat = $derived.by(() => {
+    void fret.version;
+    return statsForSize(size, rangeStart(range, Date.now(), new Date().getTimezoneOffset()));
+  });
+  let sizedTallies = $derived(tallies.filter((d) => d.size === size));
+
+  let boardFrets = $derived(fretsToShow(heat.cells));
+  /** Every box of the shown size played in the range: a line each in the chart. */
+  let playedBoxes = $derived([...new Map(sizedTallies.flatMap((d) => (d.box ? [[boxKey(d.box), d.box]] : []))).values()]);
+
+  /** The square under the pointer on the board, and the box selected (clicked here or in the chart). */
+  let hoverCell = $state<{ string: number; fret: number } | null>(null);
+  let pinned = $state<FretBox | null>(null);
+  $effect(() => {
+    void size;
+    void range;
+    void inst;
+    pinned = null;
+  });
+
+  /**
+   * The box for a square: the played box holding it whose middle is nearest, or
+   * else a box of the shown size around it.
+   */
+  function boxAt(c: { string: number; fret: number }): FretBox {
+    const mid = (b: FretBox) => ((b.loString + b.hiString) / 2 - c.string) ** 2 + ((b.loFret + b.hiFret) / 2 - c.fret) ** 2;
+    const holding = playedBoxes.filter((b) => inBox(b, c.string, c.fret)).sort((a, b) => mid(a) - mid(b));
+    if (holding.length) return holding[0];
+    const [w, h] = size.split('x').map(Number);
+    const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(lo, hi), Math.max(lo, v));
+    const loFret = clamp(c.fret - Math.floor((w - 1) / 2), 0, boardFrets - w + 1);
+    const loString = clamp(c.string - Math.floor((h - 1) / 2), 1, INSTRUMENTS[inst].tuning.length - h + 1);
+    return { loString, hiString: loString + h - 1, loFret, hiFret: loFret + w - 1 };
+  }
+  /** The box of the chart line under the pointer. */
+  let chartHover = $state<FretBox | null>(null);
+  let shownBox = $derived(pinned ?? (hoverCell ? boxAt(hoverCell) : chartHover));
+  const pick = {
+    onHover: (c: { string: number; fret: number } | null) => (hoverCell = c),
+    /** Keep the box clicked; clicking inside it again lets it go. */
+    onClick: (c: { string: number; fret: number }) =>
+      (pinned = pinned && inBox(pinned, c.string, c.fret) ? null : boxAt(c)),
+  };
+
+  /** Show a box size; the custom list closes (it stays open while a button in it has focus). */
+  function pickSize(sz: string, e: MouseEvent) {
+    shown.size = sz;
+    (e.currentTarget as HTMLElement).blur();
+  }
+
+  let talliesError = $state('');
+
+  /** Each square's tries per day or session in the range, for the chart under the board. */
+  async function loadTallies() {
+    const inst = instrument();
+    const tz = new Date().getTimezoneOffset();
+    const [r, b] = [range, by];
+    if (!account.user) {
+      tallies = fretTalliesFromRecords(guestAttempts(), inst, b, r, tz);
+      return;
+    }
+    talliesError = '';
+    try {
+      await flush(); // include this session's answers
+      const res = await api<FretTalliesResponse>('GET', `/api/fretboard/tallies?instrument=${inst}&range=${r}&by=${b}&tz=${tz}`);
+      if (range === r && instrument() === inst) tallies = res.tallies;
+    } catch (e) {
+      talliesError = (e as Error).message;
+    }
+  }
+
+  $effect(() => {
+    void account.user;
+    void instrument();
+    if (shown.view === 'fretboard' && !account.checking) void loadHistory();
+  });
+
+  $effect(() => {
+    void account.user;
+    void instrument();
+    void range;
+    if (shown.view === 'fretboard' && !account.checking) void loadTallies();
   });
 
   const secs = (ms: number | null | undefined) => (ms == null ? '–' : (ms / 1000).toFixed(2));
@@ -63,6 +189,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (pinned = null)} />
+
 <div class="stats">
   {#if !account.user && !account.checking}
     <div class="panel guest">
@@ -75,17 +203,93 @@
       <a class="button primary" href="#/login">{ai('Sign in')}</a>
     </div>
   {/if}
-  <div class="filters" role="tablist" aria-label={ai('Time range')}>
-    {#each RANGES as r}
-      <button role="tab" aria-selected={range === r.id} class:sel={range === r.id} onclick={() => (range = r.id)}>
-        {r.label}
-      </button>
-    {/each}
-    {#if loading}<span class="muted">{ai('Loading…')}</span>{/if}
-    {#if error}<span class="error">{error}</span>{/if}
+  <div class="pickers">
+    <span class="filters">
+      <span class="seg" role="group" aria-label={ai('Stats for')}>
+        {#each VIEWS as v}
+          <button class:sel={shown.view === v.id} aria-pressed={shown.view === v.id} onclick={() => (shown.view = v.id)}
+            >{v.label}</button
+          >
+        {/each}
+      </span>
+      <span class="seg" role="group" aria-label={ai('Time range')}>
+        {#each RANGES as r}
+          <button class:sel={range === r.id} aria-pressed={range === r.id} onclick={() => (range = r.id)}>{r.label}</button>
+        {/each}
+      </span>
+    </span>
+    {#if shown.view === 'chords'}
+      {#if loading || error}
+        <span class="filters">
+          {#if loading}<span class="muted">{ai('Loading…')}</span>{/if}
+          {#if error}<span class="error">{error}</span>{/if}
+        </span>
+      {/if}
+    {:else}
+      <span class="filters">
+        <span class="seg" role="group" aria-label={ai('Color the squares by')}>
+          {#each COLOR_BY as c}
+            <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
+              >{COLOR_LABEL[c]}</button
+            >
+          {/each}
+        </span>
+        <span class="seg" role="group" aria-label={ai('Box shape')}>
+          {#each PRESETS as sh}
+            <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
+          {/each}
+          <span class="custom" title={customSizes.length ? undefined : ai('No custom shapes played yet')}>
+            <button
+              class:sel={isCustom}
+              aria-pressed={isCustom}
+              disabled={!customSizes.length}
+              onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
+            >
+            {#if customSizes.length}
+              <span class="menu" role="group" aria-label={ai('Custom shapes played')}>
+                {#each customSizes as sz}
+                  <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
+                {/each}
+              </span>
+            {/if}
+          </span>
+        </span>
+      </span>
+    {/if}
   </div>
 
-  {#if data}
+  {#if shown.view === 'fretboard'}
+    <section class="panel" aria-label={PAGE_LABEL.fretboard}>
+      <Fretboard
+        tuning={INSTRUMENTS[inst].tuning}
+        cells={heat.cells}
+        spelled={heat.spelled}
+        split={cfg.splitSpellings ?? false}
+        colorBy={cfg.colorBy}
+        showNames={cfg.showNames}
+        spelling="all"
+        frets={boardFrets}
+        box={shownBox}
+        {pick}
+      />
+      {#if fret.loadError}<p class="error" role="alert">{fret.loadError}</p>{/if}
+    </section>
+    {#if sizedTallies.length || talliesError}
+      <section class="panel">
+        <FretTrendChart
+          tallies={sizedTallies}
+          {by}
+          colorBy={cfg.colorBy}
+          tuning={INSTRUMENTS[inst].tuning}
+          hovered={!pinned && hoverCell ? boxKey(boxAt(hoverCell)) : null}
+          selected={pinned ? boxKey(pinned) : null}
+          onSelect={(b) => (pinned = b)}
+          onHover={(b) => (chartHover = b)}
+        />
+        {#if talliesError}<p class="error" role="alert">{talliesError}</p>{/if}
+      </section>
+    {/if}
+  {:else if data}
     <div class="tiles">
       <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">{ai('Answered')}</span></div>
       <div class="tile"><span class="v num">{secs(data.totals.medianMs)}</span><span class="k">{ai('Median seconds')}</span></div>
@@ -159,10 +363,43 @@
     flex-direction: column;
     gap: 2.5rem;
   }
+  .pickers {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.8rem;
+  }
   .filters {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.8rem;
     align-items: center;
+  }
+  /* Custom, and on hover the custom sizes ever played. */
+  .custom {
+    position: relative;
+    display: inline-flex;
+  }
+  .menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    flex-direction: column;
+    max-height: 16rem;
+    overflow-y: auto;
+    padding: 0.2rem 0;
+    background: var(--sub-alt-color);
+    border-radius: var(--roundness);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-color) 60%, transparent);
+  }
+  .custom:hover .menu,
+  .custom:focus-within .menu {
+    display: flex;
+  }
+  .menu button {
+    padding: 0.4em 1em;
   }
   .tiles {
     display: grid;

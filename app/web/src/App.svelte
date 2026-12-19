@@ -18,17 +18,13 @@
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
   import InstrumentSwitch from './components/InstrumentSwitch.svelte';
+  import { PAGE_LABEL } from './lib/labels';
 
   const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'settings'] as const;
   /** Pages reached from the user menu: stats, account settings, and sign in. */
   const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
   type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
-  const LABELS: Record<(typeof ROUTES)[number], string> = {
-    fretboard: 'Fretboard',
-    'chord-tones': 'Chord Tones',
-    tuner: 'Tuner',
-    settings: 'Settings',
-  };
+  const LABELS: Record<(typeof ROUTES)[number], string> = PAGE_LABEL;
   /** Old addresses that still work. */
   const ALIASES: Record<string, Route> = { practice: 'chord-tones', stats: 'account' };
   const isUserRoute = (r: Route) => (USER_ROUTES as readonly string[]).includes(r);

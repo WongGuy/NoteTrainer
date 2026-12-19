@@ -31,6 +31,8 @@ import {
   type AttemptRecord,
   type DrillConfig,
   type FretboardHistory,
+  type FretTally,
+  type FretTalliesResponse,
   type SegmentRecord,
   type StatsRange,
   type SyncedSettings,
@@ -123,6 +125,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return stats(req, env, url);
     case 'GET /api/fretboard':
       return fretboard(req, env, url);
+    case 'GET /api/fretboard/tallies':
+      return fretboardTallies(req, env, url);
     default:
       return json({ error: ai('Not found') }, 404);
   }
@@ -418,6 +422,42 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
     .bind(user.id, instrument, since)
     .all<AttemptRow>();
   return json(computeStats(results, range, tzOffsetMin));
+}
+
+/**
+ * Each fretboard square's tries per box and local day (?by=day) or session
+ * (?by=session) in the ?range=, for the Stats page's chart over time.
+ */
+async function fretboardTallies(req: Request, env: Env, url: URL): Promise<Response> {
+  const user = await requireUser(env, req);
+  const range = (url.searchParams.get('range') ?? 'all') as StatsRange;
+  if (!RANGES.has(range)) throw new HttpError(400, ai('Bad range'));
+  const bySession = url.searchParams.get('by') === 'session';
+  const tz = Number(url.searchParams.get('tz') ?? '0');
+  const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
+  const since = rangeStart(range, Date.now(), tzOffsetMin);
+  const instrument = instrumentParam(url);
+  const { results } = await env.DB.prepare(
+    `SELECT string_no AS string, fret, date((MIN(at) - ?) / 1000, 'unixepoch') AS day,
+            ${bySession ? 'segment_id' : 'NULL'} AS session, MIN(at) AS at,
+            box_lo_string AS loString, box_hi_string AS hiString, box_lo_fret AS loFret, box_hi_fret AS hiFret,
+            COUNT(*) AS n,
+            SUM(interrupted = 0) AS timed, SUM(CASE WHEN interrupted = 0 THEN response_ms ELSE 0 END) AS sumMs,
+            SUM(wrong_count > 0) AS missed
+     FROM attempts
+     WHERE user_id = ? AND mode = 'fretboard' AND instrument = ? AND string_no IS NOT NULL AND fret IS NOT NULL AND at >= ?
+     GROUP BY string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, ${bySession ? 'segment_id' : `date((at - ${tzOffsetMin * 60_000}) / 1000, 'unixepoch')`}
+     ORDER BY at`,
+  )
+    .bind(tzOffsetMin * 60_000, user.id, instrument, since)
+    .all<
+      Omit<FretTally, 'box' | 'size'> & { loString: number | null; hiString: number; loFret: number; hiFret: number }
+    >();
+  const tallies = results.map(({ loString, hiString, loFret, hiFret, ...t }): FretTally => {
+    const box = loString == null ? null : { loString, hiString, loFret, hiFret };
+    return { ...t, box, size: box ? boxSize(box) : null };
+  });
+  return json({ tallies } satisfies FretTalliesResponse);
 }
 
 /** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart) and box size, for its rolling averages. */

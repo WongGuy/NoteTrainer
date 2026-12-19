@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, noteCounts, register, stat, tile, useHelper, userMenu } from './fixtures';
+import { chordStats, guitar, noteCounts, register, stat, tile, useHelper, userMenu } from './fixtures';
 
 type Guitar = Awaited<ReturnType<typeof guitar>>;
 
@@ -156,7 +156,12 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
   // The squares' stats come back from the server after a reload.
   await page.reload();
   await expect(page.locator('[data-cell] .time').first()).toBeVisible();
-  // ...and the Stats page stays about chord tones.
+  // The Stats page opens on the whole neck, those squares filled...
   await userMenu(page, 'User Stats');
+  await expect(page.locator('[data-cell] .time').first()).toBeVisible();
+  // ...with the box played charted under it...
+  await expect(page.locator('.chart .box .mean-dot').first()).toBeVisible();
+  // ...and its chord-tone stats leave fretboard answers out.
+  await chordStats(page);
   await expect(tile(page, 'Answered')).toHaveText('0');
 });

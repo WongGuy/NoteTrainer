@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { tile } from './fixtures';
+import { chordStats, tile } from './fixtures';
 
 // Chrome's fake microphone plays an A2 pluck every 500 ms (see global-setup.ts).
 // No account: this also covers guest mode.
@@ -39,17 +39,20 @@ test('guest with the browser microphone: detection, practice, session-only stats
   expect(outbox).toEqual([]);
   await page.goto('/#/account');
   await expect(page.getByText(/Guest stats:/)).toBeVisible();
+  await chordStats(page);
   const n = (await tile(page, 'Answered').textContent())!.trim();
   expect(Number(n)).toBeGreaterThanOrEqual(2);
   await expect(page.locator('.bars .row').first()).toHaveAttribute('title', new RegExp(`^${n} answered`));
 
   // A reload keeps them...
   await page.reload();
+  await chordStats(page);
   await expect(tile(page, 'Answered')).toHaveText(n);
   // ...a new tab (a new browser session for the page) starts from nothing.
   const fresh = await page.context().newPage();
   await fresh.goto('/#/stats'); // old address of the stats page
   await expect(fresh.getByText(/Guest stats:/)).toBeVisible();
+  await chordStats(fresh);
   await expect(tile(fresh, 'Answered')).toHaveText('0');
   await fresh.close();
 

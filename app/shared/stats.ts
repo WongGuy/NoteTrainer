@@ -1,7 +1,8 @@
 // Statistics over attempt rows. Used by the Worker for accounts and by the page for guests.
 
 import { INTERVAL_NAMES, ROOTS } from './theory';
-import type { AttemptRecord, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
+import { boxSize } from './fretboard';
+import type { AttemptRecord, FretTally, TallyBy, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
 
 export interface AttemptRow {
   at: number;
@@ -106,6 +107,46 @@ export function rowFromRecord(a: AttemptRecord): AttemptRow {
     auto_paused: a.autoPaused ? 1 : 0,
     wrong_count: a.wrong.length,
   };
+}
+
+/**
+ * Each fretboard square's tries per box and local day (or session) in the
+ * range, from records held in the page (guest mode): the same sums the Worker's
+ * query makes. Sorted by first try.
+ */
+export function fretTalliesFromRecords(
+  records: AttemptRecord[],
+  instrument: string,
+  by: TallyBy,
+  range: StatsRange,
+  tzOffsetMin: number,
+  now = Date.now(),
+): FretTally[] {
+  const since = rangeStart(range, now, tzOffsetMin);
+  const map = new Map<string, FretTally>();
+  const mine = records
+    .filter((a) => a.mode === 'fretboard' && a.string != null && a.fret != null && a.at >= since)
+    .filter((a) => (a.instrument ?? 'guitar') === instrument)
+    .sort((x, y) => x.at - y.at);
+  for (const a of mine) {
+    const session = by === 'session' ? a.segmentId : null;
+    const size = a.box ? boxSize(a.box) : null;
+    const box = a.box ? { ...a.box } : null;
+    const where = box ? `${box.loString}-${box.hiString}:${box.loFret}-${box.hiFret}` : '';
+    const k = `${a.string}:${a.fret}:${session ?? localDay(a.at, tzOffsetMin)}:${where}`;
+    let d = map.get(k);
+    if (!d) {
+      const day = localDay(a.at, tzOffsetMin);
+      map.set(k, (d = { string: a.string!, fret: a.fret!, day, session, at: a.at, box, size, n: 0, timed: 0, sumMs: 0, missed: 0 }));
+    }
+    d.n++;
+    if (!a.interrupted) {
+      d.timed++;
+      d.sumMs += a.responseMs;
+    }
+    if (a.wrong.length) d.missed++;
+  }
+  return [...map.values()].sort((x, y) => x.at - y.at);
 }
 
 /**

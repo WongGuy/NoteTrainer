@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { targetPc } from '../../shared/theory';
-import { guitar, register, tile, useHelper, userMenu } from './fixtures';
+import { chordStats, guitar, register, tile, useHelper, userMenu } from './fixtures';
 
 async function currentTarget(page: Page) {
   const root = (await page.locator('.item.current .root').textContent())!.trim();
@@ -16,7 +16,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
   await useHelper(page);
   await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
 
-  // A short auto-pause keeps the test quick (the default is 10 s).
+  // A short auto-pause keeps the test quick (the default is 30 s).
   await page.getByLabel('Pause after').fill('3');
   await page.getByLabel('Pause after').blur();
 
@@ -75,6 +75,7 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
 
   // Stats include this session (synced to the server first).
   await userMenu(page, 'User Stats');
+  await chordStats(page);
   await expect(tile(page, 'Answered')).toHaveText('10');
   await expect(tile(page, 'Wrong notes')).toHaveText('1');
   await expect(tile(page, 'Timeouts (auto-pauses)')).toHaveText('1');

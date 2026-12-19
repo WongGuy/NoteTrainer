@@ -83,6 +83,8 @@ export const fret = $state({
   cells: {} as Record<string, CellStats>,
   /** Rolling stats per square and name asked (A# and Bb apart), keyed by spelledKey(string, fret, name). */
   spelled: {} as Record<string, CellStats>,
+  /** Goes up whenever the tries kept change, so the Stats page can recount (see statsForSize). */
+  version: 0,
   /** The square just answered, so the board can flash it. */
   flash: null as { key: string; seq: number } | null,
   loadError: '',
@@ -171,6 +173,35 @@ export function refreshStats() {
   fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(shown(l))]));
   const squares = new Map([...tries.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
   fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, cellStats(t.string, t.fret)]));
+  fret.version++;
+}
+
+/**
+ * Every square's stats from tries in boxes of one size since `since` (whatever
+ * the Data option), for the Stats page. The tries kept are each square's newest,
+ * so those since a time are its newest in that time. Read fret.version to stay current.
+ */
+export function statsForSize(
+  size: string,
+  since = 0,
+): { cells: Record<string, CellStats>; spelled: Record<string, CellStats> } {
+  const sized = new Map(
+    [...tries]
+      .map(([k, l]) => [k, l.filter((t) => t.size === size && t.at >= since)] as [string, FretTry[]])
+      .filter(([, l]) => l.length > 0),
+  );
+  const squares = new Map([...sized.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
+  return {
+    spelled: Object.fromEntries([...sized].map(([k, l]) => [k, summarize(l)])),
+    cells: Object.fromEntries(
+      [...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, sized, boardTuning()))]),
+    ),
+  };
+}
+
+/** Every box size with tries kept. Read fret.version to stay current. */
+export function sizesPlayed(): string[] {
+  return [...new Set([...tries.values()].flat().flatMap((t) => (t.size ? [t.size] : [])))];
 }
 
 function setTries(list: readonly FretTry[]) {
@@ -190,6 +221,7 @@ function addTry(t: FretTry) {
   tries.set(k, list);
   fret.spelled[k] = summarize(shown(list));
   fret.cells[cellKey(t.string, t.fret)] = cellStats(t.string, t.fret);
+  fret.version++;
 }
 
 function toTry(a: AttemptRecord): FretTry {
@@ -355,7 +387,7 @@ export async function loadHistory() {
   } catch (e) {
     if (account.user === who && instrument() === inst) {
       loadedFor = undefined;
-      fret.loadError = (e as Error).message;
+      fret.loadError = `Couldn't load your fretboard history: ${(e as Error).message}`;
     }
   }
 }
@@ -373,6 +405,7 @@ function clearBoard() {
   tries.clear();
   fret.cells = {};
   fret.spelled = {};
+  fret.version++;
 }
 
 /** Signed in or out: the stats and rounds shown belong to the new account (or to no one). */

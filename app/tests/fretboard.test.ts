@@ -13,6 +13,7 @@ import {
   capForNoRepeats,
   cellForMidi,
   cellKey,
+  fretsToShow,
   evenCounts,
   fitBox,
   pitchAt,
@@ -61,6 +62,17 @@ describe('geometry', () => {
   it('lists the pitch classes a box holds', () => {
     expect(boxPitchClasses(box(6, 6, 0, 3))).toEqual([4, 5, 6, 7]); // E F F# G
     expect(boxPitchClasses(DEFAULT_BOX)).toHaveLength(12);
+  });
+});
+
+describe('frets to show', () => {
+  const cells = (...frets: number[]) => Object.fromEntries(frets.map((f) => [cellKey(3, f), {}]));
+  it('picks the fewest preset frets that reach the highest square with tries', () => {
+    expect(fretsToShow(cells())).toBe(12);
+    expect(fretsToShow(cells(0, 12))).toBe(12);
+    expect(fretsToShow(cells(5, 13))).toBe(19);
+    expect(fretsToShow(cells(20))).toBe(20);
+    expect(fretsToShow(cells(23))).toBe(24);
   });
 });
 

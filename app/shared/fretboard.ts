@@ -13,6 +13,12 @@ export const FRET_COUNTS: readonly number[] = [12, 19, 20, 21, 22, 24];
 /** Frets shown until the user picks a number. */
 export const DEFAULT_FRETS = 22;
 
+/** The fewest frets, of the FRET_COUNTS choices, that show every square in `cells` (keyed by cellKey). */
+export function fretsToShow(cells: Readonly<Record<string, unknown>>): number {
+  const top = Math.max(0, ...Object.keys(cells).map((k) => Number(k.split(':')[1])));
+  return FRET_COUNTS.find((n) => n >= top) ?? FRET_COUNT;
+}
+
 export function isFretCount(v: unknown): v is number {
   return typeof v === 'number' && FRET_COUNTS.includes(v);
 }
@@ -52,6 +58,11 @@ export function boxCells(box: FretBox, tuning: readonly number[] = STANDARD_TUNI
     for (let f = box.loFret; f <= box.hiFret; f++) cells.push({ string: s, fret: f, midi: pitchAt(s, f, tuning) });
   }
   return cells;
+}
+
+/** A box's place on the neck as text, e.g. 6-6:0-11 (strings, then frets). */
+export function boxKey(b: FretBox): string {
+  return `${b.loString}-${b.hiString}:${b.loFret}-${b.hiFret}`;
 }
 
 export function inBox(box: FretBox, string: number, fret: number): boolean {

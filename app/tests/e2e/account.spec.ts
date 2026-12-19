@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { register, tile, userMenu } from './fixtures';
+import { chordStats, register, tile, userMenu } from './fixtures';
 
 test('user menu: stats, update password, sign out and back in, reset account', async ({ page }) => {
   const u = await register(page);
@@ -8,6 +8,7 @@ test('user menu: stats, update password, sign out and back in, reset account', a
   await expect(page.locator('nav').getByRole('link', { name: 'Stats' })).toHaveCount(0);
   await userMenu(page, 'User Stats');
   await expect(page).toHaveURL(/#\/account$/);
+  await chordStats(page);
   await expect(tile(page, 'Answered')).toHaveText('0');
 
   // Update the password: a wrong current one is refused.

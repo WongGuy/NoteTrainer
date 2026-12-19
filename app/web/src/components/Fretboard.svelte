@@ -1,6 +1,6 @@
 <script lang="ts">
   // The neck as a grid of squares (strings x frets), colored by each square's
-  // rolling stats, with the practice box on top. Drag inside the box to move it,
+  // rolling stats, with the practice box on top (no box: the stats alone). Drag inside the box to move it,
   // drag an edge or corner to resize it (when `resizable`); it never grows to hold a pitch twice.
   // When a pitch stops it, the two squares that would sound that pitch light up.
   // Keyboard: arrows move the box, Shift+arrows resize it (when `resizable`).
@@ -34,8 +34,8 @@
 
   let {
     tuning = STANDARD_TUNING,
-    box,
-    onBoxChange,
+    box = null,
+    onBoxChange = () => {},
     resizable = true,
     locked = false,
     cells,
@@ -47,11 +47,12 @@
     flash = null,
     frets,
     still = null,
+    pick = null,
   }: {
     /** Open strings, lowest first: the instrument drawn. */
     tuning?: readonly number[];
-    box: FretBox;
-    onBoxChange: (box: FretBox) => void;
+    box?: FretBox | null;
+    onBoxChange?: (box: FretBox) => void;
     /** Edges and corners can be dragged (a custom box); otherwise the box only moves. */
     resizable?: boolean;
     /** A round is running: the box stays put, names and tooltips are hidden. */
@@ -72,6 +73,14 @@
      * the flash held, and `block` drawn as if a step toward it had been refused.
      */
     still?: { block?: { want: FretBox; move: boolean } } | null;
+    /**
+     * The Stats page: the square under the pointer and clicks on squares are
+     * reported, and the box is only drawn (it can't be dragged or focused).
+     */
+    pick?: {
+      onHover: (c: { string: number; fret: number } | null) => void;
+      onClick: (c: { string: number; fret: number }) => void;
+    } | null;
   } = $props();
 
   let N = $derived(tuning.length);
@@ -227,11 +236,11 @@
   }
 
   // Box rectangle.
-  let bx = $derived(fx(box.loFret));
-  let bw = $derived(fx(box.hiFret) + fw(box.hiFret) - bx);
-  let by = $derived(sy(box.loString));
-  let bh = $derived((box.hiString - box.loString + 1) * ROW_H);
-  let noteCount = $derived(drillPitchClasses(box, spelling, tuning).length);
+  let bx = $derived(box ? fx(box.loFret) : 0);
+  let bw = $derived(box ? fx(box.hiFret) + fw(box.hiFret) - bx : 0);
+  let by = $derived(box ? sy(box.loString) : 0);
+  let bh = $derived(box ? (box.hiString - box.loString + 1) * ROW_H : 0);
+  let noteCount = $derived(box ? drillPitchClasses(box, spelling, tuning).length : 0);
 
   type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
   let svgEl: SVGSVGElement;
@@ -242,7 +251,7 @@
   let blocked = $state<{ blocks: PitchBlock[]; move: boolean } | null>(null);
   $effect(() => {
     const b = still?.block;
-    if (b) showBlocks(box, b.want, b.move);
+    if (b && box) showBlocks(box, b.want, b.move);
   });
   let blockedTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(blockedTimer));
@@ -257,7 +266,7 @@
     a.loString === b.loString && a.hiString === b.hiString && a.loFret === b.loFret && a.hiFret === b.hiFret;
 
   /** The square under the pointer (clamped onto the neck), and whether it is really over one. */
-  function cellAt(e: PointerEvent) {
+  function cellAt(e: MouseEvent) {
     const r = svgEl.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;
@@ -268,7 +277,7 @@
   }
 
   function grab(e: PointerEvent, kind: Handle) {
-    if (locked || e.button !== 0) return;
+    if (locked || !box || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     svgEl.setPointerCapture(e.pointerId);
@@ -297,9 +306,10 @@
         next = stepToward(b, want, tuning, frets);
       }
       showBlocks(next, want, drag.kind === 'move');
-      if (!same(next, box)) onBoxChange(next);
+      if (box && !same(next, box)) onBoxChange(next);
       return;
     }
+    pick?.onHover(c.over ? { string: c.s, fret: c.f } : null);
     if (locked || !c.over) {
       hover = null;
       return;
@@ -322,7 +332,7 @@
 
   function onKey(e: KeyboardEvent) {
     const d = ARROWS[e.key];
-    if (locked || !d) return;
+    if (locked || !box || !d) return;
     e.preventDefault();
     const [ds, df] = d;
     const grow = e.shiftKey && resizable;
@@ -390,6 +400,8 @@
 </script>
 
 <div class="board" class:still bind:this={wrapEl}>
+  <!-- Clicking a square (pick) is a pointer shortcut that pins what hovering already shows. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <svg
     bind:this={svgEl}
     viewBox={`0 0 ${W} ${H}`}
@@ -398,7 +410,15 @@
     onpointermove={onMove}
     onpointerup={release}
     onpointercancel={release}
-    onpointerleave={() => (hover = null)}
+    onpointerleave={() => {
+      hover = null;
+      pick?.onHover(null);
+    }}
+    onclick={(e) => {
+      const c = pick && cellAt(e);
+      if (c?.over) pick!.onClick({ string: c.s, fret: c.f });
+    }}
+    class:picking={pick}
     role="group"
     aria-label={`Fretboard, open string to fret ${frets}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}${split ? ', black keys split into a sharp half and a flat half' : ''}`}
   >
@@ -471,7 +491,7 @@
           {@const faint = k != null && st.n < FILL_TRIES}
           {@const dark = k != null && !faint && BG_INK[k]}
           {@const cx = fx(f) + fw(f) / 2}
-          {@const pad = inBox(box, s, f) ? BOX_PAD : CELL_PAD}
+          {@const pad = box && inBox(box, s, f) ? BOX_PAD : CELL_PAD}
           {#if drawSplit(s, f)}
             {@const hv = halves(s, f, pad)}
             <g class="cell split" data-cell={cellKey(s, f)}>
@@ -543,6 +563,11 @@
     </g>
 
     <!-- The practice box. -->
+    {#if box && pick}
+      <g class="box picked" aria-hidden="true">
+        <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-line" />
+      </g>
+    {:else if box}
     <g
       class="box"
       class:locked
@@ -574,6 +599,7 @@
         <rect x={bx + bw / 2 - 10} y={by + bh - 3} width="20" height="6" rx="3" class="grip" />
       {/if}
     </g>
+    {/if}
 
     <!-- What stopped the box: the squares that would repeat a pitch. -->
     {#if blockView}
@@ -766,6 +792,9 @@
   }
   .box {
     outline: none;
+  }
+  .picking {
+    cursor: pointer;
   }
   .box-area {
     fill: transparent;
