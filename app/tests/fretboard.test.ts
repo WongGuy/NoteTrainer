@@ -421,13 +421,24 @@ describe('round summary', () => {
     expect(s.window).toBe(5);
   });
 
-  it('charts the longest run of misses per sample, carried across samples', () => {
+  it('charts each run of misses whole, in the sample where it ended', () => {
     const s = summarizeRound(
-      [miss(200, 'C', 61), miss(400, 'C', 62), ok(600, 'C', 600), miss(800, 'D', 61), miss(1300, 'D', 63), miss(1400, 'D', 64)],
-      2000,
+      [
+        miss(200, 'C', 61),
+        miss(400, 'C', 62),
+        ok(600, 'C', 600),
+        miss(800, 'D', 61), // run of 3 that crosses into the next sample
+        miss(1300, 'D', 63),
+        miss(1400, 'D', 64),
+        ok(1600, 'D', 1000),
+        miss(1700, 'E', 61), // two runs ending in the same sample add up
+        ok(1800, 'E', 200),
+        miss(2500, 'F', 62), // run still open when the session ends
+      ],
+      3000,
     );
-    expect(s.chart.map((p) => p.wrong)).toEqual([3, 2]);
-    expect(s.chart.map((p) => p.streak)).toEqual([2, 3]);
+    expect(s.chart.map((p) => p.wrong)).toEqual([2, 4, 1]);
+    expect(s.chart.reduce((n, p) => n + p.wrong, 0)).toBe(s.wrong + s.outside);
   });
 
   it('gives a steady recent rate for a steady pace, early and late', () => {

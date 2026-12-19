@@ -614,10 +614,12 @@ export interface ChartPoint {
    * played, fading out over 2 × `window` seconds (so about `window` on average).
    */
   recent: number;
-  /** Wrong notes (and right notes outside the box) since the previous sample. */
+  /**
+   * Wrong notes (and right notes outside the box) in runs of misses that ended
+   * in this sample: a whole run counts in the sample of its last miss, so the
+   * samples add up to every miss played.
+   */
   wrong: number;
-  /** Most of those in a row (counting ones just before the sample with no right note between); 0 if none. */
-  streak: number;
 }
 
 /** A note asked, as the note history lists it. */
@@ -684,13 +686,13 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
   const step = Math.ceil(secs / CHART_POINTS);
   const window = Math.max(RECENT_WINDOW, step);
   const at = (e: RoundEvent) => Math.min(e.t, playedMs);
-  // Each miss's place in its run of misses (1 for the first after a right note).
-  const runAt = new Map<RoundEvent, number>();
+  // Each run of misses, as its last miss and its length.
+  const runs: { last: RoundEvent; n: number }[] = [];
   let run = 0;
-  for (const e of events) {
+  events.forEach((e, i) => {
     run = e.ok ? 0 : run + 1;
-    if (!e.ok) runAt.set(e, run);
-  }
+    if (run && (i === events.length - 1 || events[i + 1].ok)) runs.push({ last: e, n: run });
+  });
   const chart: ChartPoint[] = [];
   for (let s = step; ; s += step) {
     const t = Math.min(s, secs);
@@ -701,13 +703,11 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
     const span = Math.min(end, fade);
     const total = span - (span * span) / (2 * fade);
     const prev = chart.length ? chart[chart.length - 1].t * 1000 : -1;
-    const inSample = misses.filter((e) => at(e) <= end && at(e) > prev);
     chart.push({
       t,
       avg: right.filter((e) => at(e) <= end).length / (end / 60_000),
       recent: right.filter((e) => at(e) <= end).reduce((s, e) => s + Math.max(0, 1 - (end - at(e)) / fade), 0) / (total / 60_000),
-      wrong: inSample.length,
-      streak: Math.max(0, ...inSample.map((e) => runAt.get(e)!)),
+      wrong: runs.filter((r) => at(r.last) <= end && at(r.last) > prev).reduce((s, r) => s + r.n, 0),
     });
     if (t >= secs) break;
   }

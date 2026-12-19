@@ -42,8 +42,8 @@
   let niceMax = $derived(niceCeil(Math.max(10, ...pts.map((p) => Math.max(p.avg, p.recent)))));
   let ticks = $derived([0, 0.25, 0.5, 0.75, 1].map((f) => f * niceMax));
   let labelEvery = $derived(Math.max(1, Math.ceil(pts.length / 15)));
-  // Misses in a row get their own axis on the right, 0 up to the session's longest run.
-  let streakMax = $derived(Math.max(1, ...pts.map((p) => p.streak)));
+  // Misses get their own axis on the right: each run of misses is one mark, as tall as the run.
+  let streakMax = $derived(Math.max(1, ...pts.map((p) => p.wrong)));
   let streakTicks = $derived.by(() => {
     const step = Math.ceil(streakMax / 5);
     return Array.from({ length: Math.floor(streakMax / step) + 1 }, (_, i) => i * step);
@@ -156,7 +156,7 @@
             <circle class="dot avg" cx={x(hover)} cy={y(pts[hover].avg)} r="4.5" />
           {/if}
           {#each pts as p, i}
-            {#if p.streak}<path class="miss" d={cross(x(i), ys(p.streak), hover === i ? 5 : 3.5)} />{/if}
+            {#if p.wrong}<path class="miss" d={cross(x(i), ys(p.wrong), hover === i ? 5 : 3.5)} />{/if}
           {/each}
         </svg>
         {#if hover != null}
@@ -170,10 +170,10 @@
         {/if}
         <table class="sr">
           <caption>Speed over the session</caption>
-          <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th><th>{ai('Most in a row')}</th></tr></thead>
+          <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th></tr></thead>
           <tbody>
             {#each pts as p}
-              <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td><td>{p.streak}</td></tr>
+              <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td></tr>
             {/each}
           </tbody>
         </table>

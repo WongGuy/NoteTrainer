@@ -61,7 +61,7 @@
   const TICKS = [0, 20, 40, 60];
   const AVG = [22, 30, 35, 38, 41, 42, 44, 45, 47, 48];
   const RECENT = [22, 38, 44, 36, 52, 40, 55, 46, 58, 50];
-  /** Most wrong notes in a row per sample, on its own axis on the right. */
+  /** Wrong notes per sample (each run of misses in the sample it ended), on its own axis on the right. */
   const STREAK = [0, 0, 1, 0, 0, 3, 2, 0, 1, 0];
   const STREAK_MAX = 3;
   const HOVER = 6;
