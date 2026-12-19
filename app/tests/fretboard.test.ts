@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_BOX,
   FRET_COUNT,
+  STANDARD_TUNING,
   MAX_COPIES,
   FILL_TRIES,
   MIN_COPIES,
   PER_NOTE,
   boxPitchClasses,
+  boxSize,
+  latestPerSize,
   capForNoRepeats,
   cellForMidi,
   cellKey,
@@ -15,6 +18,8 @@ import {
   pitchAt,
   pitchBlocks,
   repeatedPitches,
+  shapeBox,
+  shapeOf,
   shiftBox,
   spellings,
   labelNames,
@@ -35,7 +40,7 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
-import { isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength, roundLimit } from '../shared/types';
+import { boxShape, isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength, roundLimit } from '../shared/types';
 import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
 const box = (loString: number, hiString: number, loFret: number, hiFret: number): FretBox => ({ loString, hiString, loFret, hiFret });
@@ -480,6 +485,39 @@ describe('settings', () => {
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, splitSpellings: true })).toBe(true);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, splitSpellings: 'yes' })).toBe(false);
     expect(isFretboardConfig(null)).toBe(false);
+  });
+
+  it('starts on 12x1 along the low E, and reads a missing shape from the box size', () => {
+    expect(DEFAULT_FRETBOARD.box).toEqual(box(6, 6, 0, 11));
+    expect(boxShape(DEFAULT_FRETBOARD)).toBe('12x1');
+    expect(boxShape({ ...DEFAULT_FRETBOARD, shape: undefined, box: box(4, 6, 5, 8) })).toBe('4x3');
+    expect(boxShape({ ...DEFAULT_FRETBOARD, shape: undefined, box: DEFAULT_BOX })).toBe('custom');
+    expect(boxShape({ ...DEFAULT_FRETBOARD, shape: 'custom' })).toBe('custom');
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, shape: '5x5' })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, customBox: DEFAULT_BOX })).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, customBox: box(1, 6, 5, 9) })).toBe(false);
+  });
+
+  it('resizes to a preset from the corner at the lowest string and fret, kept on the neck', () => {
+    expect(shapeOf(box(3, 3, 2, 13))).toBe('12x1');
+    expect(shapeBox(DEFAULT_BOX, '4x3')).toEqual(box(4, 6, 5, 8));
+    expect(shapeBox(DEFAULT_BOX, '12x1')).toEqual(box(6, 6, 5, 16));
+    expect(shapeBox(box(1, 1, 20, 24), '12x1', STANDARD_TUNING, 22)).toEqual(box(1, 1, 11, 22));
+    expect(shapeBox(box(1, 2, 0, 11), '4x3')).toEqual(box(1, 3, 0, 3));
+    // Every 4x3 spot in standard tuning holds no pitch twice, nor does 12x1 on a 12-fret neck.
+    for (let s = 1; s <= 4; s++) for (let f = 0; f <= 21; f++) expect(shapeBox(box(s, s + 2, f, f), '4x3')).toEqual(box(s, s + 2, f, f + 3));
+    expect(shapeBox(box(6, 6, 5, 5), '12x1', STANDARD_TUNING, 12)).toEqual(box(6, 6, 1, 12));
+  });
+
+  it('keeps the newest tries of each box size', () => {
+    expect(boxSize(DEFAULT_BOX)).toBe('4x6');
+    const t = (at: number, size?: string): FretTry => ({ string: 6, fret: 5, name: 'A', at, ms: 900, interrupted: false, wrong: 0, size });
+    const many = [...Array.from({ length: 40 }, (_, i) => t(i, '12x1')), t(100, '4x3'), t(101)];
+    const kept = latestPerSize(many);
+    expect(kept).toHaveLength(32);
+    expect(kept.filter((x) => x.size === '12x1').map((x) => x.at).at(-1)).toBe(10);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, data: 'all' })).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, data: 'box' })).toBe(false);
   });
 
   it('takes a round length, and reads a missing one as one minute', () => {

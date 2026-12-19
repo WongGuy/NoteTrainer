@@ -34,7 +34,21 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
   await useHelper(page);
 
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
+  // First visit: 12x1 along the low E, which moves but has no handles and doesn't resize.
+  const shapes = page.getByRole('group', { name: 'Box shape' });
+  await expect(shapes.getByRole('button', { name: '12x1' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 0 to 11, strings 6 to 6, 12 notes/);
+  await expect(page.locator('.box .hit')).toHaveCount(0);
+  await box(page).focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 1 to 12, strings 6 to 6/);
+  // 4x3 keeps the corner at the lowest string and fret.
+  await shapes.getByRole('button', { name: '4x3' }).click();
+  await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 1 to 4, strings 4 to 6/);
+  // Custom starts from the full-neck box, with handles.
+  await shapes.getByRole('button', { name: 'Custom' }).click();
   await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 5 to 8, strings 1 to 6, 12 notes/);
+  await expect(page.locator('.box .hit')).toHaveCount(8);
 
   // The box never grows to hold a pitch twice: four frets across all six strings...
   await box(page).focus();

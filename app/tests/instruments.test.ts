@@ -90,7 +90,7 @@ describe('per-instrument settings', () => {
   it('keeps guitar at the top level and bass under `bass`', () => {
     const s = DEFAULT_SYNCED;
     expect(instrumentSettings(s, 'guitar')).toEqual({ drill: s.drill, fretboard: s.fretboard });
-    expect(instrumentSettings(s, 'bass').fretboard.box).toEqual(INSTRUMENTS.bass.defaultBox);
+    expect(instrumentSettings(s, 'bass').fretboard.box).toEqual({ loString: 4, hiString: 4, loFret: 0, hiFret: 11 }); // 12x1 on low E
 
     const drill = { roots: ['E'], intervals: ['1', '5'] };
     expect(instrumentPatch(s, 'guitar', { drill })).toEqual({ drill });

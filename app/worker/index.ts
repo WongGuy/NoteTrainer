@@ -15,7 +15,7 @@ import {
 } from './auth';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { ai } from '../shared/ai';
-import { FRET_COUNT, STATS_WINDOW, inBox, isFretBox, type FretTry } from '../shared/fretboard';
+import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
 import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
 import {
@@ -420,20 +420,34 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   return json(computeStats(results, range, tzOffsetMin));
 }
 
-/** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart), for its rolling averages. */
+/** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart) and box size, for its rolling averages. */
 async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const instrument = instrumentParam(url);
   const { results } = await env.DB.prepare(
-    `SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count FROM (
-       SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count,
-              ROW_NUMBER() OVER (PARTITION BY string_no, fret, root ORDER BY at DESC) AS rn
+    `SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret FROM (
+       SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret,
+              ROW_NUMBER() OVER (
+                PARTITION BY string_no, fret, root, box_hi_string - box_lo_string, box_hi_fret - box_lo_fret ORDER BY at DESC
+              ) AS rn
        FROM attempts
        WHERE user_id = ? AND mode = 'fretboard' AND instrument = ? AND string_no IS NOT NULL AND fret IS NOT NULL
      ) WHERE rn <= ?`,
   )
     .bind(user.id, instrument, STATS_WINDOW)
-    .all<{ string_no: number; fret: number; root: string; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
+    .all<{
+      string_no: number;
+      fret: number;
+      root: string;
+      at: number;
+      response_ms: number;
+      interrupted: number;
+      wrong_count: number;
+      box_lo_string: number | null;
+      box_hi_string: number | null;
+      box_lo_fret: number | null;
+      box_hi_fret: number | null;
+    }>();
   const tries: FretTry[] = results.map((r) => ({
     string: r.string_no,
     fret: r.fret,
@@ -442,6 +456,9 @@ async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
     ms: r.response_ms,
     interrupted: !!r.interrupted,
     wrong: r.wrong_count,
+    ...(r.box_lo_string == null || r.box_hi_string == null || r.box_lo_fret == null || r.box_hi_fret == null
+      ? {}
+      : { size: boxSize({ loString: r.box_lo_string, hiString: r.box_hi_string, loFret: r.box_lo_fret, hiFret: r.box_hi_fret }) }),
   }));
   return json({ tries } satisfies FretboardHistory);
 }

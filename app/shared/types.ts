@@ -1,6 +1,18 @@
 // Records exchanged between the web app and the Worker.
 
-import { STANDARD_TUNING, isFretBox, isFretCount, isSavedSpelling, type FretBox, type FretTry, type Spelling } from './fretboard';
+import {
+  STANDARD_TUNING,
+  isBoxShape,
+  isFretBox,
+  isFretCount,
+  isSavedSpelling,
+  shapeBox,
+  shapeOf,
+  type BoxShape,
+  type FretBox,
+  type FretTry,
+  type Spelling,
+} from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
 
 /** Which drill a record comes from. Records made before the fretboard drill have none: chord tones. */
@@ -51,6 +63,24 @@ export interface FretboardConfig {
   frets?: number;
   /** Split black-key squares into a sharp half and a flat half, each with its own stats. Added later: missing means off. */
   splitSpellings?: boolean;
+  /** Box shape: a preset size, or custom. Added later: missing means the preset the box's size matches, else custom (see boxShape). */
+  shape?: BoxShape;
+  /** The last custom box, brought back when Custom is picked again. Missing: the instrument's default box. */
+  customBox?: FretBox;
+  /** Which answers the squares show: those played in a box of this size, or all. Added later: missing means this size. */
+  data?: StatsData;
+}
+
+/** Fretboard Data option: stats from boxes of the current size, or from every size. */
+export const STATS_DATA = ['size', 'all'] as const;
+export type StatsData = (typeof STATS_DATA)[number];
+
+export function isStatsData(v: unknown): v is StatsData {
+  return (STATS_DATA as readonly unknown[]).includes(v);
+}
+
+export function boxShape(c: FretboardConfig): BoxShape {
+  return isBoxShape(c.shape) ? c.shape : shapeOf(c.box);
 }
 
 export function fretCount(c: FretboardConfig, instrument: InstrumentId = 'guitar'): number {
@@ -95,8 +125,12 @@ export function roundLimit(c: FretboardConfig): RoundLimit {
   return { goal, length: roundLength(c) };
 }
 
+/** First boot: 12 frets on the lowest string, open to fret 11. */
 export function defaultFretboard(instrument: InstrumentId): FretboardConfig {
-  return { box: INSTRUMENTS[instrument].defaultBox, spelling: 'all', colorBy: 'speed', showNames: false };
+  const { tuning, defaultBox } = INSTRUMENTS[instrument];
+  const lowest = { loString: tuning.length, hiString: tuning.length, loFret: 0, hiFret: 0 };
+  const box = shapeBox(lowest, '12x1', tuning) ?? defaultBox;
+  return { box, shape: '12x1', spelling: 'all', colorBy: 'speed', showNames: false };
 }
 
 export const DEFAULT_FRETBOARD: FretboardConfig = defaultFretboard('guitar');
@@ -115,7 +149,10 @@ export function isFretboardConfig(v: unknown, tuning: readonly number[] = STANDA
     (c.goal === undefined || isRoundGoal(c.goal)) &&
     (c.notes === undefined || isNoteCount(c.notes)) &&
     (c.frets === undefined || isFretCount(c.frets)) &&
-    (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean')
+    (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean') &&
+    (c.shape === undefined || isBoxShape(c.shape)) &&
+    (c.customBox === undefined || isFretBox(c.customBox, tuning)) &&
+    (c.data === undefined || isStatsData(c.data))
   );
 }
 

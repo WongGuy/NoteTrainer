@@ -136,6 +136,55 @@ export function stepToward(from: FretBox, to: FretBox, tuning: readonly number[]
   return cur;
 }
 
+/** Box shapes to pick from: fixed sizes (frets x strings) that move but don't resize, or any box. */
+export const BOX_SHAPES = ['12x1', '4x3', 'custom'] as const;
+export type BoxShape = (typeof BOX_SHAPES)[number];
+export type PresetShape = Exclude<BoxShape, 'custom'>;
+const SHAPE_SIZE: Record<PresetShape, { frets: number; strings: number }> = {
+  '12x1': { frets: 12, strings: 1 },
+  '4x3': { frets: 4, strings: 3 },
+};
+
+export function isBoxShape(v: unknown): v is BoxShape {
+  return typeof v === 'string' && (BOX_SHAPES as readonly string[]).includes(v);
+}
+
+/** The preset whose size the box has, or custom. */
+export function shapeOf(box: FretBox): BoxShape {
+  const frets = box.hiFret - box.loFret + 1;
+  const strings = box.hiString - box.loString + 1;
+  const hit = (Object.keys(SHAPE_SIZE) as PresetShape[]).find((k) => SHAPE_SIZE[k].frets === frets && SHAPE_SIZE[k].strings === strings);
+  return hit ?? 'custom';
+}
+
+/**
+ * The box at a preset's size, kept by its corner on the lowest string and fret
+ * and slid back onto the neck if needed. Where that would hold a pitch twice, the
+ * nearest valid spot; null if the shape fits nowhere.
+ */
+export function shapeBox(
+  box: FretBox,
+  shape: PresetShape,
+  tuning: readonly number[] = STANDARD_TUNING,
+  frets = FRET_COUNT,
+): FretBox | null {
+  const { frets: w, strings: h } = SHAPE_SIZE[shape];
+  const n = tuning.length;
+  const at = (loString: number, loFret: number): FretBox => ({ loString, hiString: loString + h - 1, loFret, hiFret: loFret + w - 1 });
+  const want = at(Math.min(n, Math.max(h, box.hiString)) - h + 1, Math.min(frets + 1 - w, Math.max(0, box.loFret)));
+  if (validBox(want, tuning, frets)) return want;
+  let best: FretBox | null = null;
+  let bestD = Infinity;
+  for (let s = 1; s + h - 1 <= n; s++) {
+    for (let f = 0; f + w - 1 <= frets; f++) {
+      const d = Math.abs(s - want.loString) + Math.abs(f - want.loFret);
+      const b = at(s, f);
+      if (d < bestD && validBox(b, tuning, frets)) [best, bestD] = [b, d];
+    }
+  }
+  return best;
+}
+
 /** Shift the box by whole squares, stopping at the neck's edges or where it would repeat a pitch. */
 export function shiftBox(
   box: FretBox,
@@ -271,6 +320,20 @@ export interface FretTry {
   interrupted: boolean;
   /** Wrong notes played before the right one. */
   wrong: number;
+  /** Size of the box it was played in (see boxSize); missing for answers saved without a box. */
+  size?: string;
+}
+
+/** A box's size as frets x strings, e.g. 12x1: answers in boxes of one size share stats under Data: This Box Size. */
+export function boxSize(box: FretBox): string {
+  return `${box.hiFret - box.loFret + 1}x${box.hiString - box.loString + 1}`;
+}
+
+/** The newest STATS_WINDOW tries of each box size (and of those with none): enough for any size's stats, or all sizes'. */
+export function latestPerSize(tries: readonly FretTry[], n = STATS_WINDOW): FretTry[] {
+  const bySize = new Map<string | undefined, FretTry[]>();
+  for (const t of tries) bySize.set(t.size, [...(bySize.get(t.size) ?? []), t]);
+  return [...bySize.values()].flatMap((l) => latest(l, n));
 }
 
 export interface CellStats {

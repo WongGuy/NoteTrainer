@@ -13,6 +13,7 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
   await register(page);
   await useHelper(page);
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
+  await page.getByRole('group', { name: 'Box shape' }).getByRole('button', { name: 'Custom' }).click();
 
   await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
   const base = 48; // C3

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { drillSettings, instrument } from '../lib/settings.svelte';
@@ -13,20 +13,24 @@
     fret,
     loadHistory,
     noteGoal,
+    refreshStats,
     resetGuestFretboard,
     roundMs,
+    setBoxShape,
     setFretboard,
     startOrResume,
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import RoundResults from '../components/RoundResults.svelte';
-  import { FRET_COUNTS, SPELLINGS, type Spelling } from '../../../shared/fretboard';
+  import { BOX_SHAPES, FRET_COUNTS, boxSize, SPELLINGS, type BoxShape, type Spelling } from '../../../shared/fretboard';
   import {
     COLOR_BY,
     NOTE_COUNTS,
     ROUND_GOALS,
     ROUND_LENGTHS,
+    STATS_DATA,
+    boxShape,
     fretCount,
     roundLimit,
     type ColorBy,
@@ -40,6 +44,7 @@
     flat: 'Accidentals as flats',
     sharp: 'Accidentals as sharps',
   };
+  const SHAPE_LABEL: Record<BoxShape, string> = { '12x1': '12x1', '4x3': '4x3', custom: 'Custom' };
   const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
   const GOAL_LABEL: Record<RoundGoal, string> = { time: ai('Time'), notes: ai('Notes'), endless: 'Endless' };
 
@@ -47,6 +52,15 @@
   let inst = $derived(instrument());
   let inRound = $derived(fret.phase === 'running');
   let frets = $derived(fretCount(cfg, inst));
+  let shape = $derived(boxShape(cfg));
+  let data = $derived(cfg.data ?? 'size');
+  // The squares show the answers the Data option picks, for the box's current size.
+  let size = $derived(boxSize(cfg.box));
+  $effect(() => {
+    void data;
+    void size;
+    untrack(refreshStats);
+  });
   let startable = $derived(canStart(cfg));
   /** How the next round will end. */
   let next = $derived(roundLimit(cfg));
@@ -102,7 +116,13 @@
       {/if}
       {#if fret.phase !== 'running'}
         <div class="top">
-          <span class="seg left" role="group" aria-label="Notes to drill">
+          <span class="left">
+          <span class="seg" role="group" aria-label={ai('Box shape')}>
+            {#each BOX_SHAPES as sh}
+              <button class:sel={shape === sh} aria-pressed={shape === sh} onclick={() => setBoxShape(sh)}>{SHAPE_LABEL[sh]}</button>
+            {/each}
+          </span>
+          <span class="seg" role="group" aria-label="Notes to drill">
             {#each SPELLINGS as sp}
               <button
                 class:sel={cfg.spelling === sp}
@@ -112,6 +132,7 @@
                 onclick={() => setFretboard({ spelling: sp })}>{SPELLING_LABEL[sp]}</button
               >
             {/each}
+          </span>
           </span>
           <span class="seg mid" role="group" aria-label={ai('Session ends by')}>
             {#each ROUND_GOALS as g}
@@ -186,6 +207,14 @@
             {/each}
           </span>
         </div>
+        <div class="group" role="group" aria-label="Data">
+          <span class="lbl">Data</span>
+          <span class="seg small">
+            {#each STATS_DATA as d}
+              <button class:sel={data === d} aria-pressed={data === d} onclick={() => setFretboard({ data: d })}>{d === 'size' ? size : 'All'}</button>
+            {/each}
+          </span>
+        </div>
         <label class="check">
           <input
             type="checkbox"
@@ -213,6 +242,7 @@
       tuning={INSTRUMENTS[inst].tuning}
       box={cfg.box}
       onBoxChange={(box) => setFretboard({ box })}
+      resizable={shape === 'custom'}
       locked={inRound}
       cells={fret.cells}
       spelled={fret.spelled}
@@ -335,6 +365,8 @@
   .top .left {
     grid-column: 1;
     justify-self: end;
+    display: flex;
+    gap: 1.6rem;
   }
   .top .mid {
     grid-column: 2;

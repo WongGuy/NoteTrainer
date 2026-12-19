@@ -27,8 +27,10 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
   await expect(section(page, 'Bass Detection')).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: 'Lowest pitch value' })).toHaveValue('35');
 
-  // A four-string board, frets 5-9.
+  // A four-string board, 12x1 on low E; Custom is frets 5-9.
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
+  await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 0 to 11, strings 4 to 4, 12 notes/);
+  await page.getByRole('group', { name: 'Box shape' }).getByRole('button', { name: 'Custom' }).click();
   await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 5 to 9, strings 1 to 4, 12 notes/);
   await expect(page.locator('[data-cell="4:5"]')).toHaveCount(1);
   await expect(page.locator('[data-cell="5:5"]')).toHaveCount(0);
@@ -59,7 +61,7 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
 
   // Guitar's board knows nothing of it, and the switch is locked only during a session.
   await instrumentSwitch(page).getByRole('button', { name: 'Guitar' }).click();
-  await expect(box(page)).toHaveAccessibleName(/strings 1 to 6/);
+  await expect(box(page)).toHaveAccessibleName(/strings 6 to 6/);
   await expect(page.locator('.time')).toHaveCount(0);
 
   // Bass's squares come back from the server after a reload.

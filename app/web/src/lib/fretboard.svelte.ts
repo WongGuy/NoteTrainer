@@ -16,18 +16,23 @@ import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
 import { clearGuestMode, flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
+  boxSize,
   cellForMidi,
   cellKey,
   cellTries,
   drillPitchClasses,
   fitBox,
   latest,
+  latestPerSize,
+  shapeBox,
   spelledCounts,
   spelledKey,
   spellings,
   statsBySpelling,
+  validBox,
   summarize,
   summarizeRound,
+  type BoxShape,
   type CellStats,
   type FretBox,
   type FretTry,
@@ -36,7 +41,7 @@ import {
   type Spelling,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
-import { fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLimit } from '../../../shared/types';
+import { boxShape, fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLimit } from '../../../shared/types';
 
 /** A round's time limit, or null for a notes or endless session. */
 export function roundMs(limit: RoundLimit): number | null {
@@ -83,7 +88,7 @@ export const fret = $state({
   loadError: '',
 });
 
-/** Newest tries per square and name asked, keyed by spelledKey (at most STATS_WINDOW each), on `boardInstrument`. */
+/** Newest tries per square and name asked, keyed by spelledKey (at most STATS_WINDOW of each box size), on `boardInstrument`. */
 const tries = new Map<string, FretTry[]>();
 /** The instrument whose squares `tries` and `fret.cells` hold. */
 let boardInstrument: InstrumentId = instrument();
@@ -105,6 +110,28 @@ export function setFretboard(patch: Partial<FretboardConfig>) {
   updateInstrument({ fretboard: { ...next, box: fitBox(next.box, fretCount(next, instrument())) } });
 }
 
+/**
+ * Switch the box to a preset size, or back to the last custom box. The box
+ * keeps its place where it can; leaving Custom saves the box for next time.
+ */
+export function setBoxShape(shape: BoxShape) {
+  const cfg = fretConfig();
+  const from = boxShape(cfg);
+  if (shape === from) return;
+  const inst = instrument();
+  const { tuning, defaultBox } = INSTRUMENTS[inst];
+  const frets = fretCount(cfg, inst);
+  const customBox = from === 'custom' ? cfg.box : cfg.customBox;
+  let box: FretBox | null;
+  if (shape === 'custom') {
+    const saved = fitBox(customBox ?? defaultBox, frets);
+    box = validBox(saved, tuning, frets) ? saved : cfg.box;
+  } else {
+    box = shapeBox(cfg.box, shape, tuning, frets);
+  }
+  if (box) setFretboard({ shape, box, customBox });
+}
+
 /** The notes of a box as drill roots: each pitch class asked, under the names it may be shown as. */
 function drillFor(box: FretBox, cfg: FretboardConfig, tuning: readonly number[]): DrillConfig {
   return { roots: drillPitchClasses(box, cfg.spelling, tuning).flatMap((pc) => spellings(pc, cfg.spelling)), intervals: ['1'] };
@@ -117,13 +144,33 @@ export function canStart(cfg: FretboardConfig = fretConfig(), inst: InstrumentId
 
 /**
  * PER_NOTE copies per note on average, weighted by the running stats of each
- * name (a slow B♭ comes up more as B♭), ordered so the same note (under either
- * spelling) never comes twice in a row.
+ * name in boxes of the round box's size (a slow B♭ comes up more as B♭),
+ * ordered so the same note (under either spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  const counts = spelledCounts(roots, statsBySpelling(roundBox, tries, boardTuning()), PER_NOTE, lastPc, rng);
+  // Only answers from boxes of this size, whatever the Data option shows.
+  const size = boxSize(roundBox);
+  const sameSize = new Map([...tries].map(([k, l]) => [k, l.filter((t) => t.size === size)]));
+  const counts = spelledCounts(roots, statsBySpelling(roundBox, sameSize, boardTuning()), PER_NOTE, lastPc, rng);
   const bag = [...counts].flatMap(([name, n]) => Array<string>(n).fill(name));
   return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
+}
+
+/** The tries the squares show, under the Data option: those in a box the size of the current one, or all. */
+function shown(list: readonly FretTry[]): FretTry[] {
+  const cfg = fretConfig();
+  if ((cfg.data ?? 'size') === 'all') return [...list];
+  const size = boxSize(fret.phase === 'running' ? roundBox : cfg.box);
+  return list.filter((t) => t.size === size);
+}
+
+const cellStats = (string: number, fretNo: number) => summarize(shown(cellTries(string, fretNo, tries, boardTuning())));
+
+/** Recount every square from the tries kept, as the Data option and box size now ask. */
+export function refreshStats() {
+  fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(shown(l))]));
+  const squares = new Map([...tries.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
+  fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, cellStats(t.string, t.fret)]));
 }
 
 function setTries(list: readonly FretTry[]) {
@@ -133,18 +180,16 @@ function setTries(list: readonly FretTry[]) {
     const seen = tries.get(k) ?? [];
     if (!seen.some((s) => s.at === t.at)) tries.set(k, [...seen, t]);
   }
-  for (const [k, l] of tries) tries.set(k, latest(l));
-  fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(l)]));
-  const squares = new Map(list.map((t) => [cellKey(t.string, t.fret), t]));
-  fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, tries, boardTuning()))]));
+  for (const [k, l] of tries) tries.set(k, latestPerSize(l));
+  refreshStats();
 }
 
 function addTry(t: FretTry) {
   const k = spelledKey(t.string, t.fret, t.name);
-  const list = latest([...(tries.get(k) ?? []), t]);
+  const list = latestPerSize([...(tries.get(k) ?? []), t]);
   tries.set(k, list);
-  fret.spelled[k] = summarize(list);
-  fret.cells[cellKey(t.string, t.fret)] = summarize(cellTries(t.string, t.fret, tries, boardTuning()));
+  fret.spelled[k] = summarize(shown(list));
+  fret.cells[cellKey(t.string, t.fret)] = cellStats(t.string, t.fret);
 }
 
 function toTry(a: AttemptRecord): FretTry {
@@ -156,6 +201,7 @@ function toTry(a: AttemptRecord): FretTry {
     ms: a.responseMs,
     interrupted: a.interrupted,
     wrong: a.wrong.length,
+    ...(a.box ? { size: boxSize(a.box) } : {}),
   };
 }
 

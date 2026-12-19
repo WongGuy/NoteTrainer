@@ -1,11 +1,12 @@
 <script lang="ts">
   // The neck as a grid of squares (strings x frets), colored by each square's
   // rolling stats, with the practice box on top. Drag inside the box to move it,
-  // drag an edge or corner to resize it; it never grows to hold a pitch twice.
+  // drag an edge or corner to resize it (when `resizable`); it never grows to hold a pitch twice.
   // When a pitch stops it, the two squares that would sound that pitch light up.
-  // Keyboard: arrows move the box, Shift+arrows resize it.
+  // Keyboard: arrows move the box, Shift+arrows resize it (when `resizable`).
   // With `split` on, each black-key square is cut along a slanted line: the
   // sharp's stats on the left, the flat's on the right.
+  import { ai } from '../../../shared/ai';
   import {
     STANDARD_TUNING,
     FILL_TRIES,
@@ -35,6 +36,7 @@
     tuning = STANDARD_TUNING,
     box,
     onBoxChange,
+    resizable = true,
     locked = false,
     cells,
     spelled = {},
@@ -50,6 +52,8 @@
     tuning?: readonly number[];
     box: FretBox;
     onBoxChange: (box: FretBox) => void;
+    /** Edges and corners can be dragged (a custom box); otherwise the box only moves. */
+    resizable?: boolean;
     /** A round is running: the box stays put, names and tooltips are hidden. */
     locked?: boolean;
     cells: Record<string, CellStats>;
@@ -321,11 +325,12 @@
     if (locked || !d) return;
     e.preventDefault();
     const [ds, df] = d;
-    const want = e.shiftKey
+    const grow = e.shiftKey && resizable;
+    const want = grow
       ? { ...box, hiString: box.hiString + ds, hiFret: box.hiFret + df }
       : { loString: box.loString + ds, hiString: box.hiString + ds, loFret: box.loFret + df, hiFret: box.hiFret + df };
-    const next = e.shiftKey ? stepToward(box, want, tuning, frets) : shiftBox(box, ds, df, tuning, frets);
-    showBlocks(next, want, !e.shiftKey);
+    const next = grow ? stepToward(box, want, tuning, frets) : shiftBox(box, ds, df, tuning, frets);
+    showBlocks(next, want, !grow);
     clearTimeout(blockedTimer);
     if (blocked) blockedTimer = setTimeout(() => (blocked = null), 2000);
     if (!same(next, box)) onBoxChange(next);
@@ -544,7 +549,7 @@
       role="button"
       tabindex={locked ? -1 : 0}
       aria-roledescription="practice box"
-      aria-label={`Practice box: ${box.loFret === box.hiFret ? `fret ${box.loFret}` : `frets ${box.loFret} to ${box.hiFret}`}, strings ${box.loString} to ${box.hiString}, ${noteCount} notes.${locked ? '' : ' Arrow keys move it; Shift and arrow keys resize it.'}`}
+      aria-label={`Practice box: ${box.loFret === box.hiFret ? `fret ${box.loFret}` : `frets ${box.loFret} to ${box.hiFret}`}, strings ${box.loString} to ${box.hiString}, ${noteCount} notes.${locked ? '' : resizable ? ' Arrow keys move it; Shift and arrow keys resize it.' : ai(' Arrow keys move it.')}`}
       onkeydown={onKey}
       onpointerdown={(e) => {
         const h = (e.target as Element).getAttribute('data-h') as Handle | null;
@@ -553,7 +558,7 @@
     >
       <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-area" data-h="move" />
       <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-line" />
-      {#if !locked}
+      {#if !locked && resizable}
         <rect x={bx - 7} y={by + 10} width="14" height={bh - 20} class="hit ew" data-h="w" />
         <rect x={bx + bw - 7} y={by + 10} width="14" height={bh - 20} class="hit ew" data-h="e" />
         <rect x={bx + 10} y={by - 7} width={bw - 20} height="14" class="hit ns" data-h="n" />
