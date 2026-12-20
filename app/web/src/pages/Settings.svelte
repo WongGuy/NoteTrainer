@@ -17,6 +17,7 @@
     resetParams,
     setHelperPort,
     setInput,
+    setCustomBoxes,
     setCustomHeat,
     setCustomTheme,
     setHeatmap,
@@ -528,6 +529,14 @@
               aria-label={ai('Pause after')}
             />
             <span class="unit">{ai('seconds')}</span>
+          </div>
+        {/snippet}
+      </SettingRow>
+      <SettingRow title="Enable Custom Fretboard Box">
+        {#snippet inputs()}
+          <div class="opts">
+            <button aria-pressed={!synced.settings.customBoxes} onclick={() => setCustomBoxes(false)}>{ai('Off')}</button>
+            <button aria-pressed={!!synced.settings.customBoxes} onclick={() => setCustomBoxes(true)}>{ai('On')}</button>
           </div>
         {/snippet}
       </SettingRow>

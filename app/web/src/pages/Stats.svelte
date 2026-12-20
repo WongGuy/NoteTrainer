@@ -15,7 +15,7 @@
   import TrendChart from '../components/TrendChart.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import FretTrendChart from '../components/FretTrendChart.svelte';
-  import { drillSettings, instrument } from '../lib/settings.svelte';
+  import { drillSettings, instrument, synced } from '../lib/settings.svelte';
   import { fret, loadHistory, setFretboard, sizesPlayed, statsForSize } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import { INSTRUMENTS } from '../../../shared/instruments';
@@ -79,7 +79,11 @@
   /** A point per session for a day or a week, per day for longer. */
   let by = $derived<TallyBy>(range === 'today' || range === '7d' ? 'session' : 'day');
   const PRESETS = ['12x1', '4x3'] as const;
-  let size = $derived(shown.size ?? boxSize(cfg.box));
+  let customOn = $derived(synced.settings.customBoxes ?? false);
+  let size = $derived.by(() => {
+    const sz = shown.size ?? boxSize(cfg.box);
+    return customOn || (PRESETS as readonly string[]).includes(sz) ? sz : boxSize(cfg.box);
+  });
   let isCustom = $derived(!(PRESETS as readonly string[]).includes(size));
   /** Every other box size ever played, smallest first. */
   let customSizes = $derived.by(() => {
@@ -240,6 +244,7 @@
           {#each PRESETS as sh}
             <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
           {/each}
+          {#if customOn}
           <span class="custom" title={customSizes.length ? undefined : ai('No custom shapes played yet')}>
             <button
               class:sel={isCustom}
@@ -255,6 +260,7 @@
               </span>
             {/if}
           </span>
+          {/if}
         </span>
       </span>
     {/if}

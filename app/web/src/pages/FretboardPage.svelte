@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
-  import { drillSettings, instrument } from '../lib/settings.svelte';
+  import { drillSettings, instrument, synced } from '../lib/settings.svelte';
   import { INSTRUMENTS } from '../../../shared/instruments';
   import {
     board,
@@ -51,6 +51,7 @@
   let inRound = $derived(fret.phase === 'running');
   let frets = $derived(fretCount(cfg, inst));
   let shape = $derived(boxShape(cfg));
+  let shapes = $derived(BOX_SHAPES.filter((sh) => sh !== 'custom' || synced.settings.customBoxes));
   let data = $derived(cfg.data ?? 'size');
   // The squares show the answers the Data option picks, for the box's current size.
   let size = $derived(boxSize(cfg.box));
@@ -116,7 +117,7 @@
         <div class="top">
           <span class="left">
           <span class="seg" role="group" aria-label={ai('Box shape')}>
-            {#each BOX_SHAPES as sh}
+            {#each shapes as sh}
               <button class:sel={shape === sh} aria-pressed={shape === sh} onclick={() => setBoxShape(sh)}>{SHAPE_LABEL[sh]}</button>
             {/each}
           </span>

@@ -229,6 +229,7 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.autoPauseSec === undefined ||
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
     (v.fretboard === undefined || isFretboardConfig(v.fretboard)) &&
+    (v.customBoxes === undefined || typeof v.customBoxes === 'boolean') &&
     (v.theme === undefined || isThemeChoice(v.theme)) &&
     (v.customTheme === undefined || isThemeColors(v.customTheme)) &&
     (v.heatmap === undefined || isHeatmapChoice(v.heatmap)) &&

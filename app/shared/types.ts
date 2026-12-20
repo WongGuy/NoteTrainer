@@ -57,7 +57,7 @@ export interface FretboardConfig {
   length?: RoundLength | 'endless';
   /** What ends a session: the clock, a number of right notes, or nothing. Added later: missing means time (see roundLimit). */
   goal?: RoundGoal;
-  /** Right notes in a notes session. Added later: missing means the first of NOTE_COUNTS (see roundLimit). */
+  /** Right notes in a notes session. Added later: missing means the first of NOTE_COUNTS; an old count (25, 50, 100) means the one in its place (see roundLimit). */
   notes?: NoteCount;
   /** Frets drawn on the board. Added later: missing means the instrument's default (see fretCount). */
   frets?: number;
@@ -108,11 +108,20 @@ export function isRoundGoal(v: unknown): v is RoundGoal {
 }
 
 /** Notes sessions: right notes to play. */
-export const NOTE_COUNTS = [25, 50, 100] as const;
+export const NOTE_COUNTS = [30, 60, 120] as const;
 export type NoteCount = (typeof NOTE_COUNTS)[number];
 
 export function isNoteCount(v: unknown): v is NoteCount {
   return (NOTE_COUNTS as readonly unknown[]).includes(v);
+}
+
+/** The counts offered before NOTE_COUNTS; a saved one reads as the new count in its place. */
+const OLD_NOTE_COUNTS: readonly unknown[] = [25, 50, 100];
+
+function savedNoteCount(v: unknown): NoteCount | undefined {
+  if (isNoteCount(v)) return v;
+  const i = OLD_NOTE_COUNTS.indexOf(v);
+  return i < 0 ? undefined : NOTE_COUNTS[i];
 }
 
 /** How a session ends: after minutes, after right notes, or never. */
@@ -121,7 +130,7 @@ export type RoundLimit = { goal: 'time'; length: RoundLength } | { goal: 'notes'
 export function roundLimit(c: FretboardConfig): RoundLimit {
   const goal = c.goal ?? (c.length === 'endless' ? 'endless' : 'time');
   if (goal === 'endless') return { goal };
-  if (goal === 'notes') return { goal, length: isNoteCount(c.notes) ? c.notes : NOTE_COUNTS[0] };
+  if (goal === 'notes') return { goal, length: savedNoteCount(c.notes) ?? NOTE_COUNTS[0] };
   return { goal, length: roundLength(c) };
 }
 
@@ -147,7 +156,7 @@ export function isFretboardConfig(v: unknown, tuning: readonly number[] = STANDA
     typeof c.showNames === 'boolean' &&
     (c.length === undefined || c.length === 'endless' || isRoundLength(c.length)) &&
     (c.goal === undefined || isRoundGoal(c.goal)) &&
-    (c.notes === undefined || isNoteCount(c.notes)) &&
+    (c.notes === undefined || savedNoteCount(c.notes) !== undefined) &&
     (c.frets === undefined || isFretCount(c.frets)) &&
     (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean') &&
     (c.shape === undefined || isBoxShape(c.shape)) &&
@@ -178,6 +187,8 @@ export interface SyncedSettings {
   /** Pause the drill when no note is picked for `autoPauseSec` seconds. */
   autoPause: boolean;
   autoPauseSec: number;
+  /** Offer the Custom box shape on the Fretboard page and its stats. Added later: missing means off. */
+  customBoxes?: boolean;
   /** Added later: older saved settings leave it out (the default applies). */
   theme?: ThemeChoice;
   /** The user's own colors, used when `theme` is 'custom'. */

@@ -553,20 +553,23 @@ describe('settings', () => {
     expect(roundLength(DEFAULT_FRETBOARD)).toBe(1);
   });
 
-  it('ends by time, notes or never, and reads a missing note count as 25', () => {
+  it('ends by time, notes or never, and reads a missing note count as 30 and an old one as its new count', () => {
     expect(roundLimit(DEFAULT_FRETBOARD)).toEqual({ goal: 'time', length: 1 });
-    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes' })).toEqual({ goal: 'notes', length: 25 });
-    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 50, length: 5 })).toEqual({ goal: 'notes', length: 50 });
-    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'time', notes: 100, length: 5 })).toEqual({ goal: 'time', length: 5 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes' })).toEqual({ goal: 'notes', length: 30 });
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 60, length: 5 })).toEqual({ goal: 'notes', length: 60 });
+    // Saved before 30 / 60 / 120: 25 / 50 / 100 read as the count in their place.
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 100 as never })).toEqual({ goal: 'notes', length: 120 });
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 25 })).toBe(true);
+    expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'time', notes: 120, length: 5 })).toEqual({ goal: 'time', length: 5 });
     expect(roundLimit({ ...DEFAULT_FRETBOARD, goal: 'endless', length: 5 })).toEqual({ goal: 'endless' });
     // Saved before Endless was a goal: an endless length means endless, and picking Time again starts at one minute.
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, length: 'endless' })).toBe(true);
     expect(roundLimit({ ...DEFAULT_FRETBOARD, length: 'endless' })).toEqual({ goal: 'endless' });
     expect(roundLimit({ ...DEFAULT_FRETBOARD, length: 'endless', goal: 'time' })).toEqual({ goal: 'time', length: 1 });
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 'endless' })).toBe(false);
-    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 50 })).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 60 })).toBe(true);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'count' })).toBe(false);
-    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 30 })).toBe(false);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 40 })).toBe(false);
   });
 
   it('takes a fret count of 12, 19, 20, 21, 22 or 24, and reads a missing one as 22', () => {

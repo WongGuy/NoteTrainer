@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
 import { mod12, pitchClass } from '../../shared/theory';
-import { chordStats, guitar, noteCounts, register, stat, tile, useHelper, userMenu } from './fixtures';
+import { chordStats, enableCustomBoxes, guitar, noteCounts, register, stat, tile, useHelper, userMenu } from './fixtures';
 
 type Guitar = Awaited<ReturnType<typeof guitar>>;
 
@@ -32,6 +32,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
   test.setTimeout(180_000);
   await register(page);
   await useHelper(page);
+  await enableCustomBoxes(page);
 
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   // First visit: 12x1 along the low E, which moves but has no handles and doesn't resize.

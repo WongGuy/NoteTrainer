@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, register, useHelper } from './fixtures';
+import { enableCustomBoxes, guitar, register, useHelper } from './fixtures';
 
 /** The pitch inside the default box for the note on screen. */
 async function target(page: Page) {
@@ -12,6 +12,7 @@ async function target(page: Page) {
 test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page }) => {
   await register(page);
   await useHelper(page);
+  await enableCustomBoxes(page);
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await page.getByRole('group', { name: 'Box shape' }).getByRole('button', { name: 'Custom' }).click();
 

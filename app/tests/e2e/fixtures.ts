@@ -33,6 +33,16 @@ export async function userMenu(page: Page, item: string) {
   await page.locator('header .menu').getByText(item, { exact: true }).click();
 }
 
+/** Settings, Practice: turn on the Custom box shape. */
+export async function enableCustomBoxes(page: Page) {
+  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page
+    .locator('.setting')
+    .filter({ has: page.getByRole('heading', { name: 'Enable Custom Fretboard Box' }) })
+    .getByRole('button', { name: 'On', exact: true })
+    .click();
+}
+
 /** On the Stats page: show the chord-tone stats (it opens on the fretboard's). */
 export async function chordStats(page: Page) {
   await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Chord Tones' }).click();

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { boxCells } from '../../shared/fretboard';
 import { INSTRUMENTS } from '../../shared/instruments';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, register, useHelper, userMenu } from './fixtures';
+import { enableCustomBoxes, guitar, register, useHelper, userMenu } from './fixtures';
 
 const BASS = INSTRUMENTS.bass;
 const box = (page: Page) => page.getByRole('button', { name: /^Practice box/ });
@@ -28,6 +28,7 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
   await expect(page.getByRole('spinbutton', { name: 'Lowest pitch value' })).toHaveValue('35');
 
   // A four-string board, 12x1 on low E; Custom is frets 5-9.
+  await enableCustomBoxes(page);
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await expect(box(page)).toHaveAccessibleName(/^Practice box: frets 0 to 11, strings 4 to 4, 12 notes/);
   await page.getByRole('group', { name: 'Box shape' }).getByRole('button', { name: 'Custom' }).click();
@@ -37,7 +38,7 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
 
   // A short session of low notes.
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
-  await page.getByRole('group', { name: 'Session length in notes' }).getByRole('button', { name: '25' }).click();
+  await page.getByRole('group', { name: 'Session length in notes' }).getByRole('button', { name: '30' }).click();
   const g = await guitar();
   try {
     await page.getByRole('button', { name: /^Start(?! Audio)\b/ }).click();

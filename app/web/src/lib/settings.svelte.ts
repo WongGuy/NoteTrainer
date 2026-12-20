@@ -5,10 +5,12 @@ import { api } from './api';
 import { isGuest } from './account.svelte';
 import { DEFAULT_HELPER_PORT } from './audio/helper';
 import type { DetectorParams, ParamKey } from './audio/params';
-import { fitBox, toSpelling } from '../../../shared/fretboard';
-import { activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
+import { fitBox, shapeBox, toSpelling } from '../../../shared/fretboard';
+import { INSTRUMENTS, activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_SYNCED,
+  boxShape,
+  defaultFretboard,
   fretCount,
   instrumentPatch,
   instrumentSettings,
@@ -98,18 +100,33 @@ export function resetParams(sel: InputSelection | null) {
   save('nt.params', local.params);
 }
 
-/** Keep the practice box on the frets shown (saved boxes may predate the fret count), and read an old 'both' spelling as 'all'. */
-function tidyFretboard(f: FretboardConfig, inst: InstrumentId): FretboardConfig {
-  const box = fitBox(f.box, fretCount(f, inst));
+/**
+ * Keep the practice box on the frets shown (saved boxes may predate the fret
+ * count), read an old 'both' spelling as 'all', and with custom boxes off turn
+ * a custom box into 12x1 (kept as the custom box for when they're back on).
+ */
+function tidyFretboard(f: FretboardConfig, inst: InstrumentId, customBoxes: boolean): FretboardConfig {
+  const frets = fretCount(f, inst);
+  const box = fitBox(f.box, frets);
   const spelling = toSpelling(f.spelling);
+  if (!customBoxes && boxShape(f) === 'custom') {
+    const preset = shapeBox(box, '12x1', INSTRUMENTS[inst].tuning, frets) ?? defaultFretboard(inst).box;
+    return { ...f, spelling, shape: '12x1', box: preset, customBox: box };
+  }
   return box === f.box && spelling === f.spelling ? f : { ...f, box, spelling };
 }
 
 function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
   const s = { ...DEFAULT_SYNCED, ...saved };
-  const fretboard = tidyFretboard(s.fretboard, 'guitar');
-  const bass = s.bass && { ...s.bass, fretboard: tidyFretboard(s.bass.fretboard, 'bass') };
+  const custom = s.customBoxes ?? false;
+  const fretboard = tidyFretboard(s.fretboard, 'guitar', custom);
+  const bass = s.bass && { ...s.bass, fretboard: tidyFretboard(s.bass.fretboard, 'bass', custom) };
   return fretboard === s.fretboard && bass?.fretboard === s.bass?.fretboard ? s : { ...s, fretboard, bass };
+}
+
+/** Offer the Custom box shape, or not (a custom box in use becomes 12x1). */
+export function setCustomBoxes(on: boolean) {
+  updateSynced(withDefaults({ ...synced.settings, customBoxes: on }));
 }
 
 export const synced = $state({
