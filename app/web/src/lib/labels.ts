@@ -13,3 +13,6 @@ export const PAGE_LABEL = {
 export const SHAPE_LABEL: Record<BoxShape, string> = { '12x1': '12x1', '4x3': '4x3', custom: 'Custom' };
 
 export const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
+
+/** A square, or a box, with no tries in what is shown. */
+export const NO_TRIES = 'No tries yet';

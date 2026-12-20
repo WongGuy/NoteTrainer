@@ -6,6 +6,8 @@
   // Keyboard: arrows move the box, Shift+arrows resize it (when `resizable`).
   // With `split` on, each black-key square is cut along a slanted line: the
   // sharp's stats on the left, the flat's on the right.
+  import type { Snippet } from 'svelte';
+  import { NO_TRIES } from '../lib/labels';
   import { ai } from '../../../shared/ai';
   import {
     STANDARD_TUNING,
@@ -49,6 +51,7 @@
     still = null,
     pick = null,
     mark = null,
+    boxTip = null,
   }: {
     /** Open strings, lowest first: the instrument drawn. */
     tuning?: readonly number[];
@@ -76,15 +79,19 @@
     still?: { block?: { want: FretBox; move: boolean } } | null;
     /**
      * The Stats page: the square under the pointer and clicks are reported (a
-     * click off every square as null), and the box is only drawn (it can't be
-     * dragged or focused).
+     * click off every square as null), and the box is only drawn: it can't be
+     * focused. A `kept` (selected) box is drawn solid and can be dragged (moved,
+     * not resized); otherwise it is a faint preview of what a click would select.
      */
     pick?: {
       onHover: (c: { string: number; fret: number } | null) => void;
       onClick: (c: { string: number; fret: number } | null) => void;
+      kept?: boolean;
     } | null;
     /** A square outlined (Stats: the square whose line is hovered in the chart). */
     mark?: { string: number; fret: number } | null;
+    /** Stats: shown in place of the note's tooltip while picking a box (none kept) or dragging the kept one. */
+    boxTip?: Snippet | null;
   } = $props();
 
   let N = $derived(tuning.length);
@@ -250,7 +257,18 @@
   let svgEl: SVGSVGElement;
   let wrapEl: HTMLDivElement;
   let drag = $state<{ kind: Handle; start: FretBox; from: { s: number; f: number } } | null>(null);
+  /** The pointer left the square it grabbed the box on: the click that ends the drag is not a click. */
+  let dragMoved = false;
+  let eatClick = false;
   let hover = $state<{ s: number; f: number; x: number; y: number } | null>(null);
+  /** The pointer while dragging, for boxTip. */
+  let dragAt = $state<{ x: number; y: number } | null>(null);
+  const wrapPoint = (e: MouseEvent) => {
+    const r = wrapEl.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  /** A tooltip this near the right edge opens to the left of the pointer. */
+  const flipAt = (x: number) => x > wrapEl.clientWidth - 280;
   /** What stopped the last drag or key press from going further: repeated pitches. */
   let blocked = $state<{ blocks: PitchBlock[]; move: boolean } | null>(null);
   $effect(() => {
@@ -287,12 +305,17 @@
     svgEl.setPointerCapture(e.pointerId);
     const c = cellAt(e);
     drag = { kind, start: { ...box }, from: { s: c.s, f: c.f } };
+    dragMoved = false;
+    dragAt = wrapPoint(e);
     hover = null;
+    pick?.onHover(null);
   }
 
   function onMove(e: PointerEvent) {
     const c = cellAt(e);
     if (drag) {
+      if (c.s !== drag.from.s || c.f !== drag.from.f) dragMoved = true;
+      dragAt = wrapPoint(e);
       const b = drag.start;
       let next: FretBox;
       let want: FretBox;
@@ -323,7 +346,9 @@
   }
 
   function release() {
+    if (drag && dragMoved) eatClick = true;
     drag = null;
+    dragAt = null;
     blocked = null;
   }
 
@@ -388,7 +413,7 @@
     const line = (st: CellStats | undefined) =>
       st?.n
         ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
-        : 'No tries yet';
+        : NO_TRIES;
     const names = [SHARP_NAMES, FLAT_NAMES].map((l) => l[mod12(midi)]);
     return {
       title: `${noteName(hover.s, hover.f)} (${Math.floor(midi / 12) - 1})`,
@@ -419,11 +444,16 @@
       pick?.onHover(null);
     }}
     onclick={(e) => {
+      if (eatClick) {
+        eatClick = false;
+        return;
+      }
       if (!pick) return;
       const c = cellAt(e);
       pick.onClick(c.over ? { string: c.s, fret: c.f } : null);
     }}
     class:picking={pick}
+    data-picks={pick ? '' : undefined}
     role="group"
     aria-label={`Fretboard, open string to fret ${frets}, colored by ${colorBy === 'speed' ? 'notes per minute' : 'accuracy'}${split ? ', black keys split into a sharp half and a flat half' : ''}`}
   >
@@ -569,7 +599,12 @@
 
     <!-- The practice box. -->
     {#if box && pick}
-      <g class="box picked" aria-hidden="true">
+      <g class="box picked" class:preview={!pick.kept} aria-hidden="true">
+        {#if pick.kept && !locked}
+          <!-- Dragging the kept box is a pointer shortcut for clicking where it should go. -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-area" onpointerdown={(e) => grab(e, 'move')} />
+        {/if}
         <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-line" />
       </g>
       {#if mark}
@@ -647,7 +682,12 @@
     </div>
   {/if}
 
-  {#if tip}
+  {#if boxTip && (drag ? dragAt : hover && !pick?.kept)}
+    {@const at = (drag ? dragAt : hover)!}
+    <div class="tip" style:left={`${at.x}px`} style:top={`${at.y}px`} class:flip={flipAt(at.x)} role="tooltip">
+      {@render boxTip()}
+    </div>
+  {:else if tip}
     <div class="tip" style:left={`${tip.x}px`} style:top={`${tip.y}px`} class:flip={tip.flip} role="tooltip">
       <strong>{tip.title}</strong>
       {#each tip.body as b}<span>{b}</span>{/each}
@@ -674,7 +714,7 @@
   </span>
   <span class="swatch-cell none">
     <span class="swatch empty"></span>
-    <span class="lab">No tries yet</span>
+    <span class="lab">{NO_TRIES}</span>
   </span>
   {#if split}
     <span class="swatch-cell none split-key">
@@ -819,6 +859,10 @@
   }
   .box.locked .box-area {
     cursor: default;
+  }
+  /* Dimmed toward the background but solid, so the squares under it don't show through. */
+  .box.preview .box-line {
+    stroke: color-mix(in oklab, var(--accent) 55%, var(--bg-color));
   }
   .box-line {
     fill: none;

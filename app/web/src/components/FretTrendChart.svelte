@@ -10,6 +10,8 @@
   import { boxKey, labelNames, pitchAt, type FretBox } from '../../../shared/fretboard';
   import { mod12 } from '../../../shared/theory';
   import type { ColorBy, FretTally, TallyBy } from '../../../shared/types';
+  import { bucketOf, bucketStats, fmtValue, tallyValue, tallyWhen, type BoxStats } from '../lib/fretTrend';
+  import BoxTip from './BoxTip.svelte';
 
   let {
     tallies,
@@ -45,29 +47,23 @@
   const H = 260;
   const M = { top: 12, right: 16, bottom: 26, left: 40 };
 
-  /** A tally's value: notes per minute, or the share of tries with no wrong note. */
-  const valueOf = (d: FretTally) =>
-    colorBy === 'speed' ? (d.timed && d.sumMs > 0 ? (60_000 * d.timed) / d.sumMs : null) : 1 - d.missed / d.n;
+  const valueOf = (d: FretTally) => tallyValue(d, colorBy);
 
   let sessions = $derived(by === 'session');
   const DAY = 86_400_000;
   /** Where a tally sits in time: its day, or the session's first try. */
   const timeOf = (d: FretTally) => (sessions ? d.at : Date.parse(d.day));
-  /** The session or day a tally belongs to. */
-  const bucketOf = (d: FretTally) => d.session ?? d.day;
   /** A tally's local date, as whole days since 1970. */
   const dayOf = (d: FretTally) => {
     if (!sessions) return Math.round(Date.parse(d.day) / DAY);
     const t = new Date(d.at);
     return Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY);
   };
-  /** The day, or the session's date and time. */
-  const when = (d: FretTally) =>
-    sessions ? new Date(d.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.day;
+  const when = (d: FretTally) => tallyWhen(d, sessions);
 
   type SquarePoint = { t: number; v: number; d: FretTally };
-  /** A box on one day or in one session: its squares' mean, slowest and fastest. */
-  type BoxPoint = { t: number; v: number; lo: number; hi: number; n: number; when: string };
+  /** A box on one day or in one session (see BoxStats), at its place along the bottom. */
+  type BoxPoint = BoxStats & { t: number };
   type BoxLine = { key: string; box: FretBox; points: BoxPoint[]; squares: SquarePoint[][] };
 
   function group<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
@@ -102,18 +98,9 @@
     return [...byBox]
       .map(([key, list]) => {
         const points: BoxPoint[] = [];
-        for (const bucket of group(list, (d) => d.session ?? d.day).values()) {
-          const vs = bucket.flatMap((d) => valueOf(d) ?? []);
-          if (!vs.length) continue;
-          const first = bucket.reduce((a, b) => (b.at < a.at ? b : a));
-          points.push({
-            t: slotOf.get(bucketOf(first))!,
-            v: vs.reduce((s, v) => s + v, 0) / vs.length,
-            lo: Math.min(...vs),
-            hi: Math.max(...vs),
-            n: bucket.reduce((s, d) => s + d.n, 0),
-            when: when(first),
-          });
+        for (const bucket of group(list, bucketOf).values()) {
+          const st = bucketStats(bucket, colorBy, sessions);
+          if (st) points.push({ ...st, t: slotOf.get(bucketOf(st.first))! });
         }
         const squares = [...group(list, (d) => `${d.string}:${d.fret}`).values()]
           .map((l) =>
@@ -159,7 +146,7 @@
       .reverse()
       .map((p) => `L${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`)
       .join(' ')} Z`;
-  const fmt = (v: number) => (colorBy === 'speed' ? `${Math.round(v)}` : `${Math.round(v * 100)}%`);
+  const fmt = (v: number) => fmtValue(v, colorBy);
 
   /**
    * The dates along the bottom, at the first place of each day played, and a
@@ -261,12 +248,6 @@
     hoverSquare = null;
   }
 
-  const boxName = (b: FretBox) => {
-    const frets = b.loFret === b.hiFret ? ai(`fret ${b.loFret}`) : ai(`frets ${b.loFret}–${b.hiFret}`);
-    return b.loString === b.hiString
-      ? ai(`String ${b.loString} · ${frets}`)
-      : ai(`Strings ${b.loString}–${b.hiString} · ${frets}`);
-  };
   const squareName = (d: FretTally) => {
     const midi = pitchAt(d.string, d.fret, tuning);
     return `${labelNames(mod12(midi), 'all').join('/')} (${Math.floor(midi / 12) - 1})`;
@@ -292,6 +273,7 @@
       onpointerleave={leave}
       onclick={onClick}
       class:pointing={hoverBox}
+      data-picks
     >
       {#each ticks as t}
         <line class="grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
@@ -353,13 +335,7 @@
     {#if litBox && tipPoint}
       {@const at = tipAt(tipPoint.t, tipPoint.v)}
       <div class="tip" class:flip={at.flip} style:left={at.left} style:top={at.top}>
-        <strong>{boxName(litBox.box)}</strong>
-        <span class="num"
-          >{colorBy === 'speed' ? ai(`${fmt(tipPoint.v)} notes/min`) : ai(`${fmt(tipPoint.v)} accuracy`)}
-          <span class="muted">({fmt(tipPoint.lo)}–{fmt(tipPoint.hi)})</span></span
-        >
-        <span class="num">{tipPoint.n} {tipPoint.n === 1 ? ai('try') : ai('tries')}</span>
-        <span class="muted num">{tipPoint.when}</span>
+        <BoxTip box={litBox.box} stats={tipPoint} {colorBy} />
       </div>
     {:else if squareTip}
       {@const at = tipAt(squareTip.t, squareTip.v)}

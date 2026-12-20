@@ -15,6 +15,8 @@
   import TrendChart from '../components/TrendChart.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import FretTrendChart from '../components/FretTrendChart.svelte';
+  import BoxTip from '../components/BoxTip.svelte';
+  import { latestBoxStats } from '../lib/fretTrend';
   import { drillSettings, instrument, synced } from '../lib/settings.svelte';
   import { fret, loadHistory, setFretboard, sizesPlayed, statsForSize } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
@@ -137,11 +139,17 @@
   let chartHover = $state<FretBox | null>(null);
   let chartSquare = $state<{ string: number; fret: number } | null>(null);
   let shownBox = $derived(pinned ?? (hoverCell ? boxAt(hoverCell) : chartHover));
+  /** The shown box's newest point, as the chart's tooltip shows it for the box. */
+  let shownStats = $derived(shownBox ? latestBoxStats(sizedTallies, shownBox, cfg.colorBy, by === 'session') : null);
   const pick = {
     onHover: (c: { string: number; fret: number } | null) => (hoverCell = c),
     /** Keep the played box clicked; clicking inside it again, or away from every played box, lets it go. */
     onClick: (c: { string: number; fret: number } | null) =>
       (pinned = !c || (pinned && inBox(pinned, c.string, c.fret)) ? null : playedBoxAt(c)),
+    /** A box is kept: drawn solid, and it can be dragged around the board. */
+    get kept() {
+      return pinned != null;
+    },
   };
 
   /** Show a box size; the custom list closes (it stays open while a button in it has focus). */
@@ -195,7 +203,21 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (pinned = null)} />
+<svelte:window
+  onkeydown={(e) => e.key === 'Escape' && (pinned = null)}
+  onclick={(e) => {
+    // A click anywhere else on the page lets the box go: the board and chart
+    // handle their own clicks, and controls keep it. The path is the one taken
+    // when clicked: selecting a line in the chart can take the clicked element
+    // off the page before this runs.
+    const keep = '[data-picks], button, a, input, select, label, [role="button"]';
+    if (pinned && !e.composedPath().some((el) => el instanceof Element && el.matches(keep))) pinned = null;
+  }}
+/>
+
+{#snippet boxTip()}
+  {#if shownBox}<BoxTip box={shownBox} stats={shownStats} colorBy={cfg.colorBy} />{/if}
+{/snippet}
 
 <div class="stats">
   {#if !account.user && !account.checking}
@@ -279,7 +301,10 @@
         frets={boardFrets}
         box={shownBox}
         {pick}
+        onBoxChange={(b) => (pinned = b)}
+        resizable={false}
         mark={pinned ? chartSquare : null}
+        {boxTip}
       />
       {#if fret.loadError}<p class="error" role="alert">{fret.loadError}</p>{/if}
     </section>
