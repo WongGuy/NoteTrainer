@@ -179,8 +179,8 @@ describe('DrillEngine', () => {
     expect(new Set(e.queue.map((q) => q.tones.join(' '))).size).toBeGreaterThan(1);
   });
 
-  it('auto-pauses after 10 s by default', () => {
-    expect(AUTO_PAUSE_MS).toBe(10_000);
+  it('auto-pauses after 30 s by default', () => {
+    expect(AUTO_PAUSE_MS).toBe(30_000);
   });
 
   it('auto-pauses after the set time without a note, marking the attempt', () => {

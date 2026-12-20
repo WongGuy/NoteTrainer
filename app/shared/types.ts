@@ -245,7 +245,7 @@ export const DEFAULT_SYNCED: SyncedSettings = {
   fretboard: DEFAULT_FRETBOARD,
   a4Hz: 440,
   autoPause: true,
-  autoPauseSec: 10,
+  autoPauseSec: 30,
 };
 
 /** An instrument's drill choices (guitar's sit at the top level, where they were before bass). */
