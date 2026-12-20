@@ -2,6 +2,8 @@
   /** One tuner reading: cents off the nearest note, before and after the dial's smoothing. */
   export type TraceSample = { t: number; note: number; raw: number; smooth: number };
   export const TRACE_SECONDS = 3;
+  /** Within this many cents counts as in tune. */
+  export const IN_TUNE_CENTS = 5;
 </script>
 
 <script lang="ts">
@@ -55,10 +57,10 @@
     const xOf = (t: number) => PAD_L + W * (1 - (now - t) / (TRACE_SECONDS * 1000));
     fitRange(now);
 
-    // In-tune band (±5 cents, same as the dial).
+    // In-tune band, same as the dial.
     ctx.fillStyle = css('--good');
     ctx.globalAlpha = 0.15;
-    ctx.fillRect(PAD_L, yOf(5), W, yOf(-5) - yOf(5));
+    ctx.fillRect(PAD_L, yOf(IN_TUNE_CENTS), W, yOf(-IN_TUNE_CENTS) - yOf(IN_TUNE_CENTS));
     ctx.globalAlpha = 1;
 
     ctx.lineWidth = 1;

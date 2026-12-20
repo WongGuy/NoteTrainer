@@ -4,7 +4,7 @@
   import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
   import { currentInput, synced } from '../lib/settings.svelte';
   import { pcName } from '../../../shared/theory';
-  import TunerTrace, { type TraceSample } from '../components/TunerTrace.svelte';
+  import TunerTrace, { IN_TUNE_CENTS, type TraceSample } from '../components/TunerTrace.svelte';
 
   // Smooth the cents needle a little; snap when the note changes.
   let shownCents = $state(0);
@@ -41,7 +41,7 @@
     };
   });
 
-  let inTune = $derived(Math.abs(shownCents) < 5);
+  let inTune = $derived(Math.abs(shownCents) < IN_TUNE_CENTS);
 </script>
 
 <div class="tuner panel">
@@ -65,7 +65,10 @@
       </div>
       <div class="scale" aria-hidden="true">
         {#each [-50, -25, 0, 25, 50] as c}
-          <span class="tick" style:left={`${50 + c}%`}><span>{c > 0 ? `+${c}` : c}</span></span>
+          <span class="tick" class:zero={c === 0} style:left={`${50 + c}%`}><span>{c > 0 ? `+${c}` : c}</span></span>
+        {/each}
+        {#each [-IN_TUNE_CENTS, IN_TUNE_CENTS] as c}
+          <span class="tick in-tune" style:left={`${50 + c}%`}></span>
         {/each}
         <span class="needle" class:good={inTune} style:left={`${50 + Math.max(-50, Math.min(50, shownCents))}%`}></span>
       </div>
@@ -134,10 +137,20 @@
     height: 14px;
     background: var(--axis);
   }
+  .tick.zero {
+    height: 22px;
+  }
+  .tick.in-tune {
+    width: 2px;
+    margin-left: -1px;
+    height: 22px;
+    background: var(--good);
+  }
   .tick span {
     position: absolute;
-    top: 18px;
-    transform: translateX(-50%);
+    /* From the baseline, so taller ticks keep their label in the same place. */
+    bottom: 0;
+    transform: translate(-50%, calc(100% + 4px));
     font-size: 0.75rem;
     color: var(--ink-2);
   }
