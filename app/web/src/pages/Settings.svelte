@@ -440,7 +440,7 @@
           </div>
           {#if defaults}
             <Scope
-              sampleRate={audio.info!.sampleRate}
+              sampleRate={audio.info?.sampleRate ?? 0}
               gateDb={value(gateMeta)}
               onsetDb={value(onsetMeta)}
               onGate={(v) => change(gateMeta, v)}

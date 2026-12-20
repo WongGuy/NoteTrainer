@@ -1,26 +1,33 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
   import { currentInput, synced } from '../lib/settings.svelte';
   import { pcName } from '../../../shared/theory';
+  import TunerTrace, { type TraceSample } from '../components/TunerTrace.svelte';
 
   // Smooth the cents needle a little; snap when the note changes.
   let shownCents = $state(0);
   let shownNote = $state<number | null>(null);
   let lastHeard = $state(0);
+  /** Graph history; not reactive, the graph redraws every frame. */
+  const trace: TraceSample[] = [];
 
   $effect(() => {
     const p = audio.pitch;
     if (!p || p.freqHz <= 0 || p.clarity < 0.75) return;
     const note = Math.round(p.midi);
     const cents = (p.midi - note) * 100;
-    if (note !== shownNote) {
-      shownNote = note;
-      shownCents = cents;
-    } else {
-      shownCents = shownCents * 0.6 + cents * 0.4;
-    }
+    // Untracked: this effect writes these, and must run once per reading, not until they settle.
+    untrack(() => {
+      if (note !== shownNote) {
+        shownNote = note;
+        shownCents = cents;
+      } else {
+        shownCents = shownCents * 0.7 + cents * 0.3;
+      }
+      trace.push({ t: performance.now(), note, raw: cents, smooth: shownCents });
+    });
     lastHeard = performance.now();
   });
 
@@ -51,6 +58,7 @@
       {/if}
     </div>
   {:else}
+    <div class="stack">
     <div class="readout" class:stale>
       <div class="pitch-name">
         {shownNote == null ? '–' : pcName(shownNote)}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
@@ -71,6 +79,8 @@
       </div>
       <p class="muted">{ai(`A4 = ${synced.settings.a4Hz} Hz (change it in Settings)`)}</p>
     </div>
+    <TunerTrace samples={trace} />
+    </div>
   {/if}
 </div>
 
@@ -83,8 +93,14 @@
   .center {
     text-align: center;
   }
-  .readout {
+  .stack {
     width: min(640px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+  .readout {
+    width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
