@@ -21,8 +21,8 @@ test('guest with the browser microphone: detection, practice, session-only stats
 
   // The tuner reads the same string.
   await page.locator('nav').getByRole('link', { name: 'Tuner' }).click();
-  await expect(page.locator('.note')).toContainText('A', { timeout: 10_000 });
-  await expect(page.locator('.note .oct')).toHaveText('2');
+  await expect(page.locator('.pitch-name')).toContainText('A', { timeout: 10_000 });
+  await expect(page.locator('.pitch-octave')).toHaveText('2');
 
   // Chord tones on A only, root only: every pluck from the microphone is a right answer.
   await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();

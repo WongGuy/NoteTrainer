@@ -52,8 +52,8 @@
     </div>
   {:else}
     <div class="readout" class:stale>
-      <div class="note">
-        {shownNote == null ? '–' : pcName(shownNote)}<span class="oct">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
+      <div class="pitch-name">
+        {shownNote == null ? '–' : pcName(shownNote)}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
       </div>
       <div class="scale" aria-hidden="true">
         {#each [-50, -25, 0, 25, 50] as c}
@@ -94,13 +94,13 @@
   .readout.stale {
     opacity: 0.45;
   }
-  .note {
+  .pitch-name {
     font-size: clamp(5rem, 14vw, 9rem);
     font-weight: 400;
     line-height: 1;
     letter-spacing: -0.04em;
   }
-  .oct {
+  .pitch-octave {
     font-size: 0.35em;
     color: var(--ink-2);
     margin-left: 0.1em;

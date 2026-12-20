@@ -61,12 +61,24 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
   }
 });
 
-test('on a freshly loaded page, the arpeggio starts the round without a click', async ({ page }) => {
+test('on a freshly loaded page, audio waits for Start Audio, then stays on across pages', async ({ page }) => {
   await register(page);
   await useHelper(page);
-  // Load the Fretboard page anew: no click or key on it yet.
+  // Load the Fretboard page anew: audio stays off until the user starts it.
   await page.goto('/#/fretboard');
   await page.reload();
+  const startAudio = page.getByRole('button', { name: 'Start Audio' });
+  await expect(startAudio).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(startAudio).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toHaveCount(0);
+
+  await startAudio.click();
+  await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
+  // Other pages and back: still running.
+  await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
+  await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
+  await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
   await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
 

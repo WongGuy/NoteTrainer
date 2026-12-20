@@ -79,25 +79,8 @@
     });
   });
 
-  // Listen for the arpeggio from page load, with no click, whenever that needs no
-  // prompt: the input is chosen, and for a browser input the microphone is
-  // already allowed. (The helper needs no click at all; for the microphone, see
-  // BrowserInput: if a browser holds audio until a click, it resumes on the first.)
-  $effect(() => {
-    const sel = currentInput();
-    if (live || audio.status !== 'off' || audio.released || !sel) return;
-    let cancelled = false;
-    void (async () => {
-      if (sel.kind === 'browser') {
-        const perm = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null);
-        if (perm?.state !== 'granted') return;
-      }
-      if (!cancelled && audio.status === 'off') await startAudio();
-    })();
-    return () => {
-      cancelled = true;
-    };
-  });
+  // Audio never starts on its own: after each page load the user starts it once
+  // (Start Audio here, or in Settings). It then keeps running across pages.
 
   function onKey(e: KeyboardEvent) {
     if (e.code !== 'Space' || e.repeat) return;

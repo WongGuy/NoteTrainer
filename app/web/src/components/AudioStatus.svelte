@@ -31,7 +31,7 @@
     >
     {#if audio.dropouts}<span class="muted num detail">{audio.dropouts} dropouts</span>{/if}
     <Meter levelDb={audio.levelDb} gateDb={audio.gateDb} width={70} />
-    <span class="note num" class:shown={noteShown} aria-label={ai('detected note')} aria-live="off"
+    <span class="last-note num" class:shown={noteShown} aria-label={ai('detected note')} aria-live="off"
       >{audio.lastNote ? midiName(audio.lastNote.midi) : ''}</span
     >
   {:else if audio.status === 'starting'}
@@ -76,7 +76,7 @@
   .label {
     flex: 0 1 auto;
   }
-  .note {
+  .last-note {
     flex: none;
     /* Room for the longest name (C#/Db4), so the meter stays put. */
     width: 6ch;
@@ -85,7 +85,7 @@
     opacity: 0;
     transition: opacity 0.8s;
   }
-  .note.shown {
+  .last-note.shown {
     opacity: 1;
     transition: none;
   }
