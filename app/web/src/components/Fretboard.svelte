@@ -48,6 +48,7 @@
     frets,
     still = null,
     pick = null,
+    mark = null,
   }: {
     /** Open strings, lowest first: the instrument drawn. */
     tuning?: readonly number[];
@@ -74,13 +75,16 @@
      */
     still?: { block?: { want: FretBox; move: boolean } } | null;
     /**
-     * The Stats page: the square under the pointer and clicks on squares are
-     * reported, and the box is only drawn (it can't be dragged or focused).
+     * The Stats page: the square under the pointer and clicks are reported (a
+     * click off every square as null), and the box is only drawn (it can't be
+     * dragged or focused).
      */
     pick?: {
       onHover: (c: { string: number; fret: number } | null) => void;
-      onClick: (c: { string: number; fret: number }) => void;
+      onClick: (c: { string: number; fret: number } | null) => void;
     } | null;
+    /** A square outlined (Stats: the square whose line is hovered in the chart). */
+    mark?: { string: number; fret: number } | null;
   } = $props();
 
   let N = $derived(tuning.length);
@@ -415,8 +419,9 @@
       pick?.onHover(null);
     }}
     onclick={(e) => {
-      const c = pick && cellAt(e);
-      if (c?.over) pick!.onClick({ string: c.s, fret: c.f });
+      if (!pick) return;
+      const c = cellAt(e);
+      pick.onClick(c.over ? { string: c.s, fret: c.f } : null);
     }}
     class:picking={pick}
     role="group"
@@ -567,6 +572,9 @@
       <g class="box picked" aria-hidden="true">
         <rect x={bx} y={by} width={bw} height={bh} rx="6" class="box-line" />
       </g>
+      {#if mark}
+        <rect x={fx(mark.fret) + 1} y={sy(mark.string) + 1} width={fw(mark.fret) - 2} height={ROW_H - 2} rx="5" class="mark" aria-hidden="true" />
+      {/if}
     {:else if box}
     <g
       class="box"
@@ -769,6 +777,12 @@
     stroke-width: 3;
     pointer-events: none;
     animation: flash 0.9s ease-out forwards;
+  }
+  .mark {
+    fill: none;
+    stroke: var(--text-color);
+    stroke-width: 2;
+    pointer-events: none;
   }
   .still .flash {
     animation: none;

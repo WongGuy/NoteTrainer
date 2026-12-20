@@ -114,28 +114,30 @@
     pinned = null;
   });
 
-  /**
-   * The box for a square: the played box holding it whose middle is nearest, or
-   * else a box of the shown size around it.
-   */
-  function boxAt(c: { string: number; fret: number }): FretBox {
+  /** The played box holding a square whose middle is nearest (null: none holds it). */
+  function playedBoxAt(c: { string: number; fret: number }): FretBox | null {
     const mid = (b: FretBox) => ((b.loString + b.hiString) / 2 - c.string) ** 2 + ((b.loFret + b.hiFret) / 2 - c.fret) ** 2;
-    const holding = playedBoxes.filter((b) => inBox(b, c.string, c.fret)).sort((a, b) => mid(a) - mid(b));
-    if (holding.length) return holding[0];
+    return playedBoxes.filter((b) => inBox(b, c.string, c.fret)).sort((a, b) => mid(a) - mid(b))[0] ?? null;
+  }
+  /** The box for a square: the played box holding it (see playedBoxAt), or else a box of the shown size around it. */
+  function boxAt(c: { string: number; fret: number }): FretBox {
+    const played = playedBoxAt(c);
+    if (played) return played;
     const [w, h] = size.split('x').map(Number);
     const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(lo, hi), Math.max(lo, v));
     const loFret = clamp(c.fret - Math.floor((w - 1) / 2), 0, boardFrets - w + 1);
     const loString = clamp(c.string - Math.floor((h - 1) / 2), 1, INSTRUMENTS[inst].tuning.length - h + 1);
     return { loString, hiString: loString + h - 1, loFret, hiFret: loFret + w - 1 };
   }
-  /** The box of the chart line under the pointer. */
+  /** The box of the chart line under the pointer, and the selected box's square whose line is under it. */
   let chartHover = $state<FretBox | null>(null);
+  let chartSquare = $state<{ string: number; fret: number } | null>(null);
   let shownBox = $derived(pinned ?? (hoverCell ? boxAt(hoverCell) : chartHover));
   const pick = {
     onHover: (c: { string: number; fret: number } | null) => (hoverCell = c),
-    /** Keep the box clicked; clicking inside it again lets it go. */
-    onClick: (c: { string: number; fret: number }) =>
-      (pinned = pinned && inBox(pinned, c.string, c.fret) ? null : boxAt(c)),
+    /** Keep the played box clicked; clicking inside it again, or away from every played box, lets it go. */
+    onClick: (c: { string: number; fret: number } | null) =>
+      (pinned = !c || (pinned && inBox(pinned, c.string, c.fret)) ? null : playedBoxAt(c)),
   };
 
   /** Show a box size; the custom list closes (it stays open while a button in it has focus). */
@@ -271,6 +273,7 @@
         frets={boardFrets}
         box={shownBox}
         {pick}
+        mark={pinned ? chartSquare : null}
       />
       {#if fret.loadError}<p class="error" role="alert">{fret.loadError}</p>{/if}
     </section>
@@ -282,9 +285,11 @@
           colorBy={cfg.colorBy}
           tuning={INSTRUMENTS[inst].tuning}
           hovered={!pinned && hoverCell ? boxKey(boxAt(hoverCell)) : null}
+          hoveredSquare={pinned ? hoverCell : null}
           selected={pinned ? boxKey(pinned) : null}
           onSelect={(b) => (pinned = b)}
           onHover={(b) => (chartHover = b)}
+          onHoverSquare={(c) => (chartSquare = c)}
         />
         {#if talliesError}<p class="error" role="alert">{talliesError}</p>{/if}
       </section>

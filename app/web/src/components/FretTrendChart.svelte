@@ -3,7 +3,8 @@
   // on each day (or in each session, drawn as a dot), shaded from its
   // slowest square to its fastest. Hovering a line picks it out and shows its
   // mean; clicking it selects it, swapping its shading for a thin line per
-  // square, which can then be hovered. Sessions (or days played) are evenly
+  // square, which can then be hovered (here or on the board). While a box is
+  // selected, the hovered line shows whole and the rest fade. Sessions (or days played) are evenly
   // spaced, dated where each day (week, month) starts, with a line between days.
   import { ai } from '../../../shared/ai';
   import { boxKey, labelNames, pitchAt, type FretBox } from '../../../shared/fretboard';
@@ -16,9 +17,11 @@
     colorBy,
     tuning,
     hovered = null,
+    hoveredSquare = null,
     selected = null,
     onSelect = () => {},
     onHover = () => {},
+    onHoverSquare = () => {},
   }: {
     tallies: FretTally[];
     by: TallyBy;
@@ -26,12 +29,16 @@
     tuning: readonly number[];
     /** The box under the pointer on the board (see boxKey): its line shows as hovered. */
     hovered?: string | null;
+    /** The square under the pointer on the board: its line shows as hovered if it is in the selected box. */
+    hoveredSquare?: { string: number; fret: number } | null;
     /** The box selected, here or on the board (see boxKey): its squares' lines show. */
     selected?: string | null;
     /** A line was clicked (its box), or the chart away from any line (null). */
     onSelect?: (box: FretBox | null) => void;
     /** The line under the pointer here changed (its box, or null). */
     onHover?: (box: FretBox | null) => void;
+    /** The selected box's square under the pointer here changed (or null). */
+    onHoverSquare?: (c: { string: number; fret: number } | null) => void;
   } = $props();
 
   const W = 720;
@@ -108,14 +115,16 @@
             when: when(first),
           });
         }
-        const squares = [...group(list, (d) => `${d.string}:${d.fret}`).values()].map((l) =>
-          l
-            .flatMap((d) => {
-              const v = valueOf(d);
-              return v == null ? [] : [{ t: slotOf.get(bucketOf(d))!, v, d }];
-            })
-            .sort((a, b) => a.t - b.t),
-        );
+        const squares = [...group(list, (d) => `${d.string}:${d.fret}`).values()]
+          .map((l) =>
+            l
+              .flatMap((d) => {
+                const v = valueOf(d);
+                return v == null ? [] : [{ t: slotOf.get(bucketOf(d))!, v, d }];
+              })
+              .sort((a, b) => a.t - b.t),
+          )
+          .filter((l) => l.length);
         return { key, box: list[0].box!, points: points.sort((a, b) => a.t - b.t), squares };
       })
       .filter((b) => b.points.length);
@@ -181,40 +190,60 @@
     return { labels, lines };
   });
 
-  /** The box line under the pointer and its point, or the point of a selected box's square. */
-  let hoverBox = $state<BoxLine | null>(null);
-  let hoverPoint = $state<BoxPoint | null>(null);
-  let hoverSquare = $state<SquarePoint | null>(null);
+  /**
+   * The box line under the pointer and its point, or the point of a selected box's square.
+   * Raw, so they stay the very objects in `boxes` (a proxy would never be === to them).
+   */
+  let hoverBox = $state.raw<BoxLine | null>(null);
+  let hoverPoint = $state.raw<BoxPoint | null>(null);
+  let hoverSquare = $state.raw<SquarePoint | null>(null);
   let selBox = $derived(boxes.find((b) => b.key === selected) ?? null);
   /** The line drawn as hovered: the one under the pointer here, else the one under it on the board. */
   let litBox = $derived(hoverBox ?? boxes.find((b) => b.key === hovered) ?? null);
   /** The point whose numbers show: the one under the pointer, or the newest of the line lit from the board. */
   let tipPoint = $derived(hoverBox ? hoverPoint : !hoverSquare && litBox ? litBox.points[litBox.points.length - 1] : null);
+  /** The selected box's square line lit: the one under the pointer here, else the one under it on the board. */
+  let litSquareLine = $derived.by(() => {
+    if (!selBox) return null;
+    if (hoverSquare) return selBox.squares.find((l) => l.includes(hoverSquare!)) ?? null;
+    if (hoverBox || !hoveredSquare) return null;
+    const { string, fret } = hoveredSquare;
+    return selBox.squares.find((l) => l[0].d.string === string && l[0].d.fret === fret) ?? null;
+  });
+  /** The square point whose numbers show: the one under the pointer, or the newest of the line lit from the board. */
+  let squareTip = $derived(hoverSquare ?? litSquareLine?.at(-1) ?? null);
+  /** A box is selected and some line is lit: the selected box's lines not lit fade. */
+  let fadeSquares = $derived(!!selBox && !!(litSquareLine || litBox));
+  let fadeMean = $derived(!!selBox && !!(litSquareLine || (litBox && litBox !== selBox)));
 
   function onMove(e: MouseEvent) {
     const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * W;
     const py = ((e.clientY - r.top) / r.height) * H;
-    const dist = (p: { t: number; v: number }) => (x(p.t) - px) ** 2 + (y(p.v) - py) ** 2;
+    const dist = (p: { t: number; v: number }) => Math.hypot(x(p.t) - px, y(p.v) - py);
     let best: { box: BoxLine | null; point: BoxPoint | null; square: SquarePoint | null } | null = null;
-    let bestD = 24 ** 2;
+    let bestD = 24;
     for (const box of boxes)
       for (const p of box.points) {
         const d = dist(p);
         if (d < bestD) [best, bestD] = [{ box, point: p, square: null }, d];
       }
-    // The selected box's squares, when the pointer is nearer one of them than any line.
+    // The selected box's squares, when the pointer is clearly nearer one of them than
+    // any box's point (a square's point often sits right on its box's).
+    const lead = best ? 4 : 0;
     if (selBox)
       for (const line of selBox.squares)
         for (const p of line) {
-          const d = dist(p);
+          const d = dist(p) + lead;
           if (d < bestD) [best, bestD] = [{ box: null, point: null, square: p }, d];
         }
     const box = best?.box ?? null;
+    const square = best?.square ?? null;
     if (box !== hoverBox) onHover(box?.box ?? null);
+    if (square?.d !== hoverSquare?.d) onHoverSquare(square ? { string: square.d.string, fret: square.d.fret } : null);
     hoverBox = box;
     hoverPoint = best?.point ?? null;
-    hoverSquare = best?.square ?? null;
+    hoverSquare = square;
   }
 
   /** Select the line clicked; clicking it again, or away from every line, lets it go. */
@@ -226,6 +255,7 @@
 
   function leave() {
     if (hoverBox) onHover(null);
+    if (hoverSquare) onHoverSquare(null);
     hoverBox = null;
     hoverPoint = null;
     hoverSquare = null;
@@ -294,7 +324,7 @@
         <circle class="mean-dot" cx={x(tipPoint.t)} cy={y(tipPoint.v)} r="4" />
       {/if}
       {#if selBox}
-        <g class="squares">
+        <g class="squares" class:faded={fadeSquares}>
           {#each selBox.squares as line}
             {#if line.length > 1}
               <path class="square" d={path(line)} />
@@ -306,15 +336,18 @@
             {/if}
           {/each}
         </g>
-        {#if hoverSquare}
-          {@const line = selBox.squares.find((l) => l.includes(hoverSquare!))}
-          {#if line && line.length > 1}<path class="square on" d={path(line)} />{/if}
-          <circle class="square-dot on" cx={x(hoverSquare.t)} cy={y(hoverSquare.v)} r="3" />
+        <g class="sel-mean" class:faded={fadeMean}>
+          {#if selBox.points.length > 1}<path class="mean on" d={path(selBox.points)} />{/if}
+          {#each selBox.points as p}
+            <circle class="mean-dot" cx={x(p.t)} cy={y(p.v)} r={p === tipPoint ? 4 : 2.5} />
+          {/each}
+        </g>
+        {#if litSquareLine}
+          {#if litSquareLine.length > 1}<path class="square on" d={path(litSquareLine)} />{/if}
+          {#each litSquareLine as p}
+            <circle class="square-dot on" cx={x(p.t)} cy={y(p.v)} r={p === squareTip ? 3 : 1.8} />
+          {/each}
         {/if}
-        {#if selBox.points.length > 1}<path class="mean on" d={path(selBox.points)} />{/if}
-        {#each selBox.points as p}
-          <circle class="mean-dot" cx={x(p.t)} cy={y(p.v)} r={p === tipPoint ? 4 : 2.5} />
-        {/each}
       {/if}
     </svg>
     {#if litBox && tipPoint}
@@ -328,16 +361,16 @@
         <span class="num">{tipPoint.n} {tipPoint.n === 1 ? ai('try') : ai('tries')}</span>
         <span class="muted num">{tipPoint.when}</span>
       </div>
-    {:else if hoverSquare}
-      {@const at = tipAt(hoverSquare.t, hoverSquare.v)}
+    {:else if squareTip}
+      {@const at = tipAt(squareTip.t, squareTip.v)}
       <div class="tip" class:flip={at.flip} style:left={at.left} style:top={at.top}>
-        <strong>{squareName(hoverSquare.d)}</strong>
-        <span class="muted">{ai(`String ${hoverSquare.d.string} · fret ${hoverSquare.d.fret}`)}</span>
+        <strong>{squareName(squareTip.d)}</strong>
+        <span class="muted">{ai(`String ${squareTip.d.string} · fret ${squareTip.d.fret}`)}</span>
         <span class="num"
-          >{colorBy === 'speed' ? ai(`${fmt(hoverSquare.v)} notes/min`) : ai(`${fmt(hoverSquare.v)} accuracy`)} · {hoverSquare.d.n}
-          {hoverSquare.d.n === 1 ? ai('try') : ai('tries')}</span
+          >{colorBy === 'speed' ? ai(`${fmt(squareTip.v)} notes/min`) : ai(`${fmt(squareTip.v)} accuracy`)} · {squareTip.d.n}
+          {squareTip.d.n === 1 ? ai('try') : ai('tries')}</span
         >
-        <span class="muted num">{when(hoverSquare.d)}</span>
+        <span class="muted num">{when(squareTip.d)}</span>
       </div>
     {/if}
   </div>
@@ -409,6 +442,14 @@
   }
   .mean-dot {
     fill: var(--accent);
+  }
+  .squares,
+  .sel-mean {
+    transition: opacity 0.125s;
+  }
+  .squares.faded,
+  .sel-mean.faded {
+    opacity: 0.3;
   }
   .square {
     fill: none;
