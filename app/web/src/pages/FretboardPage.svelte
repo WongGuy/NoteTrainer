@@ -30,7 +30,6 @@
     NOTE_COUNTS,
     ROUND_GOALS,
     ROUND_LENGTHS,
-    STATS_DATA,
     boxShape,
     fretCount,
     roundLimit,
@@ -52,11 +51,9 @@
   let frets = $derived(fretCount(cfg, inst));
   let shape = $derived(boxShape(cfg));
   let shapes = $derived(BOX_SHAPES.filter((sh) => sh !== 'custom' || synced.settings.customBoxes));
-  let data = $derived(cfg.data ?? 'size');
-  // The squares show the answers the Data option picks, for the box's current size.
+  // The squares show the answers for the box's current size.
   let size = $derived(boxSize(cfg.box));
   $effect(() => {
-    void data;
     void size;
     untrack(refreshStats);
   });
@@ -203,14 +200,6 @@
               <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
                 >{COLOR_LABEL[c]}</button
               >
-            {/each}
-          </span>
-        </div>
-        <div class="group" role="group" aria-label="Data">
-          <span class="lbl">Data</span>
-          <span class="seg small">
-            {#each STATS_DATA as d}
-              <button class:sel={data === d} aria-pressed={data === d} onclick={() => setFretboard({ data: d })}>{d === 'size' ? size : 'All'}</button>
             {/each}
           </span>
         </div>

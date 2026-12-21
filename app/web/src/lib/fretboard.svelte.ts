@@ -150,7 +150,7 @@ export function canStart(cfg: FretboardConfig = fretConfig(), inst: InstrumentId
  * ordered so the same note (under either spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  // Only answers from boxes of this size, whatever the Data option shows.
+  // Only answers from boxes of this size.
   const size = boxSize(roundBox);
   const sameSize = new Map([...tries].map(([k, l]) => [k, l.filter((t) => t.size === size)]));
   const counts = spelledCounts(roots, statsBySpelling(roundBox, sameSize, boardTuning()), PER_NOTE, lastPc, rng);
@@ -158,17 +158,16 @@ function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
   return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
 }
 
-/** The tries the squares show, under the Data option: those in a box the size of the current one, or all. */
+/** The tries the squares show: those in a box the size of the current one. */
 function shown(list: readonly FretTry[]): FretTry[] {
   const cfg = fretConfig();
-  if ((cfg.data ?? 'size') === 'all') return [...list];
   const size = boxSize(fret.phase === 'running' ? roundBox : cfg.box);
   return list.filter((t) => t.size === size);
 }
 
 const cellStats = (string: number, fretNo: number) => summarize(shown(cellTries(string, fretNo, tries, boardTuning())));
 
-/** Recount every square from the tries kept, as the Data option and box size now ask. */
+/** Recount every square from the tries kept, for the box size now set. */
 export function refreshStats() {
   fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(shown(l))]));
   const squares = new Map([...tries.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
@@ -177,8 +176,8 @@ export function refreshStats() {
 }
 
 /**
- * Every square's stats from tries in boxes of one size since `since` (whatever
- * the Data option), for the Stats page. The tries kept are each square's newest,
+ * Every square's stats from tries in boxes of one size since `since`, for the
+ * Stats page. The tries kept are each square's newest,
  * so those since a time are its newest in that time. Read fret.version to stay current.
  */
 export function statsForSize(

@@ -67,16 +67,6 @@ export interface FretboardConfig {
   shape?: BoxShape;
   /** The last custom box, brought back when Custom is picked again. Missing: the instrument's default box. */
   customBox?: FretBox;
-  /** Which answers the squares show: those played in a box of this size, or all. Added later: missing means this size. */
-  data?: StatsData;
-}
-
-/** Fretboard Data option: stats from boxes of the current size, or from every size. */
-export const STATS_DATA = ['size', 'all'] as const;
-export type StatsData = (typeof STATS_DATA)[number];
-
-export function isStatsData(v: unknown): v is StatsData {
-  return (STATS_DATA as readonly unknown[]).includes(v);
 }
 
 export function boxShape(c: FretboardConfig): BoxShape {
@@ -160,8 +150,7 @@ export function isFretboardConfig(v: unknown, tuning: readonly number[] = STANDA
     (c.frets === undefined || isFretCount(c.frets)) &&
     (c.splitSpellings === undefined || typeof c.splitSpellings === 'boolean') &&
     (c.shape === undefined || isBoxShape(c.shape)) &&
-    (c.customBox === undefined || isFretBox(c.customBox, tuning)) &&
-    (c.data === undefined || isStatsData(c.data))
+    (c.customBox === undefined || isFretBox(c.customBox, tuning))
   );
 }
 

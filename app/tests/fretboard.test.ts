@@ -538,10 +538,7 @@ describe('settings', () => {
     const many = [...Array.from({ length: 40 }, (_, i) => t(i, '12x1')), t(100, '4x3'), t(101)];
     const kept = latestPerSize(many);
     expect(kept).toHaveLength(32);
-    expect(kept.filter((x) => x.size === '12x1').map((x) => x.at).at(-1)).toBe(10);
-    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, data: 'all' })).toBe(true);
-    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, data: 'box' })).toBe(false);
-  });
+    expect(kept.filter((x) => x.size === '12x1').map((x) => x.at).at(-1)).toBe(10);  });
 
   it('takes a round length, and reads a missing one as one minute', () => {
     for (const length of [1, 3, 5] as const) {
