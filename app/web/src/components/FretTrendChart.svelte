@@ -252,11 +252,17 @@
     const midi = pitchAt(d.string, d.fret, tuning);
     return `${labelNames(mod12(midi), 'all').join('/')} (${Math.floor(midi / 12) - 1})`;
   };
-  const tipAt = (t: number, v: number) => ({ left: `${(x(t) / W) * 100}%`, top: `${(y(v) / H) * 100}%`, flip: x(t) > W * 0.7 });
+  /** The tip sits in a strip above the plot, over its point, kept within the chart. */
+  let chartW = $state(0);
+  let tipW = $state(0);
+  const tipLeft = (t: number) => {
+    const half = tipW / 2;
+    return `${Math.min(Math.max((x(t) / W) * chartW, half), Math.max(half, chartW - half))}px`;
+  };
 </script>
 
 {#if allPoints.length}
-  <div class="chart">
+  <div class="chart" bind:clientWidth={chartW}>
     <!-- Clicking a line is a pointer shortcut; the board picks boxes the same way. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <svg
@@ -333,13 +339,11 @@
       {/if}
     </svg>
     {#if litBox && tipPoint}
-      {@const at = tipAt(tipPoint.t, tipPoint.v)}
-      <div class="tip" class:flip={at.flip} style:left={at.left} style:top={at.top}>
+      <div class="tip" style:left={tipLeft(tipPoint.t)} bind:clientWidth={tipW}>
         <BoxTip box={litBox.box} stats={tipPoint} {colorBy} />
       </div>
     {:else if squareTip}
-      {@const at = tipAt(squareTip.t, squareTip.v)}
-      <div class="tip" class:flip={at.flip} style:left={at.left} style:top={at.top}>
+      <div class="tip" style:left={tipLeft(squareTip.t)} bind:clientWidth={tipW}>
         <strong>{squareName(squareTip.d)}</strong>
         <span class="muted">{ai(`String ${squareTip.d.string} · fret ${squareTip.d.fret}`)}</span>
         <span class="num"
@@ -353,8 +357,10 @@
 {/if}
 
 <style>
+  /* The top strip holds the tip, so it never covers a line. */
   .chart {
     position: relative;
+    padding-top: 1.9rem;
   }
   svg {
     width: 100%;
@@ -450,18 +456,17 @@
   }
   .tip {
     position: absolute;
-    transform: translate(12px, -50%);
+    top: 0;
+    transform: translateX(-50%);
     background: var(--surface-3);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.4rem 0.6rem;
+    border-radius: 6px;
+    padding: 0.2rem 0.6rem;
     display: flex;
-    flex-direction: column;
+    align-items: baseline;
+    gap: 0.6rem;
     font-size: 0.8rem;
     pointer-events: none;
     white-space: nowrap;
-  }
-  .tip.flip {
-    transform: translate(calc(-100% - 12px), -50%);
   }
 </style>

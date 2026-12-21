@@ -305,6 +305,7 @@
         resizable={false}
         mark={pinned ? chartSquare : null}
         {boxTip}
+        boxHovered={!pinned && !hoverCell && !!chartHover}
       />
       {#if fret.loadError}<p class="error" role="alert">{fret.loadError}</p>{/if}
     </section>

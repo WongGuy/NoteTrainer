@@ -52,6 +52,7 @@
     pick = null,
     mark = null,
     boxTip = null,
+    boxHovered = false,
   }: {
     /** Open strings, lowest first: the instrument drawn. */
     tuning?: readonly number[];
@@ -88,10 +89,12 @@
       onClick: (c: { string: number; fret: number } | null) => void;
       kept?: boolean;
     } | null;
-    /** A square outlined (Stats: the square whose line is hovered in the chart). */
+    /** A square outlined, its tooltip showing (Stats: the square whose line is hovered in the chart). */
     mark?: { string: number; fret: number } | null;
     /** Stats: shown in place of the note's tooltip while picking a box (none kept) or dragging the kept one. */
     boxTip?: Snippet | null;
+    /** Stats: the box is hovered in the chart, so boxTip shows over it. */
+    boxHovered?: boolean;
   } = $props();
 
   let N = $derived(tuning.length);
@@ -259,15 +262,36 @@
   /** The pointer left the square it grabbed the box on: the click that ends the drag is not a click. */
   let dragMoved = false;
   let eatClick = false;
-  let hover = $state<{ s: number; f: number; x: number; y: number } | null>(null);
-  /** The pointer while dragging, for boxTip. */
-  let dragAt = $state<{ x: number; y: number } | null>(null);
-  const wrapPoint = (e: MouseEvent) => {
+  /** The square under the pointer, and the pointer's x in px from the board's corner. */
+  let hover = $state<{ s: number; f: number; x: number } | null>(null);
+  /** The pointer's x while dragging, for boxTip. */
+  let dragX = $state<number | null>(null);
+  const wrapX = (e: MouseEvent) => e.clientX - wrapEl.getBoundingClientRect().left;
+  let tipW = $state(0);
+  /**
+   * Where a tooltip about strings loS..hiS goes, in px from the board's corner:
+   * over column x, kept within the board, and off the neck on the side away from
+   * those strings: under the fret numbers for the upper strings, on the neck's
+   * top edge (over the position dots) for the lower ones.
+   */
+  function tipPlace(x: number, loS: number, hiS: number) {
     const r = wrapEl.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-  /** A tooltip this near the right edge opens to the left of the pointer. */
-  const flipAt = (x: number) => x > wrapEl.clientWidth - 280;
+    const s = svgEl.getBoundingClientRect();
+    const lo = s.left - r.left + tipW / 2;
+    const hi = Math.max(lo, s.right - r.left - tipW / 2);
+    const below = loS + hiS <= N + 1;
+    return {
+      left: `${clamp(x, lo, hi)}px`,
+      top: `${s.top - r.top + (below ? s.height : (TOP / H) * s.height)}px`,
+      below,
+    };
+  }
+  /** The middle of frets loF..hiF, in px from the board's corner. */
+  function columnX(loF: number, hiF: number) {
+    const r = wrapEl.getBoundingClientRect();
+    const s = svgEl.getBoundingClientRect();
+    return s.left - r.left + ((fx(loF) + fx(hiF) + fw(hiF)) / 2 / W) * s.width;
+  }
   /** What stopped the last drag or key press from going further: repeated pitches. */
   let blocked = $state<{ blocks: PitchBlock[]; move: boolean } | null>(null);
   $effect(() => {
@@ -305,7 +329,7 @@
     const c = cellAt(e);
     drag = { kind, start: { ...box }, from: { s: c.s, f: c.f } };
     dragMoved = false;
-    dragAt = wrapPoint(e);
+    dragX = wrapX(e);
     hover = null;
     pick?.onHover(null);
   }
@@ -314,7 +338,7 @@
     const c = cellAt(e);
     if (drag) {
       if (c.s !== drag.from.s || c.f !== drag.from.f) dragMoved = true;
-      dragAt = wrapPoint(e);
+      dragX = wrapX(e);
       const b = drag.start;
       let next: FretBox;
       let want: FretBox;
@@ -340,14 +364,13 @@
       hover = null;
       return;
     }
-    const r = wrapEl.getBoundingClientRect();
-    hover = { s: c.s, f: c.f, x: e.clientX - r.left, y: e.clientY - r.top };
+    hover = { s: c.s, f: c.f, x: wrapX(e) };
   }
 
   function release() {
     if (drag && dragMoved) eatClick = true;
     drag = null;
-    dragAt = null;
+    dragX = null;
     blocked = null;
   }
 
@@ -405,24 +428,22 @@
     y: sy(c.string) + ROW_H / 2,
   });
 
+  /** The square whose tooltip shows: the one under the pointer, else the marked one. */
+  let tipCell = $derived(hover ?? (mark ? { s: mark.string, f: mark.fret, x: null } : null));
   let tip = $derived.by(() => {
-    if (!hover || drag || locked) return null;
-    const st = cells[cellKey(hover.s, hover.f)];
-    const midi = pitchAt(hover.s, hover.f, tuning);
+    const c = tipCell;
+    if (!c || drag || locked) return null;
+    const st = cells[cellKey(c.s, c.f)];
+    const midi = pitchAt(c.s, c.f, tuning);
     const line = (st: CellStats | undefined) =>
       st?.n
         ? `${npm(st.meanMs)} notes/min · ${acc(st.errorRate)} accuracy · ${st.n} ${st.n === 1 ? 'try' : 'tries'}`
         : NO_TRIES;
     const names = [SHARP_NAMES, FLAT_NAMES].map((l) => l[mod12(midi)]);
     return {
-      title: `${noteName(hover.s, hover.f)} (${Math.floor(midi / 12) - 1})`,
-      body:
-        drawSplit(hover.s, hover.f)
-          ? names.map((n) => `${n}: ${line(spelled[spelledKey(hover!.s, hover!.f, n)])}`)
-          : [line(st)],
-      x: hover.x,
-      y: hover.y,
-      flip: hover.x > wrapEl.clientWidth - 280,
+      title: `${noteName(c.s, c.f)} (${Math.floor(midi / 12) - 1})`,
+      body: drawSplit(c.s, c.f) ? names.map((n) => `${n}: ${line(spelled[spelledKey(c.s, c.f, n)])}`) : [line(st)],
+      ...c,
     };
   });
 </script>
@@ -683,13 +704,26 @@
     </div>
   {/if}
 
-  {#if boxTip && (drag ? dragAt : hover && !pick?.kept)}
-    {@const at = (drag ? dragAt : hover)!}
-    <div class="tip" style:left={`${at.x}px`} style:top={`${at.y}px`} class:flip={flipAt(at.x)} role="tooltip">
+  {#if boxTip && box && (drag ? dragX != null : (hover || boxHovered) && !pick?.kept)}
+    {@const at = drag
+      ? tipPlace(dragX!, box.loString, box.hiString)
+      : hover
+        ? tipPlace(hover.x, hover.s, hover.s)
+        : tipPlace(columnX(box.loFret, box.hiFret), box.loString, box.hiString)}
+    <div class="tip" class:below={at.below} style:left={at.left} style:top={at.top} bind:clientWidth={tipW} role="tooltip">
       {@render boxTip()}
     </div>
   {:else if tip}
-    <div class="tip" style:left={`${tip.x}px`} style:top={`${tip.y}px`} class:flip={tip.flip} role="tooltip">
+    {@const at = tipPlace(tip.x ?? columnX(tip.f, tip.f), tip.s, tip.s)}
+    <div
+      class="tip"
+      class:stack={tip.body.length > 1}
+      class:below={at.below}
+      style:left={at.left}
+      style:top={at.top}
+      bind:clientWidth={tipW}
+      role="tooltip"
+    >
       <strong>{tip.title}</strong>
       {#each tip.body as b}<span>{b}</span>{/each}
     </div>
@@ -938,24 +972,30 @@
     transform: translate(-50%, 6px);
     border-color: var(--bad);
   }
+  /* One line off the neck (see tipPlace): on its top edge, over the position dots, or under the fret numbers. */
   .tip {
     position: absolute;
-    transform: translate(12px, 14px);
+    transform: translate(-50%, calc(-100% - 2px));
     background: var(--surface-3);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    padding: 0.2rem 0.6rem;
     font-size: 0.82rem;
     display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
+    align-items: baseline;
+    gap: 0.1rem 0.6rem;
     pointer-events: none;
     white-space: nowrap;
     z-index: 2;
     box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-color) 60%, transparent);
   }
-  .tip.flip {
-    transform: translate(calc(-100% - 12px), 14px);
+  .tip.below {
+    transform: translate(-50%, 2px);
+  }
+  .tip.stack,
+  .tip.block-tip {
+    flex-direction: column;
+    align-items: start;
   }
   .tip span {
     color: var(--ink-2);
