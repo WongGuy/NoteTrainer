@@ -43,7 +43,8 @@ export const THEMES: Record<ThemeId, Theme> = {
     sub: '#e2b96f',
     subAlt: '#191715',
     text: '#e6c7a8',
-    error: '#7e2a33',
+    // Brightened from earthsong's #7e2a33 so error text reads (4.7:1 on bg).
+    error: '#d9606a',
     good: '#4b954d',
     heat: { colors: ['#7e2a33', '#66b268', '#e6c7a8'] },
   },
@@ -355,6 +356,19 @@ export function heatOf(t: Theme): Heat {
 
 // --- Applying a theme ------------------------------------------------------
 
+/**
+ * Between bg and sub, 60% of the way to sub, or closer to sub if that is
+ * needed to reach 4.5:1 on bg (WCAG AA for small text). A theme whose sub
+ * can't reach it keeps the 60% mix, so faint still differs from sub.
+ */
+function faintOf(t: Theme): string {
+  for (let p = 0.6; p < 0.99; p += 0.02) {
+    const c = mix(t.bg, t.sub, p);
+    if (contrast(c, t.bg) >= 4.5) return c;
+  }
+  return mix(t.bg, t.sub, 0.6);
+}
+
 /** Set the theme's colors on the page (app.css reads them). */
 export function applyTheme(t: Theme) {
   const root = document.documentElement.style;
@@ -368,7 +382,7 @@ export function applyTheme(t: Theme) {
     '--error-color': t.error,
     '--good-color': t.good,
     // Fainter than sub text. Precomputed: canvas code reads it as a plain color.
-    '--faint-color': mix(t.bg, t.sub, 0.6),
+    '--faint-color': faintOf(t),
   };
   heatOf(t).fills.forEach((f, i) => (vars[`--heat-${i}`] = f));
   for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
