@@ -115,7 +115,10 @@
           </button>
         {:else}
           <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
-            <span class="start-label">{audio.status === 'starting' ? 'Starting audio...' : 'Start Audio'}</span>
+            <span class="start-label swap"
+            ><span class:off={audio.status === 'starting'}>Start Audio</span
+            ><span class:off={audio.status !== 'starting'}>Starting audio...</span></span
+          >
             <!-- Keeps the button as tall as Start. -->
             <span class="start-help blank" aria-hidden="true">&nbsp;</span>
           </button>

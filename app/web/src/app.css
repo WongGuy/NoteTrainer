@@ -189,6 +189,16 @@ button.big {
   font-size: 1.8rem;
   line-height: 1;
 }
+/* Labels that change while pressed (Start Audio, Starting audio...) share one cell, so the button keeps the wider one's width. */
+.swap {
+  display: grid;
+}
+.swap > * {
+  grid-area: 1 / 1;
+}
+.swap > .off {
+  visibility: hidden;
+}
 .big .start-help {
   font-size: 0.8rem;
 }
