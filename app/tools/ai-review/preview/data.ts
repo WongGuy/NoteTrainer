@@ -1,0 +1,86 @@
+// Made-up practice history for the previews: the same every time.
+
+import { boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
+import { INTERVALS, ROOTS, mod12, targetPc } from '../../../shared/theory';
+import type { AttemptRecord } from '../../../shared/types';
+
+const DAY = 86_400_000;
+
+function random(seed: number) {
+  let s = seed;
+  return () => {
+    s = (s * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+    return s / 4_294_967_296;
+  };
+}
+
+const BOXES: FretBox[] = [
+  { loString: 6, hiString: 6, loFret: 0, hiFret: 11 }, // 12x1
+  { loString: 2, hiString: 4, loFret: 5, hiFret: 8 }, // 4x3
+  { loString: 1, hiString: 3, loFret: 3, hiFret: 3 }, // 1x3, a custom shape on one fret
+];
+
+/** `days` back from now, one session per box and one of chord tones on each day. */
+export function history(days = 8): AttemptRecord[] {
+  const r = random(7);
+  const out: AttemptRecord[] = [];
+  const now = Date.now();
+  const add = (a: Omit<AttemptRecord, 'id' | 'responseMs' | 'interrupted' | 'autoPaused' | 'wrong' | 'source'>, slow: number) => {
+    const paused = r() < 0.03;
+    out.push({
+      ...a,
+      id: `preview-${out.length}`,
+      responseMs: 700 + slow * 250 + r() * 1400,
+      interrupted: paused,
+      autoPaused: paused,
+      wrong: r() < 0.15 ? [60] : [],
+      source: 'helper',
+    });
+  };
+  for (let d = days - 1; d >= 0; d--) {
+    const start = now - d * DAY - 3_600_000;
+    BOXES.forEach((box, b) => {
+      for (let i = 0; i < 48; i++) {
+        const cells = boxCells(box);
+        const c = cells[Math.floor(r() * cells.length)];
+        const pc = mod12(c.midi);
+        const names = spellings(pc, 'all');
+        add(
+          {
+            segmentId: `session-${d}-${b}`,
+            at: start + b * 300_000 + i * 2_000,
+            root: names[Math.floor(r() * names.length)],
+            interval: '1',
+            targetPc: pc,
+            mode: 'fretboard',
+            midi: c.midi,
+            string: c.string,
+            fret: c.fret,
+            box,
+          },
+          d,
+        );
+      }
+    });
+    for (let i = 0; i < 40; i++) {
+      const root = ROOTS[Math.floor(r() * (ROOTS.length - 2))];
+      const interval = INTERVALS[Math.floor(r() * 4)].name;
+      add({ segmentId: `chords-${d}`, at: start + 1_200_000 + i * 2_000, root, interval, targetPc: targetPc(root, interval), mode: 'chords' }, d);
+    }
+  }
+  return out;
+}
+
+/** One try of one square. */
+export const oneTry = (): AttemptRecord[] => history(1).filter((a) => a.mode === 'fretboard').slice(0, 1);
+
+/** A minute of notes, with a few misses. */
+export function round() {
+  const r = random(3);
+  const events: RoundEvent[] = [];
+  for (let t = 1500; t < 60_000; t += 1200 + r() * 1500) {
+    if (r() < 0.2) events.push({ t: t - 600, name: 'A', midi: 47, ok: false });
+    events.push({ t, name: 'A', midi: 45, ok: true, ms: 1200 + r() * 900 });
+  }
+  return summarizeRound(events, 60_000);
+}

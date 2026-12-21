@@ -44,7 +44,7 @@
   let devices = $state<BrowserDevice[]>([]);
   let deviceId = $state('');
   let channel = $state(0);
-  let needsPermission = $derived(devices.length > 0 && devices.every((d) => d.label.startsWith('Input ')));
+  let needsPermission = $derived(devices.length > 0 && devices.every((d) => !d.named));
 
   // Helper
   let port = $state(local.helperPort);
@@ -238,7 +238,12 @@
   };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
-  const groups = [ai('Picks'), ai('Pitch'), ai('Range'), ai('Safety net')] as const;
+  const groups: [ParamMeta['group'], string][] = [
+    ['Picks', ai('Picks')],
+    ['Pitch', ai('Pitch')],
+    ['Range', ai('Range')],
+    ['Safety net', ai('Safety net')],
+  ];
   const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
 
   onMount(() => {
@@ -460,8 +465,8 @@
           {/snippet}
         </SettingRow>
         {#if defaults}
-          {#each groups as g}
-            <h4 class="subgroup">{g}</h4>
+          {#each groups as [g, label]}
+            <h4 class="subgroup">{label}</h4>
             {#each PARAM_META.filter((m) => m.group === g) as m}
               <SettingRow title={m.label} description={m.help}>
                 {#snippet badge()}{@render changedTag(m)}{/snippet}

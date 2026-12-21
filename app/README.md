@@ -108,6 +108,7 @@ app/
   shared/           music theory, fretboard geometry and weighting, types, stats
                     (used by web and worker)
   tests/            unit tests (vitest), helper protocol test, e2e (Playwright)
+  tools/ai-review/  local page for reviewing AI-written text, never deployed
 ```
 
 ## Develop (Windows, PowerShell)
@@ -146,6 +147,26 @@ npx playwright test
 The Playwright tests build the site, serve it with a fresh local database,
 start the helper with its fake device, and play notes into Chrome two ways:
 through the helper, and through Chrome's fake microphone.
+
+## Review AI-written text
+
+```powershell
+npm run review
+```
+
+Opens http://localhost:5190, on its own (no Worker, database or WebAssembly
+needed). It lists every text wrapped in `ai()` and shows each one in the real app,
+with made-up data. Accept, remove or rewrite; ↑ and ↓ move through the list, and
+clicking a text in the preview selects it.
+
+- Decisions are kept in `tools/ai-review/decisions.json` (not in git) until applied.
+- **Apply** edits the source: accepted and rewritten texts lose their `ai()`.
+- **Copy Removals** copies the removed texts as a request for Claude, since the
+  element around a text often goes with it.
+- Tests that look for a rewritten text (`tests/e2e`) need the new wording.
+
+The previews are app states listed in `tools/ai-review/preview/scenes.ts`. A text
+marked "Not shown in app" has no state there that shows it: add one.
 
 ## The ASIO helper
 

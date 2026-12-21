@@ -37,6 +37,10 @@ Rules:
 - Music notation (note names, interval names like `b3`, chord symbols like `maj7`), numbers, units on their own (`Hz`, `dB`) and symbols like ✓ ✗ ♯ ♭ need no marker.
 - The first review sheet, "NoteTrainer UI text review" (https://claude.ai/artifact/GxMDhm5Ar4xDPm5kQkWAxm), listed all text from before this rule (December 2026). Its answered rows were applied; every string it listed that was not yet answered was then marked like any other, so a search for the markers finds all text still to review.
 
+### The review tool
+
+`npm run review` (in `app/`) is where the user accepts, removes or rewrites `ai()` texts; see `app/README.md`. It applies accepts and rewrites itself. Removals are left for Claude: they are the `remove` entries in `app/tools/ai-review/decisions.json`, and the user pastes them as a list (file:line and text). Remove each text and anything that only existed to show it. When adding an app state with new `ai()` text, add a scene for it in `app/tools/ai-review/preview/scenes.ts`.
+
 ### Making a review sheet
 
 When the user asks for a new sheet of AI-written text, search for the markers:

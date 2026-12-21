@@ -1,0 +1,373 @@
+// The states of the app the preview can show. A text is previewed in the first
+// scene here that has it (the review page looks through all of them), so when
+// new text only shows in some new state, add a scene for it.
+
+import type { SyncedSettings } from '../../../shared/types';
+import { DEFAULT_FRETBOARD } from '../../../shared/types';
+import type { Item } from '../types';
+
+export interface Scene {
+  id: string;
+  /** Page, and the state it is in. */
+  label: string;
+  /** The page's address. */
+  page: string;
+  /** Signed in (otherwise a guest). */
+  user?: boolean;
+  synced?: Partial<SyncedSettings>;
+  /** Practice history: a week (the default), a single try, or none. */
+  history?: 'week' | 'one' | 'none';
+  /** The guitar's saved input: the helper (the default), a browser input, or none. */
+  input?: 'helper' | 'browser' | null;
+  /** The helper app: running (the default), not running, not answering yet, or sending no sound. */
+  helper?: 'on' | 'off' | 'hang' | 'silent';
+  fakeHelper?: boolean;
+  /** False: nothing played yet. */
+  notes?: boolean;
+  /** How far off the tuner's note is, in cents. */
+  tuner?: number;
+  clipping?: boolean;
+  /** Some detection settings differ from the defaults. */
+  changed?: boolean;
+  colorModel?: 'hsl' | 'rgb';
+  detector?: 'hang';
+  micNames?: boolean;
+  clipboard?: boolean;
+  api?: Record<string, { status?: number; body: unknown } | 'hang'>;
+  /** Timers (by length in ms) that never fire. */
+  hold?: number[];
+  /** Gets the page into the state, once it has loaded. `error` is the made-up text of an error scene. */
+  act?: (error: string) => Promise<void>;
+}
+
+// ---- Hands on the page ------------------------------------------------------
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function find(selector: string, n = 0): Promise<HTMLElement> {
+  for (let i = 0; i < 150; i++) {
+    const el = document.querySelectorAll<HTMLElement>(selector)[n];
+    if (el) return el;
+    await wait(20);
+  }
+  throw new Error(`nothing matches ${selector} (${n})`);
+}
+const click = async (selector: string, n = 0) => (await find(selector, n)).click();
+async function fill(selector: string, value: string, n = 0) {
+  const el = (await find(selector, n)) as HTMLInputElement;
+  el.value = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function hover(el: Element, on: Element = el) {
+  const r = el.getBoundingClientRect();
+  const at = { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+  on.dispatchEvent(new PointerEvent('pointermove', at));
+  await wait(50);
+  return at;
+}
+
+const engine = () => import('../../../web/src/lib/audio/engine.svelte');
+const fretboard = () => import('../../../web/src/lib/fretboard.svelte');
+async function listen() {
+  const { audio, startAudio } = await engine();
+  await startAudio();
+  for (let i = 0; i < 100 && audio.status !== 'running'; i++) await wait(20);
+}
+
+const board = (patch: Partial<SyncedSettings['fretboard']>) => ({ fretboard: { ...DEFAULT_FRETBOARD, ...patch } });
+const VIEW = '.stats .pickers .seg';
+
+async function pinSquare() {
+  const dot = await find('.stats svg .mean-dot');
+  const svg = dot.closest('svg')!;
+  svg.dispatchEvent(new MouseEvent('click', await hover(dot, svg)));
+  await wait(50);
+  await find('.stats svg .square-dot');
+  svg.dispatchEvent(new PointerEvent('pointerleave'));
+  await pointAtBoard();
+}
+async function pointAtBoard() {
+  const square = await find('.stats svg .cell rect');
+  await hover(square, square.closest('svg')!);
+}
+
+async function register(verify: string) {
+  await fill('form input', 'turtle');
+  await fill('form input', 'password1', 1);
+  await fill('form input', verify, 2);
+  ((await find('form')) as HTMLFormElement).requestSubmit();
+}
+async function changePassword() {
+  await click('.setting button:not([aria-pressed]):not(.danger-fill)');
+  for (const n of [0, 1, 2]) await fill('dialog input[type=password]', 'password1', n);
+  ((await find('dialog form')) as HTMLFormElement).requestSubmit();
+}
+
+export const SCENES: Scene[] = [
+  { id: 'fretboard', label: 'Fretboard', page: 'fretboard', synced: board({ goal: 'notes' }), act: listen },
+  {
+    id: 'fretboard-session',
+    label: 'Fretboard, session',
+    page: 'fretboard',
+    act: async () => {
+      await listen();
+      const { fret, board: b, startOrResume } = await fretboard();
+      startOrResume();
+      for (let i = 0; i < 50 && fret.phase !== 'running'; i++) await wait(20);
+      b.refresh();
+    },
+  },
+  {
+    id: 'fretboard-results',
+    label: 'Fretboard, results',
+    page: 'fretboard',
+    act: async () => {
+      await listen();
+      const { fret } = await fretboard();
+      const { round } = await import('./data');
+      fret.summary = {
+        ...round(),
+        limit: { goal: 'notes', length: 30 },
+        early: false,
+        activeMs: 60_000,
+        box: DEFAULT_FRETBOARD.box,
+        spelling: 'all',
+        instrument: 'guitar',
+      };
+      fret.phase = 'done';
+    },
+  },
+  { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
+  { id: 'tuner', label: 'Tuner', page: 'tuner', tuner: 12, act: listen },
+  { id: 'tuner-in-tune', label: 'Tuner, in tune', page: 'tuner', tuner: 1, act: listen },
+  { id: 'tuner-quiet', label: 'Tuner, no note', page: 'tuner', notes: false, act: listen },
+  { id: 'tuner-no-input', label: 'Tuner, no input', page: 'tuner', input: null },
+
+  { id: 'settings', label: 'Settings', page: 'settings', input: 'browser' },
+  { id: 'settings-live', label: 'Settings, audio on', page: 'settings', changed: true, act: listen },
+  {
+    id: 'settings-live-hover',
+    label: 'Settings, live view under the pointer',
+    page: 'settings',
+    clipping: true,
+    act: async () => {
+      await listen();
+      await hover(await find('.scope canvas'));
+    },
+  },
+  {
+    id: 'settings-frozen',
+    label: 'Settings, live view frozen',
+    page: 'settings',
+    act: async () => {
+      await listen();
+      await click('.scope button');
+    },
+  },
+  { id: 'settings-silent', label: 'Settings, no sound yet', page: 'settings', helper: 'silent', act: listen },
+  { id: 'settings-fake-helper', label: 'Settings, test helper', page: 'settings', fakeHelper: true },
+  { id: 'settings-no-helper', label: 'Settings, helper not running', page: 'settings', helper: 'off' },
+  { id: 'settings-connecting', label: 'Settings, connecting', page: 'settings', helper: 'hang', hold: [1500] },
+  { id: 'settings-no-mic', label: 'Settings, microphone not allowed', page: 'settings', input: null, micNames: false },
+  { id: 'settings-no-detector', label: 'Settings, loading', page: 'settings', input: 'browser', detector: 'hang' },
+  {
+    id: 'settings-colors',
+    label: 'Settings, custom colors',
+    page: 'settings',
+    input: 'browser',
+    colorModel: 'hsl',
+    hold: [1500],
+    act: async () => {
+      await click('.theme.custom');
+      await click('.heat .opts button', 1);
+      await click('.colors .swatch', 1);
+      await click('.heat-custom .swatch', 2);
+      await click('.editor .actions > button');
+    },
+  },
+  {
+    id: 'settings-colors-rgb',
+    label: 'Settings, RGB colors',
+    page: 'settings',
+    input: 'browser',
+    colorModel: 'rgb',
+    clipboard: false,
+    act: async () => {
+      await click('.theme.custom');
+      await click('.colors .swatch', 1);
+      await click('.editor .actions > button');
+    },
+  },
+
+  { id: 'stats', label: 'Stats', page: 'account', synced: { customBoxes: true }, act: pointAtBoard },
+  { id: 'stats-square', label: 'Stats, one square', page: 'account', user: true, act: pinSquare },
+  {
+    id: 'stats-days',
+    label: 'Stats, by day',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click(`${VIEW} button`, 4);
+      await wait(100);
+      await pointAtBoard();
+    },
+  },
+  {
+    id: 'stats-accuracy',
+    label: 'Stats, accuracy',
+    page: 'account',
+    user: true,
+    synced: board({ colorBy: 'accuracy' }),
+    act: pinSquare,
+  },
+  {
+    id: 'stats-accuracy-box',
+    label: 'Stats, accuracy by day',
+    page: 'account',
+    user: true,
+    synced: board({ colorBy: 'accuracy' }),
+    act: async () => {
+      await click(`${VIEW} button`, 4);
+      await wait(100);
+      await pointAtBoard();
+    },
+  },
+  {
+    id: 'stats-one-fret',
+    label: 'Stats, custom shape',
+    page: 'account',
+    user: true,
+    synced: { customBoxes: true },
+    act: async () => {
+      await click('.stats .custom > button');
+      await wait(50);
+      const dot = await find('.stats svg .mean-dot');
+      await hover(dot, dot.closest('svg')!);
+    },
+  },
+  { id: 'stats-one-try', label: 'Stats, one try', page: 'account', synced: { customBoxes: true }, history: 'one', act: pointAtBoard },
+  { id: 'stats-one-try-square', label: 'Stats, one try of a square', page: 'account', history: 'one', act: pinSquare },
+  {
+    id: 'stats-chords',
+    label: 'Stats, Chord Tones',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click(`${VIEW} button`, 1);
+      const dot = await find('.stats .chart .dot');
+      await hover(dot, dot.closest('svg')!);
+    },
+  },
+  {
+    id: 'stats-chords-table',
+    label: 'Stats, Chord Tones table',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click(`${VIEW} button`, 1);
+      await click('.stats .chart + button');
+    },
+  },
+  {
+    id: 'stats-chords-empty',
+    label: 'Stats, no Chord Tones answers',
+    page: 'account',
+    history: 'none',
+    act: () => click(`${VIEW} button`, 1),
+  },
+  {
+    id: 'stats-loading',
+    label: 'Stats, loading',
+    page: 'account',
+    user: true,
+    api: { 'GET /api/stats': 'hang' },
+    act: () => click(`${VIEW} button`, 1),
+  },
+
+  { id: 'login', label: 'Sign in', page: 'login' },
+  { id: 'login-mismatch', label: "Sign in, passwords don't match", page: 'login', act: () => register('password2') },
+  { id: 'account-settings', label: 'Account Settings', page: 'account-settings', user: true },
+  { id: 'account-one-instrument', label: 'Account Settings, one instrument', page: 'account-settings', user: true, synced: { instruments: ['guitar'] } },
+  {
+    id: 'account-locked',
+    label: 'Account Settings, session running',
+    page: 'account-settings',
+    user: true,
+    act: async () => {
+      (await fretboard()).fret.phase = 'running';
+    },
+  },
+  {
+    id: 'account-password',
+    label: 'Update Password',
+    page: 'account-settings',
+    user: true,
+    act: () => click('.setting button:not([aria-pressed]):not(.danger-fill)'),
+  },
+  { id: 'account-password-done', label: 'Update Password, done', page: 'account-settings', user: true, act: changePassword },
+  { id: 'account-reset', label: 'Reset Account', page: 'account-settings', user: true, act: () => click('.setting .danger-fill') },
+];
+
+/** Where error texts show. The preview puts the text there itself, since most can't be brought about here. */
+const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
+  {
+    id: 'error-audio',
+    label: 'Audio error',
+    page: 'fretboard',
+    act: async (error) => {
+      const { audio } = await engine();
+      audio.error = error;
+      audio.status = 'error';
+    },
+  },
+  {
+    id: 'error-login',
+    label: 'Sign in, refused',
+    page: 'login',
+    at: 'POST /api/login',
+    act: async () => {
+      await fill('form:nth-of-type(2) input', 'turtle');
+      await fill('form:nth-of-type(2) input', 'password1', 1);
+      ((await find('form', 1)) as HTMLFormElement).requestSubmit();
+    },
+  },
+  { id: 'error-register', label: 'Register, refused', page: 'login', at: 'POST /api/register', act: () => register('password1') },
+  { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
+  { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 1) },
+  { id: 'error-tallies', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/fretboard/tallies' },
+];
+
+/** The error scene for a text no other scene has, by the code it comes from. */
+export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | null {
+  if (file.startsWith('web/src/lib/audio/')) return 'error-audio';
+  if (file === 'web/src/lib/api.ts') return 'error-login';
+  if (file !== 'worker/index.ts') return null;
+  switch (fn) {
+    case 'register':
+    case 'validateCredentials':
+      return 'error-register';
+    case 'validatePassword':
+    case 'reauthenticate':
+      return 'error-password';
+    case 'requireUser':
+    case 'stats':
+    case 'instrumentParam':
+      return 'error-stats';
+    case 'fretboardTallies':
+      return 'error-tallies';
+    // The page drops these errors, so nobody sees them.
+    case 'sync':
+    case 'putSettings':
+    case 'route':
+      return null;
+    default:
+      return 'error-login';
+  }
+}
+
+export function sceneFor(id: string, error: string): Scene {
+  const scene = SCENES.find((s) => s.id === id);
+  if (scene) return scene;
+  const { at, ...e } = ERROR_SCENES.find((s) => s.id === id)!;
+  return at ? { ...e, api: { [at]: { status: 400, body: { error } } } } : e;
+}
+export const sceneLabel = (id: string) => [...SCENES, ...ERROR_SCENES].find((s) => s.id === id)?.label ?? id;

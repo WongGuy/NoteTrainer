@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f6f7, #17181a);
+  --panel: light-dark(#fff, #1f2124);
+  --line: light-dark(#dcdde0, #33363b);
+  --ink: light-dark(#1b1c1f, #e9eaec);
+  --ink-2: light-dark(#5d616a, #a2a7b0);
+  --fill: light-dark(#eceded, #2b2e33);
+  --accept: light-dark(#1a7f3c, #4cc274);
+  --remove: light-dark(#c02626, #ff7b72);
+  --rewrite: light-dark(#1f5fd0, #7fb0ff);
+  --here: #ff2d95;
+  font: 14px/1.4 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: clip;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--fill);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+input,
+textarea {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+:focus-visible {
+  outline: 2px solid var(--rewrite);
+  outline-offset: 1px;
+}
+code,
+pre {
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+}

@@ -17,6 +17,8 @@ import { ai } from '../../../../shared/ai';
 export interface BrowserDevice {
   deviceId: string;
   label: string;
+  /** False: the browser hides its name, so `label` is only a number. */
+  named: boolean;
 }
 
 /** Audio inputs the browser can see. Asks for microphone permission if labels are hidden. */
@@ -29,7 +31,7 @@ export async function listBrowserInputs(askPermission = false): Promise<BrowserD
   }
   return devices
     .filter((d) => d.deviceId !== 'communications')
-    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ai(`Input ${i + 1}`) }));
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ai(`Input ${i + 1}`), named: !!d.label }));
 }
 
 export class BrowserInput implements AudioInput {

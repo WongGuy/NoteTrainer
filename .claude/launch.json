@@ -24,6 +24,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["app/scripts/e2e-server.mjs"],
       "port": 8788
+    },
+    {
+      "name": "ai-review",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "app", "exec", "--", "vite", "--config", "app/tools/ai-review/vite.config.ts"],
+      "port": 5190
     }
   ]
 }
