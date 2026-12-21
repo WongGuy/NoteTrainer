@@ -31,7 +31,7 @@
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
   import { stringNames } from '../../../shared/instruments';
   import type { ColorBy } from '../../../shared/types';
-  import { HEAT_STEPS, activeTheme, heatOf } from '../lib/themes';
+  import { activeTheme, heatCss, heatFill } from '../lib/themes';
   import { synced } from '../lib/settings.svelte';
 
   let {
@@ -123,39 +123,38 @@
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
   const sy = (s: number) => TOP + (s - 1) * ROW_H;
 
-  // The theme's heat ramp (lib/themes.ts), fast / accurate first.
-  const STEPS = Array.from({ length: HEAT_STEPS }, (_, i) => `var(--heat-${i})`);
-  /** Per step: text on it in the background color (otherwise the text color). */
-  let BG_INK = $derived(heatOf(activeTheme(synced.settings)).bgInk);
+  // The theme's heat gradient (lib/themes.ts): each square at its own point on it.
+  let theme = $derived(activeTheme(synced.settings));
+  /** Fill at `p` (0 worst, 1 best), and whether text on it goes in the background color. */
+  const fillAt = (p: number) => heatFill(theme, p);
   /**
    * A square with fewer than FILL_TRIES tries is filled faintly: its color
    * is only a first guess. Faint fills stay dark enough for white text.
    */
   const FAINT_OPACITY = 0.35;
-  // Average ms per note, upper bounds: 80, 60, 50, 40, 30 and 20 notes per minute.
-  const SPEED_EDGES = [750, 1000, 1200, 1500, 2000, 3000];
-  // Error rate (1 − accuracy), upper bounds: 100%, 95%, 90%, 80%, 70% and 50% accurate.
-  const ERROR_EDGES = [0, 0.05, 0.1, 0.2, 0.3, 0.5];
-  const LEGEND: Record<ColorBy, { labels: string[]; title: string }> = {
-    speed: {
-      labels: ['80 +', '60–80', '50–60', '40–50', '30–40', '20–30', '< 20'],
-      title: 'Notes per minute (last 30 per note)',
-    },
-    accuracy: {
-      labels: ['100%', '≥ 95%', '≥ 90%', '≥ 80%', '≥ 70%', '≥ 50%', '< 50%'],
-      title: 'Accuracy (last 30 per note)',
-    },
+  /**
+   * The legend's ticks, worst to best, evenly spaced along the gradient. A
+   * square sits between the two ticks its value falls between; past the ends
+   * it takes the end color.
+   */
+  const LEGEND: Record<ColorBy, { ticks: number[]; unit: string; title: string }> = {
+    speed: { ticks: [20, 30, 40, 50, 60, 80], unit: '', title: 'Notes per minute (last 30 per note)' },
+    accuracy: { ticks: [50, 70, 80, 90, 95, 100], unit: '%', title: 'Accuracy (last 30 per note)' },
   };
 
-  function bin(v: number, edges: number[]): number {
-    const i = edges.findIndex((e) => v <= e);
-    return i < 0 ? edges.length : i;
+  function place(v: number, ticks: number[]): number {
+    const last = ticks.length - 1;
+    if (v <= ticks[0]) return 0;
+    if (v >= ticks[last]) return 1;
+    const i = ticks.findIndex((t) => v < t) - 1;
+    return (i + (v - ticks[i]) / (ticks[i + 1] - ticks[i])) / last;
   }
 
-  function step(st: CellStats | undefined): number | null {
+  /** The square's point on the gradient, 0 (worst) to 1 (best); null with no tries. */
+  function heatPos(st: CellStats | undefined): number | null {
     if (!st || st.n === 0) return null;
-    if (colorBy === 'accuracy') return bin(st.errorRate, ERROR_EDGES);
-    return st.meanMs == null ? null : bin(st.meanMs, SPEED_EDGES);
+    if (colorBy === 'accuracy') return place(100 * (1 - st.errorRate), LEGEND.accuracy.ticks);
+    return st.meanMs == null ? null : place(60000 / st.meanMs, LEGEND.speed.ticks);
   }
 
   /** Notes per minute from the average time per note, as a whole number. */
@@ -522,9 +521,10 @@
       {#each strings as s}
         {#each fretList as f}
           {@const st = cells[cellKey(s, f)]}
-          {@const k = step(st)}
+          {@const k = heatPos(st)}
+          {@const hf = k != null ? fillAt(k) : null}
           {@const faint = k != null && st.n < FILL_TRIES}
-          {@const dark = k != null && !faint && BG_INK[k]}
+          {@const dark = !!hf && !faint && hf.bgInk}
           {@const cx = fx(f) + fw(f) / 2}
           {@const pad = box && inBox(box, s, f) ? BOX_PAD : CELL_PAD}
           {#if drawSplit(s, f)}
@@ -532,9 +532,10 @@
             <g class="cell split" data-cell={cellKey(s, f)}>
               {#each hv.sides as side, i}
                 {@const hst = spelled[spelledKey(s, f, side.name)]}
-                {@const hk = step(hst)}
+                {@const hk = heatPos(hst)}
+                {@const hhf = hk != null ? fillAt(hk) : null}
                 {@const hfaint = hk != null && hst.n < FILL_TRIES}
-                {@const hdark = hk != null && !hfaint && BG_INK[hk]}
+                {@const hdark = !!hhf && !hfaint && hhf.bgInk}
                 <g
                   class="half"
                   class:faint={hfaint}
@@ -543,7 +544,7 @@
                   {#if hk != null}
                     <g clip-path={pad === CELL_PAD ? 'url(#cell-round)' : undefined}>
                       <rect x={hv.box.x} y={hv.box.y} width={hv.box.w} height={hv.box.h} fill="none" />
-                      <polygon points={side.points} style:fill={STEPS[hk]} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
+                      <polygon points={side.points} style:fill={hhf?.fill} fill-opacity={hfaint ? FAINT_OPACITY : 1} />
                     </g>
                   {/if}
                   {#if names && spelling !== 'natural'}
@@ -566,7 +567,7 @@
                 width={fw(f) - 2 * pad}
                 height={ROW_H - 2 * pad}
                 rx={pad === CELL_PAD ? 4 : 0}
-                style:fill={STEPS[k]}
+                style:fill={hf?.fill}
                 fill-opacity={faint ? FAINT_OPACITY : 1}
               />
             {/if}
@@ -698,18 +699,17 @@
 {#if !still}
 <div class="legend" aria-label={LEGEND[colorBy].title}>
   <span class="legend-title">{LEGEND[colorBy].title}</span>
-  <!-- Worst on the left, best on the right: walk the ramp from its last step back. -->
+  <!-- Worst on the left, best on the right. -->
   <span class="ramp">
-    {#each [...STEPS].reverse() as c, j}
-      {@const i = STEPS.length - 1 - j}
-      <span class="swatch-cell">
-        <span class="swatch" style:background={c}></span>
-        <span class="lab">{LEGEND[colorBy].labels[i]}</span>
-      </span>
-    {/each}
+    <span class="bar" style:background={heatCss(theme.heat, 17)}></span>
+    <span class="ticks">
+      {#each LEGEND[colorBy].ticks as t, i}
+        <span class="lab" style:left="{(100 * i) / (LEGEND[colorBy].ticks.length - 1)}%">{t}{LEGEND[colorBy].unit}</span>
+      {/each}
+    </span>
   </span>
   <span class="swatch-cell none">
-    <span class="swatch faint" style:background={STEPS[3]} style:opacity={FAINT_OPACITY}></span>
+    <span class="swatch faint" style:background={fillAt(0.5).fill} style:opacity={FAINT_OPACITY}></span>
     <span class="lab">&lt;{FILL_TRIES} tries</span>
   </span>
   <span class="swatch-cell none">
@@ -719,8 +719,8 @@
   {#if split}
     <span class="swatch-cell none split-key">
       <svg viewBox="0 0 40 20" class="split-swatch" aria-hidden="true">
-        <polygon points="0,0 12.5,0 25.5,20 0,20" style:fill={STEPS[2]} />
-        <polygon points="15.5,0 40,0 40,20 28.5,20" style:fill={STEPS[5]} />
+        <polygon points="0,0 12.5,0 25.5,20 0,20" style:fill={fillAt(0.7).fill} />
+        <polygon points="15.5,0 40,0 40,20 28.5,20" style:fill={fillAt(0.2).fill} />
       </svg>
       <span class="lab">♯ \♭</span>
     </span>
@@ -971,7 +971,30 @@
   }
   .ramp {
     display: flex;
-    gap: 2px;
+    flex-direction: column;
+    gap: 0.15rem;
+    width: 20rem;
+    max-width: 100%;
+  }
+  .bar {
+    height: 0.7rem;
+    border-radius: 3px;
+  }
+  /* Tick labels under the bar: the ends flush with its edges, the rest centered. */
+  .ticks {
+    position: relative;
+    height: 1.2em;
+  }
+  .ticks .lab {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+  }
+  .ticks .lab:first-child {
+    transform: none;
+  }
+  .ticks .lab:last-child {
+    transform: translateX(-100%);
   }
   .swatch-cell {
     display: flex;
@@ -983,9 +1006,6 @@
     width: 3.2rem;
     height: 0.7rem;
     border-radius: 3px;
-  }
-  .ramp .swatch-cell:first-child .swatch {
-    border-radius: 4px 3px 3px 4px;
   }
   .swatch.faint {
     width: 1.6rem;

@@ -253,12 +253,10 @@ export function hslToHex(h: number, s: number, l: number): string {
 }
 
 // --- Heat ramp -------------------------------------------------------------
-// The fretboard colors squares on a 7-step ramp taken from the theme's heat
+// The fretboard colors each square at its own point on the theme's heat
 // gradient. The presets run from near the background (slow, missed) to the
 // main color (fast, accurate). Two or three colors are blended in OKLab, like
 // CSS color-mix(in oklab); a colormap in sRGB, as matplotlib does.
-
-export const HEAT_STEPS = 7;
 
 /** Each colormap at 17 evenly spaced points of matplotlib's 256, dark to bright. */
 const MAP_STOPS: Record<HeatMap, string[]> = {
@@ -328,13 +326,6 @@ const contrast = (a: string, b: string) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-export interface Heat {
-  /** Fill of each step, fast/accurate first. */
-  fills: string[];
-  /** Per step: text on the fill reads better in the background color than in the text color. */
-  bgInk: boolean[];
-}
-
 /** The gradient's color at `p`, 0 (worst) to 1 (best). */
 export function heatAt(h: HeatGradient, p: number): string {
   const stops = 'map' in h ? MAP_STOPS[h.map] : h.colors;
@@ -349,9 +340,13 @@ export function heatAt(h: HeatGradient, p: number): string {
 export const heatCss = (h: HeatGradient, n = 9) =>
   `linear-gradient(to right, ${Array.from({ length: n }, (_, i) => heatAt(h, i / (n - 1))).join(', ')})`;
 
-export function heatOf(t: Theme): Heat {
-  const fills = Array.from({ length: HEAT_STEPS }, (_, i) => heatAt(t.heat, 1 - i / (HEAT_STEPS - 1)));
-  return { fills, bgInk: fills.map((f) => contrast(f, t.bg) > contrast(f, t.text)) };
+/**
+ * A square's fill at `p` (0 worst, 1 best) on the theme's heat gradient, and
+ * whether text on it reads better in the background color than in the text color.
+ */
+export function heatFill(t: Theme, p: number): { fill: string; bgInk: boolean } {
+  const fill = heatAt(t.heat, p);
+  return { fill, bgInk: contrast(fill, t.bg) > contrast(fill, t.text) };
 }
 
 // --- Applying a theme ------------------------------------------------------
@@ -384,7 +379,6 @@ export function applyTheme(t: Theme) {
     // Fainter than sub text. Precomputed: canvas code reads it as a plain color.
     '--faint-color': faintOf(t),
   };
-  heatOf(t).fills.forEach((f, i) => (vars[`--heat-${i}`] = f));
   for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
   root.setProperty('color-scheme', t.light ? 'light' : 'dark');
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t.light ? 'light' : 'dark');

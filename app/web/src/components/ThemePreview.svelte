@@ -19,7 +19,7 @@
   /** Growing the box to fret 5 would repeat C4 (G string, fret 5; B string, fret 1). */
   const still = { block: { want: { ...box, hiFret: 5 }, move: false } };
   const flash = { key: cellKey(4, 3), seq: 1 };
-  // Mean ms per note and error rate for each heat step, best first.
+  // Mean ms per note and error rate for each level, best first (spread along the heat gradient).
   const MS = [680, 860, 1090, 1330, 1710, 2400, 4000];
   const ERR = [0, 0.03, 0.08, 0.15, 0.25, 0.4, 0.6];
   /** Heat step per square ("string:fret"), every step somewhere; few tries on some. */
