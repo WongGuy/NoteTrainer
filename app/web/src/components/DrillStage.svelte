@@ -107,7 +107,9 @@
             <span class="start-label">{startLabel}</span>
             <span class="start-help"
               >Click, ⎵, or <span class="arp-notes"
-                >{#each arp.notes as n, i}<span class:done={arpPlayed[i]}>{n}</span>{/each}</span
+                >{#each arp.notes as n, i}<span class:done={arpPlayed[i]}
+                    >{i === arp.notes.length - 1 ? n[0].toLowerCase() + n.slice(1) : n}</span
+                  >{/each}</span
               ></span
             >
           </button>

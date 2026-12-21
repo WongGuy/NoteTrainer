@@ -16,7 +16,7 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await page.getByRole('group', { name: 'Box shape' }).getByRole('button', { name: 'Custom' }).click();
 
-  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
+  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'c']);
   const base = 48; // C3
   const g = await guitar();
   try {
@@ -52,7 +52,7 @@ test('playing a C arpeggio (C E G C) starts a fretboard round', async ({ page })
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
     await expect(page.locator('.results').getByText('ended early')).toBeVisible();
-    await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
+    await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'c']);
     for (const m of [base + 12, base + 7, base, base + 4]) await g.pluck(m);
     await expect(page.locator('.item.current .root')).toBeVisible();
     await expect(page.getByRole('timer')).toContainText(/[01]:\d\d/);
@@ -80,7 +80,7 @@ test('on a freshly loaded page, audio waits for Start Audio, then stays on acros
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
-  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
+  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'c']);
 
   const base = 48; // C3
   const g = await guitar();

@@ -88,7 +88,7 @@ test('playing a C arpeggio (C E G C) starts the drill', async ({ page }) => {
   await useHelper(page);
   await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
 
-  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'C']);
+  await expect(page.locator('.arp-notes > span')).toHaveText(['C', 'E', 'G', 'c']);
   const base = 48; // C3
   const g = await guitar();
   try {
