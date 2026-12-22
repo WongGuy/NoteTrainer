@@ -4,7 +4,6 @@
   // the colors it reaches from the current one.
   import { untrack } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { ai } from '../../../shared/ai';
   import { hexToHsl, hexToRgb, hslToHex, parseHex, rgbToHex, type Hsl, type Rgb255 } from '../lib/themes';
   import { local, setColorModel, type ColorModel } from '../lib/settings.svelte';
 
@@ -87,8 +86,8 @@
   const CHANNELS: Record<ColorModel, Channel[]> = {
     hsl: [
       {
-        short: ai('H'),
-        name: ai('Hue'),
+        short: 'H',
+        name: 'Hue',
         max: 360,
         unit: '°',
         get: () => hsl[0],
@@ -96,8 +95,8 @@
         track: () => stops(7, (t) => `hsl(${t * 360} ${hsl[1]}% ${hsl[2]}%)`),
       },
       {
-        short: ai('S'),
-        name: ai('Saturation'),
+        short: 'S',
+        name: 'Saturation',
         max: 100,
         unit: '%',
         get: () => hsl[1],
@@ -105,8 +104,8 @@
         track: () => stops(2, (t) => `hsl(${hsl[0]} ${t * 100}% ${hsl[2]}%)`),
       },
       {
-        short: ai('L'),
-        name: ai('Lightness'),
+        short: 'L',
+        name: 'Lightness',
         max: 100,
         unit: '%',
         get: () => hsl[2],
@@ -115,14 +114,14 @@
       },
     ],
     rgb: [
-      { short: ai('R'), name: ai('Red'), max: 255, unit: '', get: () => rgb[0], set: (v) => setRgb(0, v), track: () => rgbTrack(0) },
-      { short: ai('G'), name: ai('Green'), max: 255, unit: '', get: () => rgb[1], set: (v) => setRgb(1, v), track: () => rgbTrack(1) },
-      { short: ai('B'), name: ai('Blue'), max: 255, unit: '', get: () => rgb[2], set: (v) => setRgb(2, v), track: () => rgbTrack(2) },
+      { short: 'R', name: 'Red', max: 255, unit: '', get: () => rgb[0], set: (v) => setRgb(0, v), track: () => rgbTrack(0) },
+      { short: 'G', name: 'Green', max: 255, unit: '', get: () => rgb[1], set: (v) => setRgb(1, v), track: () => rgbTrack(1) },
+      { short: 'B', name: 'Blue', max: 255, unit: '', get: () => rgb[2], set: (v) => setRgb(2, v), track: () => rgbTrack(2) },
     ],
   };
   const MODELS: { id: ColorModel; label: string }[] = [
-    { id: 'hsl', label: ai('HSL') },
-    { id: 'rgb', label: ai('RGB') },
+    { id: 'hsl', label: 'HSL' },
+    { id: 'rgb', label: 'RGB' },
   ];
 </script>
 
@@ -156,7 +155,7 @@
           value={value}
           maxlength="7"
           spellcheck="false"
-          aria-label={ai(`${label} hex`)}
+          aria-label={`${label} hex`}
           oninput={(e) => {
             // Live only for a whole 6-digit code: "#abc" mid-typing isn't meant as #aabbcc.
             const t = e.currentTarget.value.trim();

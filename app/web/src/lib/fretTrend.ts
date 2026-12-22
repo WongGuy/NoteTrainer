@@ -55,7 +55,7 @@ export function latestBoxStats(tallies: FretTally[], box: FretBox, colorBy: Colo
 }
 
 export const boxName = (b: FretBox) => {
-  const frets = b.loFret === b.hiFret ? ai(`fret ${b.loFret}`) : ai(`frets ${b.loFret}–${b.hiFret}`);
+  const frets = b.loFret === b.hiFret ? `fret ${b.loFret}` : `frets ${b.loFret}–${b.hiFret}`;
   return b.loString === b.hiString
     ? ai(`String ${b.loString} · ${frets}`)
     : ai(`Strings ${b.loString}–${b.hiString} · ${frets}`);

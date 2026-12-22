@@ -12,7 +12,6 @@ import {
   type MeterReading,
   type ScopeChunk,
 } from './types';
-import { ai } from '../../../../shared/ai';
 
 export interface BrowserDevice {
   deviceId: string;
@@ -31,7 +30,7 @@ export async function listBrowserInputs(askPermission = false): Promise<BrowserD
   }
   return devices
     .filter((d) => d.deviceId !== 'communications')
-    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || ai(`Input ${i + 1}`), named: !!d.label }));
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Input ${i + 1}`, named: !!d.label }));
 }
 
 export class BrowserInput implements AudioInput {

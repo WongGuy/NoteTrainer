@@ -67,7 +67,7 @@ impl Default for Params {
             min_freq_hz: 70.0,
             max_freq_hz: 1400.0,
             gate_db: -60.0,
-            onset_db: 5.0,
+            onset_db: 7.0,
             onset_bands: 1.0,
             onset_fast_ms: 2.0,
             onset_slow_ms: 40.0,

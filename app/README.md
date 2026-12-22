@@ -161,6 +161,9 @@ clicking a text in the preview selects it.
 
 - Decisions are kept in `tools/ai-review/decisions.json` (not in git) until applied.
 - **Apply** edits the source: accepted and rewritten texts lose their `ai()`.
+- **Concerns** lists texts Claude found something wrong with, marked with `ai()` or
+  not, each with the problem and a suggestion. They come from
+  `tools/ai-review/concerns.json` (not in git), and go once decided and applied.
 - **Copy Removals** copies the removed texts as a request for Claude, since the
   element around a text often goes with it.
 - Tests that look for a rewritten text (`tests/e2e`) need the new wording.

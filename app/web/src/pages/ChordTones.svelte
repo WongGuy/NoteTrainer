@@ -35,24 +35,24 @@
   />
 
   <div class="session">
-    <div class="tile"><span class="v num">{practice.correct}</span><span class="k">{ai('Correct')}</span></div>
-    <div class="tile"><span class="v num">{practice.wrong}</span><span class="k">{ai('Wrong')}</span></div>
-    <div class="tile"><span class="v num">{accuracy == null ? '–' : `${accuracy}%`}</span><span class="k">{ai('Accuracy')}</span></div>
-    <div class="tile"><span class="v num">{secs(practice.medianMs)}</span><span class="k">{ai('Median s')}</span></div>
-    <div class="tile"><span class="v num">{secs(practice.lastMs)}</span><span class="k">{ai('Last s')}</span></div>
+    <div class="tile"><span class="v num">{practice.correct}</span><span class="k">Correct</span></div>
+    <div class="tile"><span class="v num">{practice.wrong}</span><span class="k">Wrong</span></div>
+    <div class="tile"><span class="v num">{accuracy == null ? '–' : `${accuracy}%`}</span><span class="k">Accuracy</span></div>
+    <div class="tile"><span class="v num">{secs(practice.medianMs)}</span><span class="k">Median (s)</span></div>
+    <div class="tile"><span class="v num">{secs(practice.lastMs)}</span><span class="k">Last (s)</span></div>
     <button class="ghost" onclick={() => chords.resetSession()}>{ai('Reset session')}</button>
     {#if !account.user && !account.checking}
       <span class="guest-note muted"
-        >{ai('Guest: stats last until you close this tab.')} <a href="#/login">{ai('Sign in')}</a> {ai('to keep them.')}</span
+        >{ai('Guest: stats last until you close this tab.')} <a href="#/login">Sign in</a> {ai('to keep them.')}</span
       >
     {/if}
   </div>
 
   <div class="pickers">
-    <section class="panel" aria-label={ai('Roots')}>
+    <section class="panel" aria-label="Roots">
       <RootsPicker roots={drill.roots} onChange={(roots) => setDrill({ ...drill, roots })} />
     </section>
-    <section class="panel" aria-label={ai('Tones')}>
+    <section class="panel" aria-label="Tones">
       <TonesPicker
         intervals={drill.intervals}
         order={drill.order ?? 'ascending'}

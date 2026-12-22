@@ -1,7 +1,6 @@
 <script lang="ts">
   // Guitar | Bass. Shown only to users who play both. One choice for the whole
   // app: switching here switches the input, detection settings, drills and stats.
-  import { ai } from '../../../shared/ai';
   import { INSTRUMENT_IDS } from '../../../shared/instruments';
   import { bothInstruments, instrument, setInstrument } from '../lib/settings.svelte';
   import { fret } from '../lib/fretboard.svelte';
@@ -11,7 +10,7 @@
 </script>
 
 {#if bothInstruments()}
-  <span class="seg" role="group" aria-label={ai('Instrument')} title={locked ? ai('Locked until fretboard session is ended') : undefined}>
+  <span class="seg" role="group" aria-label="Instrument" title={locked ? 'Locked until fretboard session is ended' : undefined}>
     {#each INSTRUMENT_IDS as id}
       <button class:sel={instrument() === id} aria-pressed={instrument() === id} disabled={locked} onclick={() => setInstrument(id)}
         >{INSTRUMENT_LABEL[id]}</button

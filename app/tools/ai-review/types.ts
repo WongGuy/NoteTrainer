@@ -3,7 +3,18 @@
 /** A piece of an ai() text: plain text, or a value put into it (`${...}`). */
 export type Part = { text: string } | { name: string; code: string };
 
-/** One ai() call in the source. */
+/** What Claude found wrong with a text, marked with ai() or not. Kept in concerns.json. */
+export interface Concern {
+  /** Path from app/. */
+  file: string;
+  /** The whole text as the source has it now, with its values as {names}. */
+  text: string;
+  problem: string;
+  /** Better wording, with the same {names}. */
+  suggestion?: string;
+}
+
+/** A text to review: an ai() call in the source, or a plain text with a concern. */
 export interface Item {
   /** Stays the same while the text and its line do (see scan.ts). */
   id: string;
@@ -20,6 +31,7 @@ export interface Item {
   fn: string | null;
   /** How many calls have the same file, line text and argument (told apart by order only). */
   twins: number;
+  concern: Pick<Concern, 'problem' | 'suggestion'> | null;
   /** The source around it; `at` is the index of its line. */
   context: { from: number; lines: string[]; at: number };
 }

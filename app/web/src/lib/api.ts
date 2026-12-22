@@ -1,6 +1,5 @@
 // Tiny JSON client for the Worker API.
 
-import { ai } from '../../../shared/ai';
 
 export class ApiError extends Error {
   constructor(
@@ -22,9 +21,9 @@ export async function api<T>(method: string, path: string, body?: unknown, keepa
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, ai('Cannot reach the server'));
+    throw new ApiError(0, 'Cannot reach the server.');
   }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? ai(`Request failed (${res.status})`));
+  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`);
   return data;
 }

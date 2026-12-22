@@ -9,6 +9,7 @@
   --accept: light-dark(#1a7f3c, #4cc274);
   --remove: light-dark(#c02626, #ff7b72);
   --rewrite: light-dark(#1f5fd0, #7fb0ff);
+  --concern: light-dark(#a35a00, #f0b14a);
   --here: #ff2d95;
   font: 14px/1.4 system-ui, sans-serif;
   background: var(--bg);

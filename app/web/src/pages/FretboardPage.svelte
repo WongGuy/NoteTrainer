@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ai } from '../../../shared/ai';
   import { onMount, untrack } from 'svelte';
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
@@ -43,7 +42,7 @@
     flat: 'Accidentals as flats',
     sharp: 'Accidentals as sharps',
   };
-  const GOAL_LABEL: Record<RoundGoal, string> = { time: ai('Time'), notes: ai('Notes'), endless: 'Endless' };
+  const GOAL_LABEL: Record<RoundGoal, string> = { time: 'Time', notes: 'Notes', endless: 'Endless' };
 
   let cfg = $derived(drillSettings().fretboard);
   let inst = $derived(instrument());
@@ -113,7 +112,7 @@
       {#if fret.phase !== 'running'}
         <div class="top">
           <span class="left">
-          <span class="seg" role="group" aria-label={ai('Box shape')}>
+          <span class="seg" role="group" aria-label="Box shape">
             {#each shapes as sh}
               <button class:sel={shape === sh} aria-pressed={shape === sh} onclick={() => setBoxShape(sh)}>{SHAPE_LABEL[sh]}</button>
             {/each}
@@ -130,7 +129,7 @@
             {/each}
           </span>
           </span>
-          <span class="seg mid" role="group" aria-label={ai('Session ends by')}>
+          <span class="seg mid" role="group" aria-label="Session ends by">
             {#each ROUND_GOALS as g}
               <button class:sel={next.goal === g} aria-pressed={next.goal === g} onclick={() => setFretboard({ goal: g })}
                 >{GOAL_LABEL[g]}</button
@@ -146,7 +145,7 @@
               {/each}
             </span>
           {:else if next.goal === 'notes'}
-            <span class="seg right" role="group" aria-label={ai('Session length in notes')}>
+            <span class="seg right" role="group" aria-label="Session length in notes">
               {#each NOTE_COUNTS as n}
                 <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => setFretboard({ notes: n })}
                   >{n}</button
@@ -179,7 +178,7 @@
     {/snippet}
   </DrillStage>
 
-  <section class="panel board-panel" aria-label={ai('Fretboard')}>
+  <section class="panel board-panel" aria-label="Fretboard">
     <div class="head">
       <div class="controls">
         <label class="group" title={inRound ? 'Fretboard box is locked until session is ended' : ''}>

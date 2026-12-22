@@ -38,7 +38,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
   const outbox = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('nt.outbox')));
   expect(outbox).toEqual([]);
   await page.goto('/#/account');
-  await expect(page.getByText(/Guest stats:/)).toBeVisible();
+  await expect(page.getByText(/Guest Mode:/)).toBeVisible();
   await chordStats(page);
   const n = (await tile(page, 'Answered').textContent())!.trim();
   expect(Number(n)).toBeGreaterThanOrEqual(2);
@@ -51,7 +51,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
   // ...a new tab (a new browser session for the page) starts from nothing.
   const fresh = await page.context().newPage();
   await fresh.goto('/#/stats'); // old address of the stats page
-  await expect(fresh.getByText(/Guest stats:/)).toBeVisible();
+  await expect(fresh.getByText(/Guest Mode:/)).toBeVisible();
   await chordStats(fresh);
   await expect(tile(fresh, 'Answered')).toHaveText('0');
   await fresh.close();

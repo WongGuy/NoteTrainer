@@ -6,7 +6,7 @@ import { errorScene, SCENES } from '../preview/scenes';
 import type { Change, Review } from '../preview/runtime';
 import { partsOf, type Action, type ApplyResult, type Decision, type Item, type State } from '../types';
 
-export type Filter = 'todo' | 'all' | Action;
+export type Filter = 'concern' | 'todo' | 'all' | Action;
 
 const PLACES = 'ai-review.places';
 const SAME = 'ai-review.same';
@@ -47,10 +47,15 @@ function take(s: State) {
   st.problems = s.problems;
   decisions.clear();
   for (const [id, d] of Object.entries(s.decisions)) decisions.set(id, d);
+  if (st.filter === 'concern' && !s.items.some((i) => i.concern)) st.filter = 'todo';
   if (!s.items.some((i) => i.id === st.id)) st.id = (visible()[0] ?? s.items[0])?.id ?? '';
 }
 
-export const load = async () => take(await call<State>('GET', 'state'));
+export const load = async () => {
+  const s = await call<State>('GET', 'state');
+  if (s.items.some((i) => i.concern)) st.filter = 'concern';
+  take(s);
+};
 
 /** Keep the decisions on disk; several changes at once go together. */
 let unsaved: Record<string, Decision | null> = {};
@@ -75,6 +80,7 @@ export const twinsOf = (item: Item) => st.items.filter((i) => i !== item && i.te
 
 export function matches(item: Item, filter: Filter): boolean {
   const d = decisions.get(item.id)?.action;
+  if (filter === 'concern') return !!item.concern;
   return filter === 'all' || (filter === 'todo' ? !d : d === filter);
 }
 export function visible(): Item[] {
@@ -148,7 +154,7 @@ export async function apply() {
 export function removals(): string {
   const list = st.items.filter((i) => decisions.get(i.id)?.action === 'remove');
   return [
-    ai('Remove these AI-written texts from app/, plus anything that only existed to show them (elements, props, unused code). Leave everything else as it is.'),
+    ai('Remove these texts from app/, plus anything that only existed to show them (elements, props, unused code). Leave everything else as it is.'),
     '',
     ...list.map((i) => `- ${i.file}:${i.line} ${i.attr ? `(${i.attr}) ` : ''}${JSON.stringify(i.text)}`),
   ].join('\n');

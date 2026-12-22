@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The text, its three choices, and the code it is in.
+  // The text, what is wrong with it if anything, its choices, and the code it is in.
   import { ai } from '../../../shared/ai';
-  import { partsOf, type Action, type Item } from '../types';
+  import { partsOf, type Item } from '../types';
   import { decide, decisions, move, nextUndecided, setSame, st, twinsOf } from './state.svelte';
 
   let { item }: { item: Item } = $props();
@@ -17,14 +17,34 @@
     partsOf(draft, item) ? '' : (draft.match(/\{[^{}]*\}/g) ?? []).find((n) => !values.some((v) => `{${v.name}}` === n)),
   );
 
-  function choose(action: Action) {
+  let suggestion = $derived(item.concern?.suggestion && partsOf(item.concern.suggestion, item) ? item.concern.suggestion : null);
+  let suggested = $derived(suggestion != null && decision?.text === suggestion);
+
+  type Choice = 'suggestion' | 'accept' | 'remove' | 'rewrite';
+  let choices = $derived<[Choice, string, string][]>([
+    ...(suggestion ? [['suggestion', ai('Use Suggestion'), 'S'] as [Choice, string, string]] : []),
+    item.concern ? ['accept', ai('Keep'), 'K'] : ['accept', ai('Accept'), 'A'],
+    ['remove', ai('Remove'), 'R'],
+    ['rewrite', ai('Rewrite'), 'W'],
+  ]);
+  const isPressed = (c: Choice) => (c === 'suggestion' ? suggested : decision?.action === c && !(c === 'rewrite' && suggested));
+
+  function choose(action: Choice) {
+    if (action === 'suggestion') {
+      // Stays on this text, so the preview can show it.
+      draft = suggested ? item.text : suggestion!;
+      typed();
+      return;
+    }
     if (action === 'rewrite') {
+      if (!item.parts) return;
       field?.focus();
       field?.select();
       return;
     }
     if (decision?.action === action) return decide(item, null);
     decide(item, action);
+    draft = item.text;
     nextUndecided();
   }
 
@@ -47,9 +67,7 @@
   function onKey(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest('input:not([type=checkbox]), textarea, select'))) return;
     const keys: Record<string, () => void> = {
-      a: () => choose('accept'),
-      r: () => choose('remove'),
-      w: () => item.parts && choose('rewrite'),
+      ...Object.fromEntries(choices.map(([c, , key]) => [key.toLowerCase(), () => choose(c)])),
       ArrowDown: () => move(1),
       ArrowUp: () => move(-1),
     };
@@ -64,8 +82,14 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="decide">
+<div class="decide" class:tall={item.concern}>
   <div class="main">
+    {#if item.concern}
+      <dl class="concern">
+        <dt>{ai('Problem')}</dt><dd>{item.concern.problem}</dd>
+        {#if suggestion}<dt>{ai('Suggestion')}</dt><dd>{suggestion}</dd>{/if}
+      </dl>
+    {/if}
     <textarea
       bind:this={field}
       bind:value={draft}
@@ -82,10 +106,10 @@
       </dl>
     {/if}
     <div class="choices">
-      {#each [['accept', ai('Accept'), 'A'], ['remove', ai('Remove'), 'R'], ['rewrite', ai('Rewrite'), 'W']] as const as [action, label, key]}
+      {#each choices as [action, label, key] (action)}
         <button
           class={action}
-          aria-pressed={decision?.action === action}
+          aria-pressed={isPressed(action)}
           disabled={action === 'rewrite' && !item.parts}
           onclick={() => choose(action)}
         >
@@ -111,6 +135,21 @@
     gap: 1rem;
     /* The same for every text, so the preview above keeps its size. */
     height: 13.5rem;
+  }
+  .tall {
+    height: 18rem;
+  }
+  .tall pre {
+    max-height: 15rem;
+  }
+  .concern {
+    padding: 0.5rem 0.7rem;
+    border-left: 3px solid var(--concern);
+    border-radius: 6px;
+    background: var(--panel);
+  }
+  .concern dd {
+    color: var(--ink);
   }
   .main {
     display: grid;
@@ -155,7 +194,8 @@
   .remove {
     --c: var(--remove);
   }
-  .rewrite {
+  .rewrite,
+  .choices .suggestion {
     --c: var(--rewrite);
   }
   label {

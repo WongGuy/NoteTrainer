@@ -26,10 +26,10 @@
   import type { FretTalliesResponse, FretTally, StatsGroup, StatsRange, StatsResponse, TallyBy } from '../../../shared/types';
 
   const RANGES: { id: StatsRange; label: string }[] = [
-    { id: 'today', label: ai('Today') },
-    { id: '7d', label: ai('7 days') },
-    { id: '30d', label: ai('30 days') },
-    { id: 'all', label: ai('All time') },
+    { id: 'today', label: 'Today' },
+    { id: '7d', label: '7 days' },
+    { id: '30d', label: '30 days' },
+    { id: 'all', label: 'All time' },
   ];
 
   // Piano-style layout: naturals, and black-key columns holding the sharp and the flat.
@@ -223,24 +223,24 @@
   {#if !account.user && !account.checking}
     <div class="panel guest">
       <span>
-        <strong>{ai('Guest stats:')}</strong>
+        <strong>Guest Mode:</strong>
         <span class="muted"
-          >{ai("only this browser session's answers, wiped when you close the tab. Sign in to keep your history.")}</span
+          >Stats shown do not persist. Sign in to save history.</span
         >
       </span>
-      <a class="button primary" href="#/login">{ai('Sign in')}</a>
+      <a class="button primary" href="#/login">Sign in</a>
     </div>
   {/if}
   <div class="pickers">
     <span class="filters">
-      <span class="seg" role="group" aria-label={ai('Stats for')}>
+      <span class="seg" role="group" aria-label="Stats for">
         {#each VIEWS as v}
           <button class:sel={shown.view === v.id} aria-pressed={shown.view === v.id} onclick={() => (shown.view = v.id)}
             >{v.label}</button
           >
         {/each}
       </span>
-      <span class="seg" role="group" aria-label={ai('Time range')}>
+      <span class="seg" role="group" aria-label="Time range">
         {#each RANGES as r}
           <button class:sel={range === r.id} aria-pressed={range === r.id} onclick={() => (range = r.id)}>{r.label}</button>
         {/each}
@@ -249,25 +249,25 @@
     {#if shown.view === 'chords'}
       {#if loading || error}
         <span class="filters">
-          {#if loading}<span class="muted">{ai('Loading…')}</span>{/if}
+          {#if loading}<span class="muted">Loading…</span>{/if}
           {#if error}<span class="error">{error}</span>{/if}
         </span>
       {/if}
     {:else}
       <span class="filters">
-        <span class="seg" role="group" aria-label={ai('Color the squares by')}>
+        <span class="seg" role="group" aria-label="Color the heatmap by">
           {#each COLOR_BY as c}
             <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
               >{COLOR_LABEL[c]}</button
             >
           {/each}
         </span>
-        <span class="seg" role="group" aria-label={ai('Box shape')}>
+        <span class="seg" role="group" aria-label="Box shape">
           {#each PRESETS as sh}
             <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
           {/each}
           {#if customOn}
-          <span class="custom" title={customSizes.length ? undefined : ai('No custom shapes played yet')}>
+          <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
             <button
               class:sel={isCustom}
               aria-pressed={isCustom}
@@ -275,7 +275,7 @@
               onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
             >
             {#if customSizes.length}
-              <span class="menu" role="group" aria-label={ai('Custom shapes played')}>
+              <span class="menu" role="group" aria-label="Custom shapes played">
                 {#each customSizes as sz}
                   <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
                 {/each}

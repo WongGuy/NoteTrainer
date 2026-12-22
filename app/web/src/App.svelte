@@ -8,7 +8,6 @@
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
-  import { ai } from '../../shared/ai';
   import Login from './pages/Login.svelte';
   import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
@@ -178,15 +177,15 @@
             <div class="menu-panel">
               <a class="menu-item" href="#/account" class:active={route === 'account'}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2v16h16v2H3zm17.3 3.3 1.4 1.4-6.2 6.2-3.5-3.5-3.8 3.8-1.4-1.4 5.2-5.2 3.5 3.5z" /></svg>
-                {ai('User Stats')}
+                User Stats
               </a>
               <a class="menu-item" href="#/account-settings" class:active={route === 'account-settings'}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.9 2l.5 2.6a8 8 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a8 8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a8 8 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a8 8 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a8 8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a8 8 0 0 1 1.9-1.1l.5-2.6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
-                {ai('Account Settings')}
+                Account Settings
               </a>
               <button class="menu-item" onclick={logout}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9v-2H5V5h9z" /><path d="M16 7l5 5-5 5v-3.5H9v-3h7z" /></svg>
-                {ai('Sign Out')}
+                Sign Out
               </button>
             </div>
           </div>

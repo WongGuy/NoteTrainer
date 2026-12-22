@@ -16,9 +16,9 @@
   } = $props();
 
   const ORDER_LABELS: Record<ToneOrder, string> = {
-    ascending: ai('Ascending'),
-    descending: ai('Descending'),
-    random: ai('Random'),
+    ascending: 'Ascending',
+    descending: 'Descending',
+    random: 'Random',
   };
 
   const CHORDS: { label: string; tones: string[] }[] = [

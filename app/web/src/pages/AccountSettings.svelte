@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ai } from '../../../shared/ai';
   // Account settings, after Monkeytype's: each change re-asks for the password
   // in a popup.
   import { api } from '../lib/api';
@@ -71,13 +70,13 @@
 </script>
 
 <div class="account-settings">
-  <SettingRow title={ai('Instruments')}>
+  <SettingRow title="Instruments">
     {#snippet inputs()}
-      <div class="opts" role="group" aria-label={ai('Instruments')} title={locked ? ai('Locked until fretboard session is ended') : undefined}>
+      <div class="opts" role="group" aria-label="Instruments" title={locked ? 'Locked until fretboard session is ended' : undefined}>
         {#each INSTRUMENT_IDS as id}
           {@const on = played().includes(id)}
           {@const last = on && played().length === 1}
-          <button aria-pressed={on} disabled={locked || last} title={last ? ai('At least one instrument') : undefined} onclick={() => toggleInstrument(id)}
+          <button aria-pressed={on} disabled={locked || last} title={last ? 'Cannot deselect both instruments' : undefined} onclick={() => toggleInstrument(id)}
             >{INSTRUMENT_LABEL[id]}</button
           >
         {/each}
@@ -85,40 +84,40 @@
     {/snippet}
   </SettingRow>
 
-  <SettingRow title={ai('Update Password')}>
+  <SettingRow title="Update Password">
     {#snippet description()}
-      {#if pw.done}<span class="done">{ai('Password updated.')}</span>{/if}
+      {#if pw.done}<span class="done">Password updated.</span>{/if}
     {/snippet}
     {#snippet inputs()}
-      <button onclick={openPassword}>{ai('Update Password')}</button>
+      <button onclick={openPassword}>Update Password</button>
     {/snippet}
   </SettingRow>
 
-  <SettingRow title={ai('Reset Account')}>
+  <SettingRow title="Reset Account">
     {#snippet description()}
-      {ai('Deletes all stats and settings.')}
-      <span class="error">{ai("Can't be undone.")}</span>
+      Deletes all stats and settings.
+      <span class="error">Can't be undone.</span>
     {/snippet}
     {#snippet inputs()}
-      <button class="danger-fill" onclick={openReset}>{ai('Reset Account')}</button>
+      <button class="danger-fill" onclick={openReset}>Reset Account</button>
     {/snippet}
   </SettingRow>
 </div>
 
-<Modal bind:open={pw.open} title={ai('Update Password')}>
+<Modal bind:open={pw.open} title="Update Password">
   <form onsubmit={updatePassword}>
     <input type="text" autocomplete="username" value={account.user} hidden readonly />
     <input
-      aria-label={ai('Current password')}
-      placeholder={ai('current password')}
+      aria-label="Current password"
+      placeholder="current password"
       type="password"
       autocomplete="current-password"
       bind:value={pw.current}
       required
     />
     <input
-      aria-label={ai('New password')}
-      placeholder={ai('new password')}
+      aria-label="New password"
+      placeholder="new password"
       type="password"
       autocomplete="new-password"
       bind:value={pw.password}
@@ -126,8 +125,8 @@
       minlength="8"
     />
     <input
-      aria-label={ai('Confirm new password')}
-      placeholder={ai('confirm new password')}
+      aria-label="Confirm new password"
+      placeholder="confirm new password"
       type="password"
       autocomplete="new-password"
       bind:value={pw.verify}
@@ -135,23 +134,23 @@
       minlength="8"
     />
     {#if pw.error}<p class="error" role="alert">{pw.error}</p>{/if}
-    <button disabled={pw.busy}>{ai('Update')}</button>
+    <button disabled={pw.busy}>Update</button>
   </form>
 </Modal>
 
-<Modal bind:open={reset.open} title={ai('Reset Account')}>
+<Modal bind:open={reset.open} title="Reset Account">
   <form onsubmit={resetAccount}>
     <input type="text" autocomplete="username" value={account.user} hidden readonly />
     <input
-      aria-label={ai('Password')}
-      placeholder={ai('password')}
+      aria-label="Password"
+      placeholder="password"
       type="password"
       autocomplete="current-password"
       bind:value={reset.password}
       required
     />
     {#if reset.error}<p class="error" role="alert">{reset.error}</p>{/if}
-    <button class="danger-fill" disabled={reset.busy}>{ai('Reset')}</button>
+    <button class="danger-fill" disabled={reset.busy}>Reset</button>
   </form>
 </Modal>
 

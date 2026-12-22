@@ -270,11 +270,11 @@
       role="img"
       aria-label={colorBy === 'speed'
         ? sessions
-          ? ai('Notes per minute per box, per session')
-          : ai('Notes per minute per box, per day')
+          ? 'Notes per minute per box, per session'
+          : 'Notes per minute per box, per day'
         : sessions
-          ? ai('Accuracy per box, per session')
-          : ai('Accuracy per box, per day')}
+          ? 'Accuracy per box, per session'
+          : 'Accuracy per box, per day'}
       onpointermove={onMove}
       onpointerleave={leave}
       onclick={onClick}
@@ -347,8 +347,8 @@
         <strong>{squareName(squareTip.d)}</strong>
         <span class="muted">{ai(`String ${squareTip.d.string} · fret ${squareTip.d.fret}`)}</span>
         <span class="num"
-          >{colorBy === 'speed' ? ai(`${fmt(squareTip.v)} notes/min`) : ai(`${fmt(squareTip.v)} accuracy`)} · {squareTip.d.n}
-          {squareTip.d.n === 1 ? ai('try') : ai('tries')}</span
+          >{colorBy === 'speed' ? `${fmt(squareTip.v)} notes/min` : `${fmt(squareTip.v)} accuracy`} · {squareTip.d.n}
+          {squareTip.d.n === 1 ? 'try' : 'tries'}</span
         >
         <span class="muted num">{when(squareTip.d)}</span>
       </div>

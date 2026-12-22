@@ -8,7 +8,6 @@
   // sharp's stats on the left, the flat's on the right.
   import type { Snippet } from 'svelte';
   import { NO_TRIES } from '../lib/labels';
-  import { ai } from '../../../shared/ai';
   import {
     STANDARD_TUNING,
     FILL_TRIES,
@@ -639,7 +638,7 @@
       role="button"
       tabindex={locked ? -1 : 0}
       aria-roledescription="practice box"
-      aria-label={`Practice box: ${box.loFret === box.hiFret ? `fret ${box.loFret}` : `frets ${box.loFret} to ${box.hiFret}`}, strings ${box.loString} to ${box.hiString}, ${noteCount} notes.${locked ? '' : resizable ? ' Arrow keys move it; Shift and arrow keys resize it.' : ai(' Arrow keys move it.')}`}
+      aria-label={`Practice box: ${box.loFret === box.hiFret ? `fret ${box.loFret}` : `frets ${box.loFret} to ${box.hiFret}`}, strings ${box.loString} to ${box.hiString}, ${noteCount} notes.${locked ? '' : resizable ? ' Arrow keys move it; Shift and arrow keys resize it.' : ' Arrow keys move it.'}`}
       onkeydown={onKey}
       onpointerdown={(e) => {
         const h = (e.target as Element).getAttribute('data-h') as Handle | null;

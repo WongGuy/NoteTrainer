@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ai } from '../../../shared/ai';
   import { onMount, untrack } from 'svelte';
   import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
   import { currentInput, synced } from '../lib/settings.svelte';
@@ -57,7 +56,7 @@
         </button>
         {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
       {:else}
-        <p>{ai('Choose an input in')} <a href="#/settings">{ai('Settings')}</a> {ai('first.')}</p>
+        <p>Configure audio input in <a href="#/settings">Settings</a> first.</p>
       {/if}
     </div>
   {:else}
@@ -77,13 +76,13 @@
       </div>
       <div class="cents num" role="status">
         {#if shownNote != null}
-          {inTune ? ai('✓ In tune') : ai(`${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`)}
+          {inTune ? '✓ In tune' : `${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`}
           <span class="muted">· {audio.pitch && audio.pitch.freqHz > 0 ? audio.pitch.freqHz.toFixed(1) : '–'} Hz</span>
         {:else}
-          <span class="muted">{ai('Play a single string')}</span>
+          <span class="muted">No note detected.</span>
         {/if}
       </div>
-      <p class="muted">{ai(`A4 = ${synced.settings.a4Hz} Hz (change it in Settings)`)}</p>
+      <p class="muted">{`A4 = ${synced.settings.a4Hz} Hz`}</p>
     </div>
     <TunerTrace samples={trace} />
     </div>

@@ -7,6 +7,7 @@
   import { apply, count, current, decisions, load, matches, removals, scanPlaces, select, st, visible, type Filter } from './state.svelte';
 
   const FILTERS: [Filter, string][] = [
+    ['concern', ai('Concerns')],
     ['todo', ai('Undecided')],
     ['accept', ai('Accept')],
     ['remove', ai('Remove')],
@@ -15,6 +16,7 @@
   ];
   const MARKS: Record<Action, string> = { accept: '✓', remove: '✗', rewrite: '✎' };
 
+  let filters = $derived(FILTERS.filter(([id]) => id !== 'concern' || st.items.some((i) => i.concern)));
   let item = $derived(current());
   let groups = $derived.by(() => {
     const out: { file: string; items: Item[] }[] = [];
@@ -53,7 +55,7 @@
   <aside>
     <input type="search" aria-label={ai('Search')} placeholder={ai('Search')} bind:value={st.search} />
     <div class="filters" role="group" aria-label={ai('Show')}>
-      {#each FILTERS as [id, label]}
+      {#each filters as [id, label] (id)}
         <button aria-pressed={st.filter === id} onclick={() => (st.filter = id)}
           >{label} <span class="num">{st.items.filter((i) => matches(i, id)).length}</span></button
         >
@@ -64,8 +66,8 @@
         <h2>{fileName(g.file)}</h2>
         {#each g.items as i (i.id)}
           {@const d = decisions.get(i.id)}
-          <button class="item {d?.action ?? ''}" aria-current={i.id === st.id ? 'true' : undefined} onclick={() => select(i.id)}>
-            <span class="mark">{d ? MARKS[d.action] : ''}</span>
+          <button class="item {d?.action ?? (i.concern ? 'concern' : '')}" aria-current={i.id === st.id ? 'true' : undefined} onclick={() => select(i.id)}>
+            <span class="mark">{d ? MARKS[d.action] : i.concern ? '!' : ''}</span>
             <span class="text">{d?.text ?? i.text}</span>
           </button>
         {/each}
@@ -160,6 +162,10 @@
     overflow: hidden;
     white-space: pre;
     text-overflow: ellipsis;
+  }
+  .concern .mark {
+    color: var(--concern);
+    font-weight: 700;
   }
   .accept .mark {
     color: var(--accept);

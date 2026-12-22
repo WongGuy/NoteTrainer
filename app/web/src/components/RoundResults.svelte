@@ -3,7 +3,6 @@
   // accuracy big on the left, speed over the round beside them, a row of smaller
   // stats under both, and the notes asked in order behind a toggle (hidden for
   // each new result).
-  import { ai } from '../../../shared/ai';
   import type { RoundResult } from '../lib/fretboard.svelte';
   import type { Spelling } from '../../../shared/fretboard';
   import { pcName } from '../../../shared/theory';
@@ -131,7 +130,7 @@
             >notes per minute</text
           >
           <text class="axis title" transform={`translate(${W - 10} ${(M.top + PLOT_BOTTOM) / 2}) rotate(90)`} text-anchor="middle"
-            >{ai('errors in a row')}</text
+            >errors in a row</text
           >
           {#each ticks as t}
             <line class="grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
@@ -189,7 +188,7 @@
           ? 'endless'
           : result.limit.goal === 'time'
             ? `${result.limit.length} min`
-            : ai(`${result.limit.length} notes`)}</span
+            : `${result.limit.length} notes`}</span
       >
       <span class="sub">{SPELLING_WORDS[result.spelling]}</span>
       <span class="sub">frets {span(result.box.loFret, result.box.hiFret)} · strings {strings(result.box.loString, result.box.hiString)}</span>

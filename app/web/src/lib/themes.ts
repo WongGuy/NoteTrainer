@@ -17,7 +17,6 @@ import {
   type ThemeColors,
   type ThemeId,
 } from '../../../shared/types';
-import { ai } from '../../../shared/ai';
 
 /**
  * The fretboard heatmap's colors, worst to best: two or three colors blended,
@@ -65,7 +64,7 @@ export const THEMES: Record<ThemeId, Theme> = {
   // Monkeytype's "modern ink" with its reds and white swapped for the Fender
   // logo's red (#ef382a, PMS Bright Red C) and white.
   car_bumper: {
-    name: ai('Car Bumper'),
+    name: 'Car Bumper',
     light: true,
     bg: '#ffffff',
     main: '#ef382a',
@@ -79,7 +78,7 @@ export const THEMES: Record<ThemeId, Theme> = {
   },
   // Gibson's colors: black, white, metallic gold (PMS 871) and Heritage Cherry.
   pickled_onion: {
-    name: ai('Pickled Onion'),
+    name: 'Pickled Onion',
     light: false,
     bg: '#1a1919',
     main: '#86764e',
@@ -182,7 +181,7 @@ export const colorsOf = (t: ThemeColors): ThemeColors =>
  */
 export const customTheme = (c: ThemeColors): Theme => ({
   ...colorsOf(c),
-  name: ai('Custom'),
+  name: 'Custom',
   light: contrast(c.bg, '#000000') > contrast(c.bg, '#ffffff'),
   heat: { colors: [mix(c.bg, c.main, 0.16), c.main] },
 });

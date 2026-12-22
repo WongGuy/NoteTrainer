@@ -5,7 +5,6 @@
   // preview follows every color change as it happens; nothing in it can be used.
   // The chart and controls copy RoundResults and the pages' styles, so keep them
   // in step when those change.
-  import { ai } from '../../../shared/ai';
   import { STANDARD_TUNING, cellKey, pitchAt, spelledKey, type CellStats, type FretBox } from '../../../shared/fretboard';
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
   import { drillSettings } from '../lib/settings.svelte';
@@ -118,13 +117,13 @@
   </div>
 
   <div class="controls">
-    <button class="primary" tabindex="-1">{ai('Start')}</button>
+    <button class="primary" tabindex="-1">Start</button>
     <span class="seg">
       <button tabindex="-1">1</button>
       <button tabindex="-1" class="sel">3</button>
       <button tabindex="-1">5</button>
     </span>
-    <button class="danger" tabindex="-1">{ai('Delete')}</button>
+    <button class="danger" tabindex="-1">Delete</button>
     <span class="switch on"></span>
     <span class="switch"></span>
     <span class="field">C E G<span class="caret"></span></span>

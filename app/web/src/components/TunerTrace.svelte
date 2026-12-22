@@ -7,7 +7,6 @@
 </script>
 
 <script lang="ts">
-  import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
 
   let { samples }: { samples: TraceSample[] } = $props();
@@ -123,10 +122,10 @@
 </script>
 
 <div class="trace" bind:clientWidth={width}>
-  <canvas bind:this={canvas} style:height={`${H}px`} aria-label={ai('Cents over time')}></canvas>
+  <canvas bind:this={canvas} style:height={`${H}px`} aria-label="Cents over time"></canvas>
   <div class="key">
-    <span><i class="raw"></i>{ai('Raw')}</span>
-    <span><i class="smooth"></i>{ai('Smoothed')}</span>
+    <span><i class="raw"></i>Raw</span>
+    <span><i class="smooth"></i>Smoothed</span>
   </div>
 </div>
 

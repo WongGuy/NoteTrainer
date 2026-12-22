@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ai } from '../../../shared/ai';
   // Register and sign in side by side, so either takes one form and one click
   // (as on Monkeytype's login page).
   import { api } from '../lib/api';
@@ -39,25 +38,25 @@
 </script>
 
 <div class="forms">
-  <form aria-label={ai('Register')} onsubmit={register}>
+  <form aria-label="Register" onsubmit={register}>
     <h2>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7.5" r="4.5" /><path d="M0 21a9 7 0 0 1 18 0z" /><path d="M19 7h2v3h3v2h-3v3h-2v-3h-3v-2h3z" /></svg>
-      {ai('register')}
+      register
     </h2>
     <input
-      aria-label={ai('Username')}
-      placeholder={ai('username')}
+      aria-label="Username"
+      placeholder="username"
       autocomplete="username"
       bind:value={reg.username}
       required
       minlength="3"
       maxlength="32"
-      pattern="[A-Za-z0-9_]+"
-      title={ai('3–32 letters, numbers or underscores')}
+      pattern="[A-Za-z0-9_\-]+"
+      title="3–32 characters: A–Z, 0–9, - _"
     />
     <input
-      aria-label={ai('Password')}
-      placeholder={ai('password')}
+      aria-label="Password"
+      placeholder="password"
       type="password"
       autocomplete="new-password"
       bind:value={reg.password}
@@ -65,8 +64,8 @@
       minlength="8"
     />
     <input
-      aria-label={ai('Verify password')}
-      placeholder={ai('verify password')}
+      aria-label="Verify password"
+      placeholder="verify password"
       type="password"
       autocomplete="new-password"
       bind:value={reg.verify}
@@ -74,40 +73,38 @@
       minlength="8"
     />
     <p class="muted small">
-      {ai(
-        'Usernames are 3–32 letters, numbers or underscores; passwords 8+ characters. There is no password reset, so keep it somewhere safe.',
-      )}
+      Usernames: 3-32 characters (A-Z, 0-9, - _). Passwords: 8+ characters.
     </p>
     {#if reg.error}<p class="error" role="alert">{reg.error}</p>{/if}
-    <button disabled={reg.busy}>{ai('Create account')}</button>
+    <button disabled={reg.busy}>Create account</button>
   </form>
 
-  <form aria-label={ai('Sign in')} onsubmit={signIn}>
+  <form aria-label="Sign in" onsubmit={signIn}>
     <h2>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-9v-2h9V5h-9z" /><path d="M11 7l5 5-5 5v-3.5H3v-3h8z" /></svg>
-      {ai('login')}
+      login
     </h2>
     <input
-      aria-label={ai('Username')}
-      placeholder={ai('username')}
+      aria-label="Username"
+      placeholder="username"
       autocomplete="username"
       bind:value={login.username}
       required
     />
     <input
-      aria-label={ai('Password')}
-      placeholder={ai('password')}
+      aria-label="Password"
+      placeholder="password"
       type="password"
       autocomplete="current-password"
       bind:value={login.password}
       required
     />
     {#if login.error}<p class="error" role="alert">{login.error}</p>{/if}
-    <button disabled={login.busy}>{ai('Sign in')}</button>
+    <button disabled={login.busy}>Sign in</button>
   </form>
 </div>
 <p class="muted guest">
-  {ai('Without an account everything works, but stats last only until you close the tab.')}
+  Without an account everything works, but stats last only until you close the tab.
 </p>
 
 <style>

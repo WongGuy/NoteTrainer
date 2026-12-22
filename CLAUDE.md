@@ -41,6 +41,8 @@ Rules:
 
 `npm run review` (in `app/`) is where the user accepts, removes or rewrites `ai()` texts; see `app/README.md`. It applies accepts and rewrites itself. Removals are left for Claude: they are the `remove` entries in `app/tools/ai-review/decisions.json`, and the user pastes them as a list (file:line and text). Remove each text and anything that only existed to show it. When adding an app state with new `ai()` text, add a scene for it in `app/tools/ai-review/preview/scenes.ts`.
 
+When asked to review texts (wording, facts, spelling), put what you find in `app/tools/ai-review/concerns.json` so the user can go through it there: a list of `{ file, text, problem, suggestion }`, with `text` exactly as the tool shows it (values as `{names}`) and `suggestion` using the same names. A text that no longer matches the source is silently left out, so check that every entry appears under Concerns in the tool. When you remove a text that has a concern, delete its entry.
+
 ### Making a review sheet
 
 When the user asks for a new sheet of AI-written text, search for the markers:

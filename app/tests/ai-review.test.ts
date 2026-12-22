@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyAll, applyToCode } from '../tools/ai-review/server/apply';
 import { tagCalls } from '../tools/ai-review/server/plugin';
 import { scan, scanCode } from '../tools/ai-review/server/scan';
-import type { Decision, Decisions } from '../tools/ai-review/types';
+import type { Concern, Decision, Decisions } from '../tools/ai-review/types';
 
 const IMPORT = "import { ai } from '../shared/ai';\n";
 const page = (markup: string, script = '') => `<script lang="ts">\n${IMPORT}${script}</script>\n\n${markup}\n`;
@@ -101,6 +101,47 @@ describe('apply', () => {
   });
 });
 
+describe('concerns', () => {
+  const about = (file: string, text: string): Concern => ({ file, text, problem: 'Wrong' });
+  const plain = page(
+    `<p title="Tip">\n  Some\n  words {n}</p><i>{\`\${n} left\`}</i>`,
+    "import x from 'Tip';\nconst t = { Hi: 'Hi' };\n",
+  );
+  const all = ['Hi', 'Tip', 'Some words', '{n} left'].map((t) => about('a.svelte', t));
+
+  it('finds plain texts in scripts, attributes and markup, but not paths and keys', () => {
+    expect(scanCode('a.svelte', plain, all).map((f) => [f.item.text, f.kind, f.item.concern?.problem])).toEqual([
+      ['Hi', 'string', 'Wrong'],
+      ['Tip', 'attribute', 'Wrong'],
+      ['Some words', 'markup', 'Wrong'],
+      ['{n} left', 'string', 'Wrong'],
+    ]);
+    expect(scanCode('b.svelte', plain, all)).toEqual([]);
+  });
+
+  it('puts one on an ai() text without listing it twice', () => {
+    const found = scanCode('a.ts', `${IMPORT}f(ai('Hi'));\n`, [about('a.ts', 'Hi')]);
+    expect(found.map((f) => [f.kind, f.item.concern?.problem])).toEqual([['call', 'Wrong']]);
+  });
+
+  it('ties plain texts to their ids in the preview', () => {
+    const [hi, tip, words, left] = scanCode('a.svelte', plain, all).map((f) => f.item.id);
+    const out = tagCalls('a.svelte', plain, all);
+    expect(out).toContain(`{ Hi: __ai("${hi}")('Hi') }`);
+    expect(out).toContain(`title={__ai("${tip}")("Tip")}`);
+    expect(out).toContain(`{__ai("${words}")("Some words")} {n}`);
+    expect(out).toContain(`{__ai("${left}")\`\${n} left\`}`);
+  });
+
+  it('rewrites each kind in place and leaves a kept text alone', () => {
+    const [hi, tip, words, left] = scanCode('a.svelte', plain, all).map((f) => f.item.id);
+    const r = applyToCode('a.svelte', plain, { [hi]: accept, [tip]: rewrite('Say "hi"'), [words]: rewrite('Fewer'), [left]: rewrite('Left: {n}') }, all);
+    expect(r.applied).toHaveLength(4);
+    expect(r.code).toContain("{ Hi: 'Hi' }");
+    expect(r.code).toContain(`<p title={'Say "hi"'}>\n  Fewer {n}</p><i>{\`Left: \${n}\`}</i>`);
+  });
+});
+
 describe('applyAll', () => {
   let root = '';
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -118,5 +159,23 @@ describe('applyAll', () => {
     expect(readFileSync(path, 'utf8')).toContain(`<p title="Tip">{ai('Save')}</p>`);
     const [left] = scan(root).found;
     expect(result.decisions).toEqual({ [left.item.id]: { action: 'remove', twins: 1 } });
+  });
+
+  it('drops a concern once all its texts are decided', () => {
+    root = mkdtempSync(join(tmpdir(), 'ai-review-'));
+    for (const d of ['web/src', 'shared', 'worker']) mkdirSync(join(root, d), { recursive: true });
+    const path = join(root, 'shared/a.ts');
+    writeFileSync(path, "f('One');\ng('One');\nh('Two');\n");
+    const concerns: Concern[] = ['One', 'Two'].map((text) => ({ file: 'shared/a.ts', text, problem: 'Wrong' }));
+    const [one, other, two] = scan(root, concerns).found.map((f) => f.item.id);
+
+    // One of the two is still open, so the kept one waits.
+    const first = applyAll(root, { [one]: accept, [two]: accept }, concerns);
+    expect(first).toMatchObject({ applied: 1, problems: [], decisions: { [one]: accept } });
+    expect(first.concerns.map((c) => c.text)).toEqual(['One']);
+
+    const second = applyAll(root, { ...first.decisions, [other]: rewrite('1') }, first.concerns);
+    expect(second).toMatchObject({ applied: 2, decisions: {}, concerns: [] });
+    expect(readFileSync(path, 'utf8')).toBe("f('One');\ng('1');\nh('Two');\n");
   });
 });

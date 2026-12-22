@@ -1,7 +1,6 @@
 <script lang="ts">
   // What a tooltip says about a box on one day or in one session: the chart's
   // hovered point, and the board's box while picking or dragging one.
-  import { ai } from '../../../shared/ai';
   import type { FretBox } from '../../../shared/fretboard';
   import type { ColorBy } from '../../../shared/types';
   import { boxName, fmtValue, type BoxStats } from '../lib/fretTrend';
@@ -14,10 +13,10 @@
 <strong>{boxName(box)}</strong>
 {#if stats}
   <span class="num"
-    >{colorBy === 'speed' ? ai(`${fmt(stats.v)} notes/min`) : ai(`${fmt(stats.v)} accuracy`)}
+    >{colorBy === 'speed' ? `${fmt(stats.v)} notes/min` : `${fmt(stats.v)} accuracy`}
     <span class="muted">({fmt(stats.lo)}–{fmt(stats.hi)})</span></span
   >
-  <span class="num">{stats.n} {stats.n === 1 ? ai('try') : ai('tries')}</span>
+  <span class="num">{stats.n} {stats.n === 1 ? 'try' : 'tries'}</span>
   <span class="muted num">{stats.when}</span>
 {:else}
   <span class="muted">{NO_TRIES}</span>

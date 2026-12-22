@@ -146,14 +146,14 @@
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillStyle = c.ink2;
-    ctx.fillText(ai('Level dBFS'), 0, 0);
+    ctx.fillText('Level dBFS', 0, 0);
     ctx.restore();
     ctx.save();
     ctx.translate(12, PICK_TOP + PICK_H / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillStyle = c.ink2;
-    ctx.fillText(ai('Pick dB'), 0, 0);
+    ctx.fillText('Pick dB', 0, 0);
     ctx.restore();
 
     const timeY = PICK_TOP + PICK_H + 12;
@@ -161,7 +161,7 @@
     ctx.fillStyle = c.ink3;
     for (let sec = SECONDS; sec >= 0; sec--) {
       const x = PAD_L + W * (1 - sec / SECONDS);
-      ctx.fillText(sec === 0 ? ai('now') : `−${sec} s`, Math.min(x, PAD_L + W - 12), timeY);
+      ctx.fillText(sec === 0 ? 'now' : `−${sec} s`, Math.min(x, PAD_L + W - 12), timeY);
     }
 
     if (!s.hop || !sampleRate) {
@@ -212,7 +212,7 @@
       if (x < PAD_L || x > PAD_L + W) continue;
       const style = {
         note: { col: c.ink, dash: [] as number[], label: short(m.midi) + (m.noPick ? '~' : '') },
-        repeat: { col: c.ink2, dash: [3, 3], label: ai('same') },
+        repeat: { col: c.ink2, dash: [3, 3], label: 'same' },
         unpitched: { col: c.ink3, dash: [1, 3], label: '?' },
         onset: { col: c.ink2, dash: [1, 2], label: '…' },
       }[m.kind];
@@ -259,8 +259,8 @@
       ctx.fillStyle = c.ink;
       ctx.fillText(text, PAD_L + 8, yy);
     };
-    tag(ai(`Noise gate ${gateDb} dBFS — drag`), yLevel(gateDb), LEVEL_TOP);
-    tag(ai(`Pick sensitivity ${onsetDb} dB — drag`), yPick(onsetDb), PICK_TOP);
+    tag(`Noise gate ${gateDb} dBFS`, yLevel(gateDb), LEVEL_TOP);
+    tag(`Pick detection threshold ${onsetDb} dB`, yPick(onsetDb), PICK_TOP);
 
     // Hover crosshair.
     if (hover) {
@@ -351,36 +351,30 @@
       hoverPx = null;
       hover = null;
     }}
-    aria-label={ai(
-      'Live detector view: input level against the noise gate, pick signal against pick sensitivity, and each detected pick',
-    )}
+    aria-label="Live detector view: input level against the noise gate, pick signal against the pick detection threshold, and each detected pick"
   ></canvas>
   <div class="below">
     <div class="legend">
-      <span><i class="sw" style:background="var(--accent)"></i>{ai('Level')}</span>
-      <span><i class="sw" style:background="#e76624"></i>{ai('Pick signal')}</span>
-      <span><i class="sw grey"></i>{ai('Under the noise gate (ignored)')}</span>
-      <span><i class="line"></i>{ai('Threshold')}</span>
+      <span><i class="sw" style:background="var(--accent)"></i>Level</span>
+      <span><i class="sw" style:background="#e76624"></i>Pick signal</span>
+      <span><i class="sw grey"></i>Below noise gate</span>
+      <span><i class="line"></i>Threshold</span>
       <span><b>A2</b> {ai('note')}</span>
       <span><b class="dim">{ai('same')}</b> {ai('part of the previous pick')}</span>
-      <span><b class="dim">?</b> {ai('pick, no clear pitch')}</span>
-      <span><b class="dim">A2~</b> {ai('note from a pitch change')}</span>
-      <span><i class="sw" style:background="var(--bad)"></i>{ai('Clipping')}</span>
+      <span><b class="dim">?</b> Pick detected without pitch</span>
+      <span><b class="dim">A2~</b> Note detected without pick</span>
+      <span><i class="sw" style:background="var(--bad)"></i>Clipping</span>
     </div>
     <div class="right">
       <span class="readout num">
-        {#if hover}{ai(
-            `−${hover.ago.toFixed(2)} s · level ${hover.level.toFixed(0)} dBFS · pick ${hover.onset.toFixed(1)} dB`,
-          )}{/if}
+        {#if hover}{`−${hover.ago.toFixed(2)} s · level ${hover.level.toFixed(0)} dBFS · pick ${hover.onset.toFixed(1)} dB`}{/if}
       </span>
-      <button class="ghost" onclick={toggleFreeze}>{frozen ? ai('Resume') : ai('Freeze')}</button>
+      <button class="ghost" onclick={toggleFreeze}>{frozen ? 'Resume' : 'Freeze'}</button>
     </div>
   </div>
   {#if clipping}
     <p class="clip" role="alert">
-      {ai(
-        "⚠ Clipping: the input is hitting full scale before it reaches Turtlepick. Turn down the gain on your audio interface (the input gain here comes after clipping and can't undo it).",
-      )}
+      ⚠ Clipping: the input is hitting full scale before it reaches Turtlepick. Turn down the gain on your audio interface (the input gain here comes after clipping and can't undo it).
     </p>
   {/if}
 </div>

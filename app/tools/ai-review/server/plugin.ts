@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { normalizePath, type Plugin, type ViteDevServer } from 'vite';
-import type { ApplyResult, Decisions, State } from '../types';
+import type { ApplyResult, Concern, Decisions, State } from '../types';
 import { applyAll } from './apply';
 import { scan, scanCode } from './scan';
 
@@ -22,16 +22,23 @@ function send(res: ServerResponse, data: unknown, status = 200) {
   res.end(JSON.stringify(data));
 }
 
-/** ai( → __ai("<id>")( for a string, or __ai("<id>")`...` for a template, so its values can be told apart. */
-export function tagCalls(file: string, code: string): string {
-  const edits = scanCode(file, code).flatMap(({ item, start, end, arg }) =>
-    arg.type === 'TemplateLiteral'
-      ? [
-          { start, end: arg.start, code: `__ai("${item.id}")` },
-          { start: arg.end, end, code: '' },
-        ]
-      : [{ start, end: start + 'ai'.length, code: `__ai("${item.id}")` }],
-  );
+/** ai( → __ai("<id>")( for a string, or __ai("<id>")`...` for a template, so its values can be told apart. Plain texts with a concern get the same. */
+export function tagCalls(file: string, code: string, concerns: Concern[] = []): string {
+  const edits = scanCode(file, code, concerns).flatMap(({ item, kind, start, end, arg }) => {
+    const make = `__ai("${item.id}")`;
+    if (kind === 'markup' || kind === 'attribute') return [{ start, end, code: `{${make}(${JSON.stringify(item.text)})}` }];
+    if (arg.type === 'TemplateLiteral')
+      return [
+        { start, end: arg.start, code: make },
+        { start: arg.end, end, code: '' },
+      ];
+    return kind === 'call'
+      ? [{ start, end: start + 'ai'.length, code: make }]
+      : [
+          { start, end: start, code: `${make}(` },
+          { start: end, end, code: ')' },
+        ];
+  });
   let out = code;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.code + out.slice(e.end);
   return out;
@@ -40,13 +47,16 @@ export function tagCalls(file: string, code: string): string {
 export function reviewPlugin(root: string): Plugin {
   const here = join(root, 'tools/ai-review');
   const saved = join(here, 'decisions.json');
+  const flagged = join(here, 'concerns.json');
   const base = `${normalizePath(root)}/`;
 
   const load = (): Decisions => (existsSync(saved) ? (JSON.parse(readFileSync(saved, 'utf8')) as Decisions) : {});
   const save = (d: Decisions) => writeFileSync(saved, `${JSON.stringify(d, null, 2)}\n`);
 
+  const concerns = (): Concern[] => (existsSync(flagged) ? (JSON.parse(readFileSync(flagged, 'utf8')) as Concern[]) : []);
+
   function state(): State {
-    const { found, problems } = scan(root);
+    const { found, problems } = scan(root, concerns());
     const items = found.map((f) => f.item);
     const all = load();
     const decisions = Object.fromEntries(items.flatMap((i) => (all[i.id]?.twins === i.twins ? [[i.id, all[i.id]]] : [])));
@@ -55,8 +65,9 @@ export function reviewPlugin(root: string): Plugin {
 
   function apply(server: ViteDevServer): ApplyResult {
     const before = state();
-    const r = applyAll(root, before.decisions);
+    const r = applyAll(root, before.decisions, concerns());
     save(r.decisions);
+    if (existsSync(flagged)) writeFileSync(flagged, `${JSON.stringify(r.concerns, null, 2)}\n`);
     // Don't wait for the file watcher: the page reloads the preview right away.
     for (const file of new Set(before.items.map((i) => i.file))) server.moduleGraph.onFileChange(base + file);
     const after = state();
@@ -67,14 +78,23 @@ export function reviewPlugin(root: string): Plugin {
     `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${title}</title></head><body><script type="module" src="${script}"></script></body></html>`;
   const src = (path: string) => `/@fs/${base}tools/ai-review/${path}`.replace('/@fs//', '/@fs/');
 
+  // Which texts are tagged depends on the concerns too, which Vite doesn't know.
+  let tagged = '';
+  function freshTags(server: ViteDevServer) {
+    const now = JSON.stringify(concerns());
+    if (now !== tagged) server.moduleGraph.invalidateAll();
+    tagged = now;
+  }
+
   return {
     name: 'ai-review',
     enforce: 'pre',
     transform(code, id) {
       if (id.includes('?') || !id.startsWith(base)) return null;
       const file = id.slice(base.length);
-      if (!/^(web\/src|shared)\//.test(file) || file === 'shared/ai.ts' || !code.includes('ai(')) return null;
-      return { code: tagCalls(file, code), map: null };
+      if (!/^(web\/src|shared)\//.test(file) || file === 'shared/ai.ts') return null;
+      const out = tagCalls(file, code, concerns());
+      return out === code ? null : { code: out, map: null };
     },
     configureServer(server) {
       server.middlewares.use('/__review', async (req, res) => {
@@ -102,6 +122,7 @@ export function reviewPlugin(root: string): Plugin {
         const path = new URL(req.url ?? '/', 'http://x').pathname;
         if (path !== '/' && path !== '/app') return next();
         try {
+          if (path === '/app') freshTags(server);
           const html =
             path === '/'
               ? page(src('ui/main.ts'), 'AI text review')
