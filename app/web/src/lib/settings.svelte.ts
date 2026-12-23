@@ -8,6 +8,7 @@ import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, shapeBox, toSpelling } from '../../../shared/fretboard';
 import { INSTRUMENTS, activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
 import {
+  DEFAULT_INTERVALS,
   DEFAULT_SYNCED,
   boxShape,
   defaultFretboard,
@@ -17,6 +18,7 @@ import {
   type FretboardConfig,
   type HeatmapChoice,
   type InstrumentSettings,
+  type IntervalsConfig,
   type SyncedSettings,
   type ThemeChoice,
   type ThemeColors,
@@ -160,6 +162,11 @@ export function setPlayed(list: InstrumentId[]) {
 /** The current instrument's drill choices. */
 export function drillSettings(inst: InstrumentId = instrument()): InstrumentSettings {
   return instrumentSettings(synced.settings, inst);
+}
+
+/** The current instrument's interval choices. */
+export function intervalSettings(): IntervalsConfig {
+  return drillSettings().intervals ?? DEFAULT_INTERVALS;
 }
 
 /** Change an instrument's drill choices. */

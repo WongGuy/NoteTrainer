@@ -1,6 +1,6 @@
 // Reactive glue between a drill engine, the audio input and a drill page: what
 // the stage shows, plus start, pause and auto-pause. Each drill page (Chord
-// Tones, Fretboard) owns one session, and a session only hears notes while its
+// Tones, Fretboard, Intervals) owns one session, and a session only hears notes while its
 // page is open, so playing on one page never answers the other's drill.
 
 import type { DrillEngine, NoteOutcome, QueueItem, Target } from './drill';
@@ -29,6 +29,10 @@ export interface StageView {
   autoPaused: boolean;
   queue: QueueItem[];
   toneIdx: number;
+  /** The lead note (the intervals drill's root) has been played. */
+  leadPlayed: boolean;
+  /** The note to play now has been missed. */
+  missed: boolean;
   feedback: Feedback | null;
   correct: number;
   wrong: number;
@@ -41,8 +45,8 @@ export interface SessionHooks {
   accepts?: (ev: DetectorEvent) => boolean;
   /** Called after every right or wrong note. */
   onOutcome?: (out: NoteOutcome, ev: DetectorEvent) => void;
-  /** Extra word shown with a wrong note. */
-  wrongNote?: (midi: number, target: Target) => string | undefined;
+  /** Extra word shown with a wrong note; `lead`: the lead note was due, not the answer. */
+  wrongNote?: (midi: number, target: Target, lead: boolean) => string | undefined;
 }
 
 export class DrillSession {
@@ -52,6 +56,8 @@ export class DrillSession {
     autoPaused: false,
     queue: [],
     toneIdx: 0,
+    leadPlayed: false,
+    missed: false,
     feedback: null,
     correct: 0,
     wrong: 0,
@@ -89,14 +95,21 @@ export class DrillSession {
     return this.view.started && audio.status === 'running';
   }
 
+  /** The extra word for a wrong note, if it has one. */
+  wrongNote(midi: number, target: Target, lead = false): string | undefined {
+    return this.hooks.wrongNote?.(midi, target, lead);
+  }
+
   refresh() {
     const e = this.engineRef;
     if (!e) return;
     const v = this.view;
     v.paused = e.paused;
     v.autoPaused = e.autoPausedNow;
-    v.queue = e.queue.map((q) => ({ id: q.id, root: q.root, tones: [...q.tones] }));
+    v.queue = e.queue.map((q) => ({ ...q, tones: [...q.tones] }));
     v.toneIdx = e.toneIdx;
+    v.leadPlayed = e.leadPlayed;
+    v.missed = e.missed;
     v.correct = e.session.correct;
     v.wrong = e.session.wrong;
     v.medianMs = median(e.session.times);
@@ -172,12 +185,14 @@ export class DrillSession {
     });
     if (out.kind === 'correct') {
       this.view.feedback = { text: out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
-    } else if (out.kind === 'wrong') {
+    } else if (out.kind === 'lead' && out.ok) {
+      this.view.feedback = { text: out.target.root, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
+    } else if (out.kind === 'wrong' || out.kind === 'lead') {
       this.view.feedback = {
         text: pcName(out.midi),
         octave: midiName(out.midi),
         correct: false,
-        note: this.hooks.wrongNote?.(out.midi, out.target),
+        note: this.wrongNote(out.midi, out.target, out.kind === 'lead'),
         seq: ++this.seq,
       };
     }

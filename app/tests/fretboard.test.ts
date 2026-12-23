@@ -41,7 +41,7 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
-import { boxShape, isFretboardConfig, DEFAULT_FRETBOARD, fretCount, roundLength, roundLimit } from '../shared/types';
+import { boxShape, isFretboardConfig, isIntervalsConfig, DEFAULT_FRETBOARD, DEFAULT_INTERVALS, fretCount, roundLength, roundLimit } from '../shared/types';
 import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
 const box = (loString: number, hiString: number, loFret: number, hiFret: number): FretBox => ({ loString, hiString, loFret, hiFret });
@@ -566,6 +566,10 @@ describe('settings', () => {
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 'endless' })).toBe(false);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'notes', notes: 60 })).toBe(true);
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'count' })).toBe(false);
+    // Learn is only for intervals.
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, goal: 'learn' })).toBe(false);
+    expect(isIntervalsConfig({ ...DEFAULT_INTERVALS, goal: 'learn' })).toBe(true);
+    expect(roundLimit({ goal: 'learn', length: 5, notes: 60 })).toEqual({ goal: 'learn' });
     expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, notes: 40 })).toBe(false);
   });
 

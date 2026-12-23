@@ -3,7 +3,7 @@
   import { audio } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { drillSettings, instrument, synced } from '../lib/settings.svelte';
-  import { INSTRUMENTS } from '../../../shared/instruments';
+  import { INSTRUMENTS, stringNames } from '../../../shared/instruments';
   import {
     board,
     boardView,
@@ -11,28 +11,25 @@
     endSession,
     fret,
     loadHistory,
-    noteGoal,
     refreshStats,
     resetGuestFretboard,
-    roundMs,
     setBoxShape,
     setFretboard,
     startOrResume,
+    type RoundResult,
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import { COLOR_LABEL, SHAPE_LABEL } from '../lib/labels';
   import RoundResults from '../components/RoundResults.svelte';
+  import RoundPicker from '../components/RoundPicker.svelte';
+  import RoundTimer from '../components/RoundTimer.svelte';
+  import GuestNote from '../components/GuestNote.svelte';
   import { BOX_SHAPES, FRET_COUNTS, boxSize, SPELLINGS, type BoxShape, type Spelling } from '../../../shared/fretboard';
   import {
     COLOR_BY,
-    NOTE_COUNTS,
-    ROUND_GOALS,
-    ROUND_LENGTHS,
     boxShape,
     fretCount,
-    roundLimit,
-    type RoundGoal,
   } from '../../../shared/types';
 
   const SPELLING_LABEL: Record<Spelling, string> = { natural: '♮', flat: '♭', sharp: '♯', all: 'All' };
@@ -42,7 +39,6 @@
     flat: 'Accidentals as flats',
     sharp: 'Accidentals as sharps',
   };
-  const GOAL_LABEL: Record<RoundGoal, string> = { time: 'Time', notes: 'Notes', endless: 'Endless' };
 
   let cfg = $derived(drillSettings().fretboard);
   let inst = $derived(instrument());
@@ -57,12 +53,6 @@
     untrack(refreshStats);
   });
   let startable = $derived(canStart(cfg));
-  /** How the next round will end. */
-  let next = $derived(roundLimit(cfg));
-  /** The running (or last) round's time limit; null for notes or endless. */
-  let limitMs = $derived(roundMs(fret.limit));
-  /** The running (or last) round's right notes to play; null for time or endless. */
-  let goal = $derived(noteGoal(fret.limit));
   /** The guest reset asks "are you sure?" in place before it erases anything. */
   let confirmingReset = $state(false);
   let hasData = $derived(Object.keys(fret.cells).length > 0 || fret.summary != null);
@@ -70,11 +60,19 @@
     if (inRound || !hasData) confirmingReset = false;
   });
 
-  /** m:ss; a countdown rounds up, time played rounds down. */
-  const clock = (ms: number, up = true) => {
-    const s = up ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const SPELLING_WORDS: Record<Spelling, string> = {
+    natural: 'naturals',
+    sharp: 'all notes, ♯',
+    flat: 'all notes, ♭',
+    all: 'all notes, ♯ and ♭',
   };
+  const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
+  /** What the round was played with: the notes, and the box's frets and strings low to high (e.g. "EADGBe"). */
+  function details({ box, spelling, instrument }: RoundResult): string[] {
+    const names = stringNames(INSTRUMENTS[instrument].tuning);
+    const strings = names.slice(box.loString - 1, box.hiString).reverse().join('');
+    return [SPELLING_WORDS[spelling], `frets ${span(box.loFret, box.hiFret)} · strings ${strings}`];
+  }
 
   let startLabel = $derived(fret.phase === 'running' ? 'Resume' : fret.phase === 'done' ? 'Again' : 'Start');
   onMount(() => {
@@ -105,13 +103,14 @@
   >
     {#snippet intro()}
       {#if fret.phase === 'done' && fret.summary}
-        {#key fret.summary}<RoundResults result={fret.summary} />{/key}
+        {#key fret.summary}
+          <RoundResults result={fret.summary} details={details(fret.summary)} outsideWord="outside the box" countsTitle="right / wrong note / right note outside the box" />
+        {/key}
       {:else if !startable}
         <p class="intro warn" role="status">Box contains no notes that match your settings.</p>
       {/if}
       {#if fret.phase !== 'running'}
-        <div class="top">
-          <span class="left">
+        <RoundPicker value={cfg} onChange={setFretboard}>
           <span class="seg" role="group" aria-label="Box shape">
             {#each shapes as sh}
               <button class:sel={shape === sh} aria-pressed={shape === sh} onclick={() => setBoxShape(sh)}>{SHAPE_LABEL[sh]}</button>
@@ -128,53 +127,11 @@
               >
             {/each}
           </span>
-          </span>
-          <span class="seg mid" role="group" aria-label="Session ends by">
-            {#each ROUND_GOALS as g}
-              <button class:sel={next.goal === g} aria-pressed={next.goal === g} onclick={() => setFretboard({ goal: g })}
-                >{GOAL_LABEL[g]}</button
-              >
-            {/each}
-          </span>
-          {#if next.goal === 'time'}
-            <span class="seg right" role="group" aria-label="Session length in minutes">
-              {#each ROUND_LENGTHS as l}
-                <button class:sel={next.length === l} aria-pressed={next.length === l} onclick={() => setFretboard({ length: l })}
-                  >{l}</button
-                >
-              {/each}
-            </span>
-          {:else if next.goal === 'notes'}
-            <span class="seg right" role="group" aria-label="Session length in notes">
-              {#each NOTE_COUNTS as n}
-                <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => setFretboard({ notes: n })}
-                  >{n}</button
-                >
-              {/each}
-            </span>
-          {/if}
-        </div>
+        </RoundPicker>
       {/if}
     {/snippet}
     {#snippet status()}
-      <div
-        class="timer"
-        role="timer"
-        aria-label={limitMs == null ? 'Time played in the session' : 'Time left in the round'}
-      >
-        {#if limitMs == null}
-          <span class="clock num">{clock(fret.msPlayed, false)}</span>
-          {#if goal != null}
-            <span class="track"><span class="fill" style:width={`${(100 * Math.min(fret.right, goal)) / goal}%`}></span></span>
-          {/if}
-        {:else}
-          <span class="clock num">{clock(fret.msLeft)}</span>
-          <span class="track"><span class="fill" style:width={`${(100 * fret.msLeft) / limitMs}%`}></span></span>
-        {/if}
-        <span class="count num"
-          ><span class="ok">{boardView.correct} ✓</span> <span class="no">{boardView.wrong} ✗</span></span
-        >
-      </div>
+      <RoundTimer limit={fret.limit} msLeft={fret.msLeft} msPlayed={fret.msPlayed} right={boardView.correct} wrong={boardView.wrong} />
     {/snippet}
   </DrillStage>
 
@@ -247,7 +204,7 @@
 
   {#if !account.user && !account.checking}
     <div class="guest-row">
-      <p class="guest-note muted"><a href="#/login">Sign in</a> to save stats</p>
+      <GuestNote />
       {#if !inRound && hasData}
         {#if confirmingReset}
           <span class="reset-confirm" role="group" aria-label="Confirm reset">
@@ -342,26 +299,6 @@
     transform: translateX(0.9rem);
     background: var(--bg-color);
   }
-  /* The goal bar stays centered above Start; the bars beside it come and go without moving it. */
-  .top {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    column-gap: 1.6rem;
-  }
-  .top .left {
-    grid-column: 1;
-    justify-self: end;
-    display: flex;
-    gap: 1.6rem;
-  }
-  .top .mid {
-    grid-column: 2;
-  }
-  .top .right {
-    grid-column: 3;
-    justify-self: start;
-  }
   .intro {
     max-width: 34rem;
     margin: 0;
@@ -370,53 +307,12 @@
   .intro.warn {
     color: var(--bad-ink);
   }
-  .timer {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-    flex: 1;
-    max-width: 26rem;
-  }
-  .clock {
-    color: var(--main-color);
-    font-size: 2rem;
-    font-weight: 400;
-    min-width: 4.2rem;
-    text-align: right;
-  }
-  .track {
-    flex: 1;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--surface-3);
-    overflow: hidden;
-  }
-  .fill {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.1s linear;
-  }
-  .count {
-    font-size: 0.95rem;
-    white-space: nowrap;
-  }
-  .count .ok {
-    color: var(--good-ink);
-  }
-  .count .no {
-    color: var(--bad-ink);
-  }
   .guest-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem 1rem;
     flex-wrap: wrap;
-  }
-  .guest-note {
-    font-size: 0.85rem;
-    margin: 0;
   }
   .reset-confirm {
     display: flex;

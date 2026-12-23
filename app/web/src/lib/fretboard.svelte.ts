@@ -66,7 +66,7 @@ export type RoundResult = RoundSummary & {
   instrument: InstrumentId;
 };
 /** A note picked just before time ran out still counts if it is detected a moment later. */
-const GRACE_MS = 150;
+export const GRACE_MS = 150;
 
 export const fret = $state({
   phase: 'idle' as 'idle' | 'running' | 'done',

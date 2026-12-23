@@ -1,0 +1,12 @@
+// A session is tied to its instrument, so the instrument stays put until it ends.
+
+import { ai } from '../../../shared/ai';
+import { fret } from './fretboard.svelte';
+import { drill } from './intervals.svelte';
+
+/** Why the instrument can't be changed now; undefined when it can. */
+export function instrumentLock(): string | undefined {
+  if (fret.phase === 'running') return 'Locked until fretboard session is ended';
+  if (drill.phase === 'running') return ai('Locked until intervals session is ended');
+  return undefined;
+}

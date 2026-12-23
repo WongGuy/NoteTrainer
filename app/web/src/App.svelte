@@ -8,9 +8,11 @@
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
+  import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
   import Login from './pages/Login.svelte';
   import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
+  import Intervals from './pages/Intervals.svelte';
   import ChordTones from './pages/ChordTones.svelte';
   import Tuner from './pages/Tuner.svelte';
   import Stats from './pages/Stats.svelte';
@@ -19,7 +21,7 @@
   import InstrumentSwitch from './components/InstrumentSwitch.svelte';
   import { PAGE_LABEL } from './lib/labels';
 
-  const ROUTES = ['fretboard', 'chord-tones', 'tuner', 'settings'] as const;
+  const ROUTES = ['fretboard', 'intervals', 'chord-tones', 'tuner', 'settings'] as const;
   /** Pages reached from the user menu: stats, account settings, and sign in. */
   const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
   type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
@@ -44,6 +46,7 @@
     untrack(() => {
       chordsInstrumentChanged();
       fretboardInstrumentChanged();
+      intervalsInstrumentChanged();
       void instrumentChanged();
     });
   });
@@ -73,6 +76,7 @@
     }
     accountChanged();
     fretboardAccountChanged();
+    intervalsAccountChanged();
   }
 
   async function loginDone(username: string) {
@@ -108,6 +112,7 @@
     account.user = null;
     accountChanged();
     fretboardAccountChanged();
+    intervalsAccountChanged();
   }
 
   onMount(() => {
@@ -208,6 +213,8 @@
           {/if}
         {:else if route === 'fretboard'}
           <FretboardPage />
+        {:else if route === 'intervals'}
+          <Intervals />
         {:else if route === 'chord-tones'}
           <ChordTones />
         {:else if route === 'tuner'}

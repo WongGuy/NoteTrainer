@@ -161,6 +161,8 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
         }));
       return { body: { tries: latestPerSize(tries, 200) } };
     }
+    case '/api/intervals':
+      return { body: { tries: [] } };
     case '/api/fretboard/tallies':
       return { body: { tallies: fretTalliesFromRecords(records, inst, (q.get('by') ?? 'day') as TallyBy, range, tz) } };
     default:

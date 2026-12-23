@@ -356,12 +356,15 @@ export interface CellStats {
   errorRate: number;
 }
 
+/** What a try's stats are worked out from. */
+type Tried = Pick<FretTry, 'at' | 'ms' | 'interrupted' | 'wrong'>;
+
 /** The most recent `STATS_WINDOW` tries, newest first. */
-export function latest(tries: readonly FretTry[], n = STATS_WINDOW): FretTry[] {
+export function latest<T extends { at: number }>(tries: readonly T[], n = STATS_WINDOW): T[] {
   return [...tries].sort((a, b) => b.at - a.at).slice(0, n);
 }
 
-export function summarize(tries: readonly FretTry[]): CellStats {
+export function summarize(tries: readonly Tried[]): CellStats {
   const recent = latest(tries);
   const timed = recent.filter((t) => !t.interrupted);
   return {
@@ -537,6 +540,38 @@ export function spelledCounts(
   return out;
 }
 
+/**
+ * A bag of names that come in groups (intervals that sound the same): a group's
+ * share comes from the mean weight of its names, so three names together come up
+ * as often as one alone, and its copies are split between them by weight. Unlike
+ * spelledCounts, names with few tries get no extra copies: that would give a
+ * group more the more names it has.
+ */
+export function groupedCounts(
+  names: readonly string[],
+  stats: ReadonlyMap<string, CellStats>,
+  group: (name: string) => number,
+  last: number | null = null,
+  rng: () => number = Math.random,
+  perGroup = PER_NOTE,
+): Map<string, number> {
+  const weight = needWeights(names, stats);
+  const groups = new Map<number, string[]>();
+  for (const n of names) groups.set(group(n), [...(groups.get(group(n)) ?? []), n]);
+  const mean = new Map([...groups].map(([g, ns]) => [g, ns.reduce((s, n) => s + weight.get(n)!, 0) / ns.length]));
+  const out = new Map<string, number>();
+  for (const [g, copies] of countsFromWeights([...groups.keys()], mean, perGroup, last)) {
+    // In random order, so the copies left over by rounding don't always go to the same name.
+    const ns = groups
+      .get(g)!
+      .map((n) => ({ n, r: rng() }))
+      .sort((a, b) => a.r - b.r)
+      .map((x) => x.n);
+    splitByWeight(ns, copies, weight, out, rng);
+  }
+  return out;
+}
+
 /** A pitch class's copies split between its names by weight (see spelledCounts). */
 function splitByWeight(
   ns: readonly string[],
@@ -608,6 +643,8 @@ export interface RoundEvent {
   midi: number;
   /** The right note inside the box. False: a wrong note, or the right one outside the box. */
   ok: boolean;
+  /** Intervals drill, whose names aren't notes: the right note in the wrong octave. */
+  outside?: boolean;
   /** Right notes only: time taken, ms. */
   ms?: number;
   /** Right notes only: a pause cut into this answer (left out of times). */
@@ -682,11 +719,14 @@ export function consistency(times: readonly number[]): number | null {
   return 100 * (1 - Math.tanh(c + c ** 3 / 3 + c ** 5 / 5));
 }
 
+/** A miss that is the right note in the wrong place. */
+const isOutside = (e: RoundEvent) => e.outside ?? mod12(e.midi) === pitchClass(e.name);
+
 /** Summarize a round from its notes, in order, and the time played (ms). */
 export function summarizeRound(events: readonly RoundEvent[], playedMs: number): RoundSummary {
   const right = events.filter((e) => e.ok);
   const misses = events.filter((e) => !e.ok);
-  const outside = misses.filter((e) => mod12(e.midi) === pitchClass(e.name)).length;
+  const outside = misses.filter(isOutside).length;
   const times = right.filter((e) => !e.interrupted && e.ms != null).map((e) => e.ms!);
   const sorted = [...times].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
@@ -727,7 +767,7 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
   let pending: HistoryNote['misses'] = [];
   for (const e of events) {
     if (!e.ok) {
-      pending.push({ midi: e.midi, outside: mod12(e.midi) === pitchClass(e.name) });
+      pending.push({ midi: e.midi, outside: isOutside(e) });
       continue;
     }
     history.push({ name: e.name, done: true, ms: e.ms, interrupted: e.interrupted, misses: pending });

@@ -5,7 +5,7 @@
   import { account, PASSWORDS_DIFFER } from '../lib/account.svelte';
   import { discardOutbox, startSync, stopSync } from '../lib/sync';
   import { forgetSyncedSettings, played, setPlayed } from '../lib/settings.svelte';
-  import { fret } from '../lib/fretboard.svelte';
+  import { instrumentLock } from '../lib/lock';
   import { INSTRUMENT_LABEL } from '../lib/instruments';
   import { INSTRUMENT_IDS, type InstrumentId } from '../../../shared/instruments';
   import SettingRow from '../components/SettingRow.svelte';
@@ -14,7 +14,8 @@
   let pw = $state({ open: false, current: '', password: '', verify: '', busy: false, error: '', done: false });
   let reset = $state({ open: false, password: '', busy: false, error: '' });
 
-  let locked = $derived(fret.phase === 'running');
+  /** Why the instrument can't change right now. */
+  let locked = $derived(instrumentLock());
   function toggleInstrument(id: InstrumentId) {
     const now = played();
     setPlayed(now.includes(id) ? now.filter((x) => x !== id) : INSTRUMENT_IDS.filter((x) => x === id || now.includes(x)));
@@ -72,11 +73,11 @@
 <div class="account-settings">
   <SettingRow title="Instruments">
     {#snippet inputs()}
-      <div class="opts" role="group" aria-label="Instruments" title={locked ? 'Locked until fretboard session is ended' : undefined}>
+      <div class="opts" role="group" aria-label="Instruments" title={locked}>
         {#each INSTRUMENT_IDS as id}
           {@const on = played().includes(id)}
           {@const last = on && played().length === 1}
-          <button aria-pressed={on} disabled={locked || last} title={last ? 'Cannot deselect both instruments' : undefined} onclick={() => toggleInstrument(id)}
+          <button aria-pressed={on} disabled={!!locked || last} title={last ? 'Cannot deselect both instruments' : undefined} onclick={() => toggleInstrument(id)}
             >{INSTRUMENT_LABEL[id]}</button
           >
         {/each}

@@ -15,6 +15,7 @@ import {
 } from './auth';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
+import { validPlace } from '../shared/intervals';
 import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
 import {
@@ -22,6 +23,9 @@ import {
   AUTO_PAUSE_MIN_SEC,
   isDrillMode,
   isFretboardConfig,
+  INTERVAL_BY,
+  isIntervalsConfig,
+  isIntervalsMode,
   isThemeChoice,
   isHeatColors,
   isHeatmapChoice,
@@ -30,6 +34,7 @@ import {
   type AttemptRecord,
   type DrillConfig,
   type FretboardHistory,
+  type IntervalsHistory,
   type FretTally,
   type FretTalliesResponse,
   type SegmentRecord,
@@ -124,6 +129,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return stats(req, env, url);
     case 'GET /api/fretboard':
       return fretboard(req, env, url);
+    case 'GET /api/intervals':
+      return intervals(req, env, url);
     case 'GET /api/fretboard/tallies':
       return fretboardTallies(req, env, url);
     default:
@@ -221,13 +228,15 @@ function validSettings(s: unknown): s is SyncedSettings {
     validDrill(v.drill) &&
     // Added later: older clients leave these out.
     (v.bass === undefined ||
-      (!!v.bass && validDrill(v.bass.drill) && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning))) &&
+      (!!v.bass && validDrill(v.bass.drill) && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning) &&
+        (v.bass.intervals === undefined || isIntervalsConfig(v.bass.intervals)))) &&
     (v.instruments === undefined || isInstrumentList(v.instruments)) &&
     (v.instrument === undefined || isInstrumentId(v.instrument)) &&
     (v.autoPause === undefined || typeof v.autoPause === 'boolean') &&
     (v.autoPauseSec === undefined ||
       (Number.isInteger(v.autoPauseSec) && v.autoPauseSec >= AUTO_PAUSE_MIN_SEC && v.autoPauseSec <= AUTO_PAUSE_MAX_SEC)) &&
     (v.fretboard === undefined || isFretboardConfig(v.fretboard)) &&
+    (v.intervals === undefined || isIntervalsConfig(v.intervals)) &&
     (v.customBoxes === undefined || typeof v.customBoxes === 'boolean') &&
     (v.theme === undefined || isThemeChoice(v.theme)) &&
     (v.customTheme === undefined || isThemeColors(v.customTheme)) &&
@@ -295,7 +304,8 @@ function validSegment(s: SegmentRecord): boolean {
     // Added later: older clients leave these out.
     (s.mode === undefined || isDrillMode(s.mode)) &&
     (s.instrument === undefined || isInstrumentId(s.instrument)) &&
-    (s.box === undefined || isFretBox(s.box, INSTRUMENTS[instrumentOf(s)].tuning))
+    (s.box === undefined || isFretBox(s.box, INSTRUMENTS[instrumentOf(s)].tuning)) &&
+    (s.by === undefined || (INTERVAL_BY as readonly unknown[]).includes(s.by))
   );
 }
 
@@ -323,17 +333,29 @@ function validAttempt(a: AttemptRecord): boolean {
     // Added later: older clients leave these out.
     (a.mode === undefined || isDrillMode(a.mode)) &&
     (a.midi === undefined || isMidi(a.midi)) &&
-    // A fretboard answer says where it was played; other answers don't.
+    // Fretboard and interval answers say where they were played; chord-tone answers don't.
     (a.mode === 'fretboard'
-      ? Number.isInteger(a.string) &&
-        a.string! >= 1 &&
-        a.string! <= tuning.length &&
-        Number.isInteger(a.fret) &&
-        a.fret! >= 0 &&
-        a.fret! <= FRET_COUNT &&
+      ? isSquare(a.string, a.fret, tuning) &&
         // Added later: the box the note was played in, which holds the square played.
         (a.box === undefined || (isFretBox(a.box, tuning) && inBox(a.box, a.string!, a.fret!)))
-      : a.string === undefined && a.fret === undefined && a.box === undefined)
+      : isIntervalsMode(a.mode)
+        ? isSquare(a.string, a.fret, tuning) &&
+          isSquare(a.rootString, a.rootFret, tuning) &&
+          validPlace(a.root, a.interval, { string: a.rootString!, fret: a.rootFret! }, { string: a.string!, fret: a.fret! }, tuning) &&
+          a.box === undefined
+        : a.string === undefined && a.fret === undefined && a.box === undefined) &&
+    (isIntervalsMode(a.mode) || (a.rootString === undefined && a.rootFret === undefined))
+  );
+}
+
+function isSquare(string: unknown, fret: unknown, tuning: readonly number[]): boolean {
+  return (
+    Number.isInteger(string) &&
+    (string as number) >= 1 &&
+    (string as number) <= tuning.length &&
+    Number.isInteger(fret) &&
+    (fret as number) >= 0 &&
+    (fret as number) <= FRET_COUNT
   );
 }
 
@@ -352,7 +374,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         user.id,
         s.id,
         Math.round(s.startedAt),
-        JSON.stringify(s.box ? { ...s.drill, box: s.box } : s.drill),
+        JSON.stringify({ ...s.drill, ...(s.box && { box: s.box }), ...(s.by && { by: s.by }) }),
         s.source,
         s.mode ?? 'chords',
         instrumentOf(s),
@@ -365,8 +387,8 @@ async function sync(req: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         `INSERT OR IGNORE INTO attempts
          (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count, source,
-          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument, root_string, root_fret)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         user.id,
         a.id,
@@ -390,6 +412,8 @@ async function sync(req: Request, env: Env): Promise<Response> {
         a.box?.loFret ?? null,
         a.box?.hiFret ?? null,
         instrumentOf(a),
+        a.rootString ?? null,
+        a.rootFret ?? null,
       ),
     );
   }
@@ -501,4 +525,27 @@ async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
       : { size: boxSize({ loString: r.box_lo_string, hiString: r.box_hi_string, loFret: r.box_lo_fret, hiFret: r.box_hi_fret }) }),
   }));
   return json({ tries } satisfies FretboardHistory);
+}
+
+/** The intervals drill's history: each interval's newest tries (not the ones from Learn), for the weights of its bag. */
+async function intervals(req: Request, env: Env, url: URL): Promise<Response> {
+  const user = await requireUser(env, req);
+  const instrument = instrumentParam(url);
+  const { results } = await env.DB.prepare(
+    `SELECT interval, at, response_ms, interrupted, wrong_count FROM (
+       SELECT interval, at, response_ms, interrupted, wrong_count,
+              ROW_NUMBER() OVER (PARTITION BY interval ORDER BY at DESC) AS rn
+       FROM attempts WHERE user_id = ? AND mode = 'intervals' AND instrument = ?
+     ) WHERE rn <= ?`,
+  )
+    .bind(user.id, instrument, STATS_WINDOW)
+    .all<{ interval: string; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
+  const tries = results.map((r) => ({
+    interval: r.interval,
+    at: r.at,
+    ms: r.response_ms,
+    interrupted: !!r.interrupted,
+    wrong: r.wrong_count,
+  }));
+  return json({ tries } satisfies IntervalsHistory);
 }

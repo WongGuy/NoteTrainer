@@ -22,6 +22,7 @@
     startDisabled = false,
     wide = false,
     intro,
+    prompt,
     status,
   }: {
     view: StageView;
@@ -40,6 +41,8 @@
     wide?: boolean;
     /** Shown above the start button (e.g. the last round's results). */
     intro?: Snippet;
+    /** What to play, shown in place of the note lane while the drill runs. */
+    prompt?: Snippet;
     /** Shown in the bottom bar while the drill runs (e.g. a round timer). */
     status?: Snippet;
   } = $props();
@@ -136,6 +139,8 @@
         <button class="primary" onclick={onTogglePause}>Resume</button>
       </div>
     </div>
+  {:else if prompt}
+    {@render prompt()}
   {:else}
     <NoteLane queue={view.queue} toneIdx={view.toneIdx} />
   {/if}

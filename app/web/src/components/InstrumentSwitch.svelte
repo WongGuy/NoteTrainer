@@ -3,16 +3,17 @@
   // app: switching here switches the input, detection settings, drills and stats.
   import { INSTRUMENT_IDS } from '../../../shared/instruments';
   import { bothInstruments, instrument, setInstrument } from '../lib/settings.svelte';
-  import { fret } from '../lib/fretboard.svelte';
+  import { instrumentLock } from '../lib/lock';
   import { INSTRUMENT_LABEL } from '../lib/instruments';
 
-  let locked = $derived(fret.phase === 'running');
+  /** Why the instrument can't change right now. */
+  let locked = $derived(instrumentLock());
 </script>
 
 {#if bothInstruments()}
-  <span class="seg" role="group" aria-label="Instrument" title={locked ? 'Locked until fretboard session is ended' : undefined}>
+  <span class="seg" role="group" aria-label="Instrument" title={locked}>
     {#each INSTRUMENT_IDS as id}
-      <button class:sel={instrument() === id} aria-pressed={instrument() === id} disabled={locked} onclick={() => setInstrument(id)}
+      <button class:sel={instrument() === id} aria-pressed={instrument() === id} disabled={!!locked} onclick={() => setInstrument(id)}
         >{INSTRUMENT_LABEL[id]}</button
       >
     {/each}

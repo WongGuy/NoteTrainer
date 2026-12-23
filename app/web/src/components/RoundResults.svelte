@@ -1,28 +1,31 @@
 <script lang="ts">
-  // A finished Fretboard round, laid out like a typing test's results: speed and
+  // A finished round, laid out like a typing test's results: speed and
   // accuracy big on the left, speed over the round beside them, a row of smaller
   // stats under both, and the notes asked in order behind a toggle (hidden for
   // each new result).
-  import type { RoundResult } from '../lib/fretboard.svelte';
-  import type { Spelling } from '../../../shared/fretboard';
+  import type { Snippet } from 'svelte';
+  import type { RoundSummary } from '../../../shared/fretboard';
+  import { isOpenEnded, type RoundLimit } from '../../../shared/types';
   import { pcName } from '../../../shared/theory';
-  import { INSTRUMENTS, stringNames } from '../../../shared/instruments';
 
-  let { result }: { result: RoundResult } = $props();
+  let {
+    result,
+    details,
+    outsideWord,
+    countsTitle,
+    children,
+  }: {
+    result: RoundSummary & { limit: RoundLimit; early: boolean; activeMs: number };
+    /** What the round was played with, a line each. */
+    details: string[];
+    /** A right note that didn't count, e.g. "outside the box". */
+    outsideWord: string;
+    /** What the three note counts are. */
+    countsTitle: string;
+    /** More stats, under the row of small ones. */
+    children?: Snippet;
+  } = $props();
 
-  const SPELLING_WORDS: Record<Spelling, string> = {
-    natural: 'naturals',
-    sharp: 'all notes, ♯',
-    flat: 'all notes, ♭',
-    all: 'all notes, ♯ and ♭',
-  };
-
-  const span = (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
-  /** String names from string 1 down, e.g. e B G D A E on guitar. */
-  let STRING_NAMES = $derived(stringNames(INSTRUMENTS[result.instrument].tuning));
-  /** The box's strings low to high, e.g. "EADGBe". */
-  const strings = (lo: number, hi: number) =>
-    Array.from({ length: hi - lo + 1 }, (_, i) => STRING_NAMES[hi - 1 - i]).join('');
   const secs = (ms: number | null | undefined) => (ms == null ? '–' : (ms / 1000).toFixed(2));
   const pct = (r: number | null) => (r == null ? '–' : `${Math.round(r * 100)}%`);
   /** Seconds below two minutes ("42s"), m:ss above. */
@@ -91,13 +94,13 @@
   }
 
   // ---- History -----------------------------------------------------------
-  function tip(n: RoundResult['history'][number]): string {
+  function tip(n: RoundSummary['history'][number]): string {
     if (!n.done) return 'not played';
     const parts = [`${secs(n.ms)} s${n.interrupted ? ' (paused)' : ''}`];
     const wrong = n.misses.filter((m) => !m.outside).length;
     const outside = n.misses.length - wrong;
     if (wrong) parts.push(`${wrong} wrong`);
-    if (outside) parts.push(`${outside} outside the box`);
+    if (outside) parts.push(`${outside} ${outsideWord}`);
     return parts.join(' · ');
   }
 </script>
@@ -184,22 +187,21 @@
     <div class="stat">
       <span class="k">session</span>
       <span class="sub"
-        >{result.limit.goal === 'endless'
-          ? 'endless'
+        >{result.limit.goal === 'endless' || result.limit.goal === 'learn'
+          ? result.limit.goal
           : result.limit.goal === 'time'
             ? `${result.limit.length} min`
             : `${result.limit.length} notes`}</span
       >
-      <span class="sub">{SPELLING_WORDS[result.spelling]}</span>
-      <span class="sub">frets {span(result.box.loFret, result.box.hiFret)} · strings {strings(result.box.loString, result.box.hiString)}</span>
+      {#each details as d}<span class="sub">{d}</span>{/each}
     </div>
     <div class="stat">
       <span class="k">median</span>
       <span class="v num">{secs(result.medianMs)}s</span>
     </div>
-    <div class="stat" title="right / wrong note / right note outside the box">
+    <div class="stat" title={countsTitle}>
       <span class="k">notes</span>
-      <span class="v num" aria-label={`${result.right} right, ${result.wrong} wrong, ${result.outside} outside the box`}
+      <span class="v num" aria-label={`${result.right} right, ${result.wrong} wrong, ${result.outside} ${outsideWord}`}
         >{result.right}/{result.wrong}/{result.outside}</span
       >
     </div>
@@ -210,9 +212,11 @@
     <div class="stat">
       <span class="k">time</span>
       <span class="v num">{clock(Math.round(result.activeMs / 1000))}</span>
-      {#if result.early && result.limit.goal !== 'endless'}<span class="sub muted">ended early</span>{/if}
+      {#if result.early && !isOpenEnded(result.limit)}<span class="sub muted">ended early</span>{/if}
     </div>
   </div>
+
+  {@render children?.()}
 
   {#if showHistory}
     <div class="history">

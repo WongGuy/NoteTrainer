@@ -298,3 +298,57 @@ describe('DrillEngine with fretboard rules', () => {
     expect(segments[0]).toMatchObject({ mode: 'fretboard', box });
   });
 });
+
+it('stamps each record with the mode it was played in', () => {
+  const { e, attempts, segments } = engine(['C'], ['1'], 1, undefined, { mode: 'intervals' });
+  e.start(0);
+  e.onNote(60, 500, 500);
+  e.setMode('intervals-learn');
+  e.onNote(60, 1000, 1000);
+  expect(attempts.map((a) => a.mode)).toEqual(['intervals', 'intervals-learn']);
+  expect(segments.map((s) => s.mode)).toEqual(['intervals', 'intervals-learn']);
+  expect(attempts[1].segmentId).toBe(segments[1].id);
+});
+
+describe('lead note', () => {
+  /** Root C4 (60) first, then its 3 (E4). */
+  const lead = () => engine(['C'], ['3'], 1, undefined, { lead: () => 60 });
+
+  it('must be played before the answer, and is not counted', () => {
+    const { e, attempts } = lead();
+    e.start(0);
+    expect(e.onNote(64, 500, 500)).toMatchObject({ kind: 'lead', ok: false, midi: 64 }); // the answer, too soon
+    expect(e.onNote(72, 900, 900)).toMatchObject({ kind: 'lead', ok: false }); // the root, wrong octave
+    expect(e.leadPlayed).toBe(false);
+    expect(e.onNote(60, 2000, 2000)).toMatchObject({ kind: 'lead', ok: true });
+    expect(e.leadPlayed).toBe(true);
+    expect(e.session).toMatchObject({ correct: 0, wrong: 0 });
+    expect(e.missed).toBe(false);
+    expect(e.onNote(62, 2400, 2400).kind).toBe('wrong');
+    expect(e.missed).toBe(true);
+    expect(e.onNote(64, 2700, 2700).kind).toBe('correct');
+    // Timed from the lead; only misses after it are kept.
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ responseMs: 700, wrong: [62], interrupted: false });
+    // The next answer needs its own lead.
+    expect(e.leadPlayed).toBe(false);
+    expect(e.missed).toBe(false);
+    expect(e.onNote(64, 3000, 3000).kind).toBe('lead');
+  });
+
+  it('a pause before it leaves the answer whole; one after it does not, and it stays played', () => {
+    const { e, attempts } = lead();
+    e.start(0);
+    e.pause(100);
+    e.resume(5000);
+    e.onNote(60, 5500, 5500);
+    e.onNote(64, 6000, 6000);
+    expect(attempts[0]).toMatchObject({ responseMs: 500, interrupted: false });
+    e.onNote(60, 6500, 6500);
+    e.pause(6600);
+    e.resume(9000);
+    expect(e.leadPlayed).toBe(true);
+    e.onNote(64, 9400, 9400);
+    expect(attempts[1]).toMatchObject({ responseMs: 400, interrupted: true });
+  });
+});

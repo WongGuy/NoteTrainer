@@ -3,7 +3,7 @@
 // new text only shows in some new state, add a scene for it.
 
 import type { SyncedSettings } from '../../../shared/types';
-import { DEFAULT_FRETBOARD } from '../../../shared/types';
+import { DEFAULT_FRETBOARD, DEFAULT_INTERVALS, type IntervalsConfig } from '../../../shared/types';
 import type { Item } from '../types';
 
 export interface Scene {
@@ -67,6 +67,7 @@ async function hover(el: Element, on: Element = el) {
 
 const engine = () => import('../../../web/src/lib/audio/engine.svelte');
 const fretboard = () => import('../../../web/src/lib/fretboard.svelte');
+const intervals = () => import('../../../web/src/lib/intervals.svelte');
 async function listen() {
   const { audio, startAudio } = await engine();
   await startAudio();
@@ -75,6 +76,25 @@ async function listen() {
 
 const board = (patch: Partial<SyncedSettings['fretboard']>) => ({ fretboard: { ...DEFAULT_FRETBOARD, ...patch } });
 const VIEW = '.stats .pickers .seg';
+
+const picks = (patch: Partial<IntervalsConfig>) => ({ intervals: { ...DEFAULT_INTERVALS, ...patch } });
+async function intervalsSession() {
+  await listen();
+  const { drill, session, startOrResume } = await intervals();
+  startOrResume();
+  for (let i = 0; i < 50 && drill.phase !== 'running'; i++) await wait(20);
+  session.refresh();
+}
+/** A finished round, its note history open. */
+async function intervalsDone() {
+  await listen();
+  const { drill } = await intervals();
+  const { intervalRound } = await import('./data');
+  const { intervalSettings } = await import('../../../web/src/lib/settings.svelte');
+  drill.summary = { ...intervalRound(), limit: { goal: 'time', length: 1 }, early: false, activeMs: 60_000, config: intervalSettings() };
+  drill.phase = 'done';
+  await click('.results .icon');
+}
 
 async function pinSquare() {
   const dot = await find('.stats svg .mean-dot');
@@ -136,6 +156,51 @@ export const SCENES: Scene[] = [
       fret.phase = 'done';
     },
   },
+  { id: 'intervals', label: 'Intervals', page: 'intervals', act: listen },
+  { id: 'intervals-note', label: 'Intervals, by note', page: 'intervals', synced: picks({ by: 'note' }), act: listen },
+  { id: 'intervals-session', label: 'Intervals, session', page: 'intervals', act: intervalsSession },
+  { id: 'intervals-learn', label: 'Intervals, Learn', page: 'intervals', synced: picks({ goal: 'learn' }), act: intervalsSession },
+  {
+    id: 'intervals-root-played',
+    label: 'Intervals, root played',
+    page: 'intervals',
+    act: async () => {
+      await intervalsSession();
+      const { session } = await intervals();
+      session.engine.leadPlayed = true;
+      session.refresh();
+    },
+  },
+  {
+    id: 'intervals-missed',
+    label: 'Intervals, missed across G-B',
+    page: 'intervals',
+    act: async () => {
+      await intervalsSession();
+      const { session } = await intervals();
+      const e = session.engine;
+      e.queue[0] = { ...e.queue[0], root: 'C', tones: ['3'], at: { from: { string: 3, fret: 5, midi: 60 }, answer: { string: 2, fret: 5, midi: 64 } } };
+      const now = performance.now();
+      e.onNote(60, now, now);
+      e.onNote(62, now, now);
+      session.refresh();
+    },
+  },
+  {
+    id: 'intervals-wrong-octave',
+    label: 'Intervals, wrong octave',
+    page: 'intervals',
+    act: async () => {
+      await intervalsSession();
+      const { session } = await intervals();
+      session.engine.leadPlayed = true;
+      session.refresh();
+      session.view.feedback = { text: 'F#', octave: 'F#3', correct: false, note: session.wrongNote(0, { ...session.engine.current, pc: 0 }), seq: 1 };
+    },
+  },
+  { id: 'intervals-results', label: 'Intervals, results', page: 'intervals', act: intervalsDone },
+  { id: 'intervals-results-random', label: 'Intervals, results on random frets', page: 'intervals', synced: picks({ fretPick: 'random' }), act: intervalsDone },
+  { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
   { id: 'tuner', label: 'Tuner', page: 'tuner', tuner: 12, act: listen },
   { id: 'tuner-in-tune', label: 'Tuner, in tune', page: 'tuner', tuner: 1, act: listen },
@@ -297,6 +362,15 @@ export const SCENES: Scene[] = [
     },
   },
   {
+    id: 'account-locked-intervals',
+    label: 'Account Settings, intervals session running',
+    page: 'account-settings',
+    user: true,
+    act: async () => {
+      (await intervals()).drill.phase = 'running';
+    },
+  },
+  {
     id: 'account-password',
     label: 'Update Password',
     page: 'account-settings',
@@ -333,12 +407,14 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
   { id: 'error-register', label: 'Register, refused', page: 'login', at: 'POST /api/register', act: () => register('password1') },
   { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
   { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 1) },
+  { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/intervals' },
   { id: 'error-tallies', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/fretboard/tallies' },
 ];
 
 /** The error scene for a text no other scene has, by the code it comes from. */
 export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | null {
   if (file.startsWith('web/src/lib/audio/')) return 'error-audio';
+  if (file === 'web/src/lib/intervals.svelte.ts') return 'error-intervals';
   if (file === 'web/src/lib/api.ts') return 'error-login';
   if (file !== 'worker/index.ts') return null;
   switch (fn) {
@@ -354,6 +430,8 @@ export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | nu
       return 'error-stats';
     case 'fretboardTallies':
       return 'error-tallies';
+    case 'intervals':
+      return 'error-intervals';
     // The page drops these errors, so nobody sees them.
     case 'sync':
     case 'putSettings':

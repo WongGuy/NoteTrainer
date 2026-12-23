@@ -74,6 +74,19 @@ export function history(days = 8): AttemptRecord[] {
 /** One try of one square. */
 export const oneTry = (): AttemptRecord[] => history(1).filter((a) => a.mode === 'fretboard').slice(0, 1);
 
+/** A minute of intervals, with a few misses, some in the wrong octave. */
+export function intervalRound() {
+  const r = random(5);
+  const names = ['b3', '3', 'b5', '5', 'b7', '7'];
+  const events: RoundEvent[] = [];
+  for (let t = 1500; t < 60_000; t += 1200 + r() * 1800) {
+    const name = names[Math.floor(r() * names.length)];
+    if (r() < 0.25) events.push({ t: t - 600, name, midi: 47, ok: false, outside: r() < 0.4 });
+    events.push({ t, name, midi: 52, ok: true, ms: 1100 + r() * 1800 });
+  }
+  return summarizeRound(events, 60_000);
+}
+
 /** A minute of notes, with a few misses. */
 export function round() {
   const r = random(3);

@@ -53,11 +53,31 @@ all four strings). Then play one-minute rounds:
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.
 
+**Intervals**. A close-up of the neck shows a root (its fret or its note) and a
+string; play the root, then the interval named under it on that string.
+
+- The root is at one fret, at any of frets 1-12, or on any of the chosen notes.
+  Every shape an interval can be asked as is listed in `shared/intervals.ts`;
+  one that would land more than 4 frets from the root (some do across guitar's
+  G-B pair) or off the neck is left out there.
+- Green is what to play now: the root, then the string. The root only leads in: nothing played
+  before it counts as right or wrong, and the answer is timed from it.
+- A miss shows the answer. Across guitar's G-B pair, a dotted circle also shows
+  where the shape would land if those strings were a fourth apart like the rest.
+- The exact pitch counts; the right note in another octave is wrong. The same
+  pitch played on another string can't be told apart, so it counts.
+- Learn is an endless session with the answer always showing. Its answers are
+  saved as their own drill (`intervals-learn`), so they count in no stats and
+  don't change what the bag favors.
+- Bags work as on the Fretboard page, weighted by each interval's last 30 tries.
+  Intervals that sound the same (4 and 11) share one slot in the bag, but keep
+  their own stats.
+
 **Chord Tones**. A root and its chord tones, in order, any octave, untimed.
 Stats → by root, by interval, daily trend (chord tones only; the fretboard is its
 own stats view).
 
-Both pages share the stage (the note queue, pause and auto-pause, the detected
+The pages share the stage (the note queue, pause and auto-pause, the detected
 note), `web/src/components/DrillStage.svelte`, and the engine,
 `web/src/lib/drill.ts`; a drill plugs in its own bag and its own rule for what
 counts as right.
@@ -264,5 +284,6 @@ accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
 - Picked notes only (no hammer-ons as answers). Standard tunings only: 6-string
   guitar and 4-string bass (the detector itself only needs a pitch range; bass
   defaults to 35-500 Hz). Bass detection is tested on synthesized strings only.
-- No offline mode, no password reset, no saved drill presets. Only the fretboard
-  drill adapts to your results; chord tones are asked in a fixed pattern.
+- No offline mode, no password reset, no saved drill presets. The fretboard
+  and intervals drills adapt to your results; chord tones are asked in a fixed
+  pattern. Interval answers are saved, but have no stats view yet.

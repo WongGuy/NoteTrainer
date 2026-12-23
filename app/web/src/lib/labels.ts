@@ -5,6 +5,7 @@ import type { ColorBy } from '../../../shared/types';
 
 export const PAGE_LABEL = {
   fretboard: 'Fretboard',
+  intervals: 'Intervals',
   'chord-tones': 'Chord Tones',
   tuner: 'Tuner',
   settings: 'Settings',

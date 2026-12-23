@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
-  import { KEY_PAIRS, ROOTS } from '../../../shared/theory';
+  import { ROOTS } from '../../../shared/theory';
+  import { BLACK_KEYS, KEY_ROWS, NATURALS, NOTE_PRESETS, sameSet, toggled } from '../lib/noteChoices';
 
   let { roots, onChange }: { roots: string[]; onChange: (roots: string[]) => void } = $props();
 
@@ -8,46 +9,21 @@
   // black key's sharp and flat spelling sit above, centred on the gap between
   // its two white keys. The grid has two columns per white key, so a black key
   // starts at column 2i + 2, half a key to the right of white key i.
-  const NATURALS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-  const BLACK: { after: number; sharp: string; flat: string }[] = [
-    { after: 0, sharp: 'C#', flat: 'Db' },
-    { after: 1, sharp: 'D#', flat: 'Eb' },
-    { after: 3, sharp: 'F#', flat: 'Gb' },
-    { after: 4, sharp: 'G#', flat: 'Ab' },
-    { after: 5, sharp: 'A#', flat: 'Bb' },
-  ];
   const keys = [
-    ...BLACK.flatMap((b) => [
+    ...BLACK_KEYS.flatMap((b) => [
       { r: b.sharp, row: 1, col: 2 * b.after + 2 },
       { r: b.flat, row: 2, col: 2 * b.after + 2 },
     ]),
     ...NATURALS.map((r, i) => ({ r, row: 3, col: 2 * i + 1 })),
   ];
 
-  const PRESETS: { label: string; roots: readonly string[] }[] = [
-    { label: ai('All'), roots: ROOTS },
-    { label: ai('Naturals'), roots: ['C', 'D', 'E', 'F', 'G', 'A', 'B'] },
-    { label: ai('Sharps'), roots: ['C#', 'D#', 'F#', 'G#', 'A#'] },
-    { label: ai('Flats'), roots: ['Db', 'Eb', 'Gb', 'Ab', 'Bb'] },
-  ];
-
-  // Two rows that wrap like the circle of fifths: sharp keys left to right, then
-  // flat keys back from F (under C) to F# (under B).
-  const keyRows = [...KEY_PAIRS.slice(0, 6), ...KEY_PAIRS.slice(6).reverse()];
-
-  const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
-
-  function toggleRoot(r: string) {
-    const has = roots.includes(r);
-    if (has && roots.length === 1) return; // at least one root
-    onChange(has ? roots.filter((x) => x !== r) : ROOTS.filter((x) => x === r || roots.includes(x)));
-  }
+  const toggleRoot = (r: string) => onChange(toggled(roots, r, ROOTS));
 </script>
 
 <div class="picker-head">
   <h2>{ai('Roots')}</h2>
   <div class="chips">
-    {#each PRESETS as p}
+    {#each NOTE_PRESETS as p}
       <button class="chip" class:sel={sameSet(roots, p.roots)} onclick={() => onChange([...p.roots])}>{p.label}</button>
     {/each}
   </div>
@@ -63,7 +39,7 @@
 
 <h3>{ai('Scales')}</h3>
 <div class="keys">
-  {#each keyRows as k}
+  {#each KEY_ROWS as k}
     <button
       class="key"
       class:sel={sameSet(roots, k.roots)}

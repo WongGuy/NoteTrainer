@@ -6,6 +6,7 @@
 // detection finished, so detection and driver delay never inflate response times.
 
 import { INTERVAL_NAMES, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
+import type { Cell } from '../../../shared/fretboard';
 import type { InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_SYNCED,
@@ -30,6 +31,8 @@ export interface QueueItem {
   id: number;
   root: string;
   tones: string[];
+  /** Intervals drill: the root's square and the one to play. */
+  at?: { from: Cell; answer: Cell };
 }
 
 export interface Target {
@@ -37,11 +40,14 @@ export interface Target {
   interval: string;
   pc: number;
   spelled: string;
+  at?: QueueItem['at'];
 }
 
 export type NoteOutcome =
   | { kind: 'correct'; spelled: string; attempt: AttemptRecord }
   | { kind: 'wrong'; midi: number; target: Target }
+  /** A note picked while the lead note was due: the lead itself (`ok`) or another. Not counted either way. */
+  | { kind: 'lead'; ok: boolean; midi: number; target: Target }
   | { kind: 'resumed' }
   | { kind: 'ignored' };
 
@@ -160,8 +166,12 @@ export interface EngineOptions {
   instrument?: InstrumentId;
   /** Default: every root twice, never the same pitch twice in a row (makeBag). */
   makeBag?: BagMaker;
+  /** Draws each item itself, instead of a root from the bag with every chosen tone (the intervals drill). */
+  drawItem?: () => Omit<QueueItem, 'id'>;
   /** Default: any octave of the right pitch class. */
   judge?: Judge;
+  /** The MIDI note to play before each answer (the intervals drill's root). Default: none. */
+  lead?: (target: Target) => number | undefined;
   /** Extra fields for each new segment (the fretboard's box). */
   segmentInfo?: () => Partial<SegmentRecord>;
   rng?: Rng;
@@ -175,6 +185,8 @@ export interface EngineOptions {
 export class DrillEngine {
   queue: QueueItem[] = [];
   toneIdx = 0;
+  /** The current target's lead note has been played, so its answer is due. */
+  leadPlayed = false;
   paused = true;
   /** Paused by the no-notes timeout rather than by the user. */
   autoPausedNow = false;
@@ -211,7 +223,12 @@ export class DrillEngine {
   get current(): Target {
     const item = this.queue[0];
     const interval = item.tones[this.toneIdx];
-    return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval) };
+    return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval), at: item.at };
+  }
+
+  /** The current target has been answered wrong at least once. */
+  get missed(): boolean {
+    return this.wrong.length > 0;
   }
 
   get mode(): DrillMode {
@@ -230,6 +247,14 @@ export class DrillEngine {
   setInstrument(instrument: InstrumentId) {
     if (instrument !== this.instrument) {
       this.opts.instrument = instrument;
+      this.newSegment();
+    }
+  }
+
+  /** Switch the drill its records are stamped with. Starts a new segment. */
+  setMode(mode: DrillMode) {
+    if (mode !== this.mode) {
+      this.opts.mode = mode;
       this.newSegment();
     }
   }
@@ -269,6 +294,7 @@ export class DrillEngine {
   }
 
   private nextItem(): QueueItem {
+    if (this.opts.drawItem) return { id: this.nextId++, ...this.opts.drawItem() };
     if (this.bag.length === 0) this.bag = (this.opts.makeBag ?? makeBag)(this.config.roots, this.lastPc, this.rng);
     const root = this.bag.shift()!;
     this.lastPc = pitchClass(root);
@@ -284,6 +310,7 @@ export class DrillEngine {
     this.interrupted = this.paused;
     this.autoPaused = false;
     this.wrong = [];
+    this.leadPlayed = false;
   }
 
   start(nowMs: number) {
@@ -356,6 +383,16 @@ export class DrillEngine {
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
     const target = this.current;
     const played = Math.round(midi);
+    const lead = this.leadPlayed ? undefined : this.opts.lead?.(target);
+    if (lead !== undefined) {
+      const ok = played === lead;
+      if (ok) {
+        // The answer is timed from here, whatever happened before.
+        this.resetAttempt(pluckMs);
+        this.leadPlayed = true;
+      }
+      return { kind: 'lead', ok, midi: played, target };
+    }
     const extra = (this.opts.judge ?? anyOctave)(played, target);
     if (!extra) {
       this.wrong.push(played);
