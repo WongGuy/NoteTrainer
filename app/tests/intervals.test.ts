@@ -19,6 +19,7 @@ import {
 } from '../shared/intervals';
 import { MAX_COPIES, PER_NOTE, STANDARD_TUNING, pitchAt, summarizeRound, type CellStats } from '../shared/fretboard';
 import { BASS_TUNING } from '../shared/instruments';
+import { DEFAULT_INTERVALS, askedFrets, askedRoots, isIntervalsConfig, type IntervalsConfig } from '../shared/types';
 import { ROOTS, interval, isInterval, mod12, pitchClass } from '../shared/theory';
 
 function seeded(seed: number) {
@@ -104,7 +105,7 @@ describe('drawPrompt', () => {
     for (const tuning of [STANDARD_TUNING, BASS_TUNING])
       for (const name of DRILL_INTERVALS) {
         for (const fret of ROOT_FRETS) {
-          const p = drawPrompt(name, { by: 'fret', fret }, tuning, null, rng);
+          const p = drawPrompt(name, { by: 'fret', frets: [fret] }, tuning, null, rng);
           expect(p.from.fret).toBe(fret);
           expect(validPlace(p.root, name, p.from, p.answer, tuning)).toBe(true);
         }
@@ -121,13 +122,24 @@ describe('drawPrompt', () => {
     const rng = seeded(2);
     let last: Prompt | null = null;
     for (let i = 0; i < 500; i++) {
-      const p = drawPrompt('3', { by: 'fret', fret: 5 }, STANDARD_TUNING, last, rng);
+      const p = drawPrompt('3', { by: 'fret', frets: [5] }, STANDARD_TUNING, last, rng);
       if (last) {
         expect(p.from).not.toEqual(last.from);
         expect(p.answer.midi).not.toBe(last.answer.midi);
       }
       last = p;
     }
+  });
+
+  it('asks from every fret in a range, and no other', () => {
+    const rng = seeded(4);
+    const seen = new Set<number>();
+    let last: Prompt | null = null;
+    for (let i = 0; i < 500; i++) {
+      last = drawPrompt('5', { by: 'fret', frets: askedFrets({ ...DEFAULT_INTERVALS, fretPick: 'random', fretRange: [3, 7] }) }, STANDARD_TUNING, last, rng);
+      seen.add(last.from.fret);
+    }
+    expect([...seen].sort()).toEqual([3, 4, 5, 6, 7]);
   });
 
   it('asks a note chosen under two names as often as any other', () => {
@@ -145,6 +157,28 @@ describe('drawPrompt', () => {
     expect(simplestRoot(61, '3')).toBe('Db'); // F, not E#
     expect(simplestRoot(61, 'b3')).toBe('C#'); // E, not Fb
     expect(simplestRoot(60, '3')).toBe('C');
+  });
+});
+
+describe('the root choices', () => {
+  const cfg = (patch: Partial<IntervalsConfig>): IntervalsConfig => ({ ...DEFAULT_INTERVALS, ...patch });
+
+  it('are one fret or a range, all frets when none was saved', () => {
+    expect(askedFrets(cfg({ fretPick: 'fixed', fret: 5, fretRange: [1, 3] }))).toEqual([5]);
+    expect(askedFrets(cfg({ fretPick: 'random' }))).toEqual(ROOT_FRETS);
+    expect(askedFrets(cfg({ fretPick: 'random', fretRange: [2, 4] }))).toEqual([2, 3, 4]);
+  });
+
+  it('are one note or several, several when neither was saved', () => {
+    expect(askedRoots(cfg({ roots: ['C', 'E'] }))).toEqual(['C', 'E']);
+    expect(askedRoots(cfg({ roots: ['D', 'E'], notePick: 'one' }))).toEqual(['D']);
+    expect(askedRoots(cfg({ roots: ['D', 'E'], notePick: 'one', root: 'Bb' }))).toEqual(['Bb']);
+  });
+
+  it('are checked before they are saved', () => {
+    expect(isIntervalsConfig(cfg({ fretRange: [3, 3], notePick: 'one', root: 'Bb' }))).toBe(true);
+    for (const bad of [{ fretRange: [7, 3] }, { fretRange: [0, 5] }, { fretRange: [5] }, { notePick: 'two' }, { root: 'H' }])
+      expect(isIntervalsConfig({ ...DEFAULT_INTERVALS, ...bad }), JSON.stringify(bad)).toBe(false);
   });
 });
 

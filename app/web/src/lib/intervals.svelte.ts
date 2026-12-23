@@ -25,7 +25,7 @@ import {
   type RootChoice,
 } from '../../../shared/intervals';
 import { ROOTS, mod12, pitchClass } from '../../../shared/theory';
-import { isOpenEnded, roundLimit, type AttemptRecord, type DrillConfig, type IntervalsConfig, type IntervalsHistory, type RoundLimit } from '../../../shared/types';
+import { askedFrets, askedRoots, isOpenEnded, roundLimit, type AttemptRecord, type DrillConfig, type IntervalsConfig, type IntervalsHistory, type RoundLimit } from '../../../shared/types';
 
 export type IntervalsResult = RoundSummary & {
   limit: RoundLimit;
@@ -65,9 +65,9 @@ export function setIntervals(patch: Partial<IntervalsConfig>) {
 }
 
 const rootChoice = (c: IntervalsConfig): RootChoice =>
-  c.by === 'note' ? { by: 'note', roots: c.roots } : { by: 'fret', fret: c.fretPick === 'fixed' ? c.fret : null };
+  c.by === 'note' ? { by: 'note', roots: askedRoots(c) } : { by: 'fret', frets: askedFrets(c) };
 
-const drillFor = (c: IntervalsConfig): DrillConfig => ({ roots: c.by === 'note' ? c.roots : [...ROOTS], intervals: c.intervals });
+const drillFor = (c: IntervalsConfig): DrillConfig => ({ roots: c.by === 'note' ? askedRoots(c) : [...ROOTS], intervals: c.intervals });
 
 /** The next prompt: an interval from the bag (a new one drawn from the stats as they stand when it runs out), and a place for it. */
 function drawItem(): Omit<QueueItem, 'id'> {

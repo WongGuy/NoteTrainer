@@ -6,10 +6,10 @@ import { guitar, noteCounts, register, stat, useHelper } from './fixtures';
 
 type Guitar = Awaited<ReturnType<typeof guitar>>;
 
-/** What is asked, read off the page, with its root's pitch and its answer worked out from the string's pitches alone. */
+/** What is asked, read off the page (the tab staff's current prompt, or Learn's neck), with its root's pitch and its answer worked out from the string's pitches alone. */
 async function target(page: Page, inst: InstrumentId = 'guitar') {
-  const name = (await page.locator('.interval').textContent())!.trim();
   const board = page.locator('svg[data-root]');
+  const name = (await page.locator('.prompt.current .interval, span.interval').textContent())!.trim();
   const [string, fret] = (await board.getAttribute('data-root'))!.split(':').map(Number);
   const on = Number(await board.getAttribute('data-target'));
   const { tuning } = INSTRUMENTS[inst];
@@ -21,20 +21,22 @@ async function target(page: Page, inst: InstrumentId = 'guitar') {
   // Up across guitar's G-B pair the answer is a fret higher than its shape, down across it a fret lower.
   const over = inst === 'guitar' && string >= 3 !== on >= 3;
   const fourths = hits[0] + (string >= 3 ? -1 : 1);
-  return { name, fret, on: hits[0], fourths: over && fourths >= 0 ? [String(fourths)] : [], label: (await board.locator('.root-label').textContent())!, root: open(string) + fret, midi: open(on) + hits[0] };
+  return { name, fret, on: hits[0], fourths: over && fourths >= 0 ? [String(fourths)] : [], label: (await page.locator('.prompt.current .root-label, svg[data-root] > .root-label').textContent())!, root: open(string) + fret, midi: open(on) + hits[0] };
 }
 
 /** The frets the answer's circle and the dotted one are at. */
 const shown = (page: Page, circle: 'answer' | 'fourths') =>
   page.locator(`svg[data-root] .${circle}`).evaluateAll((all) => all.map((c) => c.getAttribute('data-fret')));
 
-/** The root is green, and the string isn't, until the root is played. */
+/** The root is green, and the interval isn't, until the root is played. */
 async function playRoot(page: Page, g: Guitar, midi: number, answers: string[] = []) {
-  await expect(page.locator('svg[data-root] .root.due')).toBeVisible();
-  await expect(page.locator('svg[data-root] .string.target.next')).toHaveCount(1);
+  const root = page.locator('svg[data-root] :is(.prompt, .root).due');
+  const interval = page.locator('svg[data-root] :is(.prompt.answering, .string.target:not(.next))');
+  await expect(root).toBeVisible();
+  await expect(interval).toHaveCount(0);
   await g.pluck(midi);
-  await expect(page.locator('svg[data-root] .root.due')).toHaveCount(0);
-  await expect(page.locator('svg[data-root] .string.target.next')).toHaveCount(0);
+  await expect(root).toHaveCount(0);
+  await expect(interval).toHaveCount(1);
   expect(await shown(page, 'answer')).toEqual(answers);
 }
 
@@ -63,6 +65,9 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
   try {
     // At fret 5, the default.
     await start(page);
+    // The next prompts show too, without their answers.
+    await expect.poll(() => page.locator('svg[data-root] .prompt').count()).toBeGreaterThan(2);
+    await expect(page.locator('svg[data-root] .answer')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Foundational' })).toHaveCount(0);
     // The root comes first: its answer, or the root in another octave, gets a ✗ but isn't counted.
     const first = await target(page);
@@ -112,7 +117,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     expect(saved).toHaveLength(14);
     expect(saved!.reduce((s, n) => s + n, 0)).toBe(1);
 
-    // Learn: the answer shows from the start. It is saved, but apart from the rest.
+    // Learn: on the neck, one prompt at a time, its answer showing from the start. It is saved, but apart from the rest.
     await page.getByRole('group', { name: 'Session ends by' }).getByRole('button').first().click();
     await expect(page.getByRole('button', { name: 'Learn' })).toHaveAttribute('aria-pressed', 'true');
     const sent: { mode: string }[] = [];
@@ -123,6 +128,8 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
       accepted += ((await r.json()) as { accepted: number }).accepted;
     });
     await start(page);
+    await expect(page.locator('svg[data-root] .neck')).toBeVisible();
+    await expect(page.locator('.tab')).toHaveCount(0);
     for (let i = 1; i <= 3; i++) {
       const t = await target(page);
       expect(await shown(page, 'answer')).toEqual([String(t.on)]);
@@ -150,10 +157,23 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     await page.locator('nav').getByRole('link', { name: 'Intervals' }).click();
     await expect(page.getByRole('button', { name: 'Foundational' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Random' }).click();
+    const frets = page.getByRole('group', { name: 'Fret', exact: true }).getByRole('button');
+    await expect(frets.and(page.locator('[aria-pressed=true]'))).toHaveCount(12);
+    await frets.nth(6).click();
+    await frets.nth(4).click();
+    await expect(frets.and(page.locator('[aria-pressed=true]'))).toHaveText(['5', '6', '7']);
     await page.getByRole('button', { name: 'Endless' }).click();
     await start(page);
     await expect(page.locator('svg[data-root] .sname')).toHaveCount(4);
-    for (let i = 1; i <= 6; i++) await answer(page, g, i, 'bass');
+    for (let i = 1; i <= 6; i++) expect([5, 6, 7]).toContain((await answer(page, g, i, 'bass')).fret);
+    await endSession(page);
+
+    // One note.
+    await page.getByRole('group', { name: 'Show root as' }).getByRole('button', { name: 'Note' }).click();
+    await page.getByRole('button', { name: 'One' }).click();
+    await page.getByRole('group', { name: 'Note', exact: true }).getByRole('button', { name: 'Bb' }).click();
+    await start(page);
+    for (let i = 1; i <= 4; i++) expect((await answer(page, g, i, 'bass')).label).toBe('Bb');
   } finally {
     g.close();
   }

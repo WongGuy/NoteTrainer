@@ -14,7 +14,7 @@ import {
   type Spelling,
 } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { INTERVAL_PRESETS, isDrillInterval, isRootFret, type IntervalTry } from './intervals';
+import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret, type IntervalTry } from './intervals';
 import { ROOTS, isRoot } from './theory';
 
 /**
@@ -175,13 +175,21 @@ export type IntervalBy = (typeof INTERVAL_BY)[number];
 export const FRET_PICKS = ['random', 'fixed'] as const;
 export type FretPick = (typeof FRET_PICKS)[number];
 
+export const NOTE_PICKS = ['one', 'multiple'] as const;
+export type NotePick = (typeof NOTE_PICKS)[number];
+
 /** Intervals drill choices. */
 export interface IntervalsConfig extends RoundChoice {
   by: IntervalBy;
-  /** By fret: always `fret`, or any of ROOT_FRETS. */
+  /** By fret: always `fret`, or any in `fretRange`. */
   fretPick: FretPick;
   fret: number;
-  /** By note: the notes the circle can be. */
+  /** Lowest and highest random fret. Added later: missing means all of ROOT_FRETS. */
+  fretRange?: [number, number];
+  /** By note: always `root`, or any of `roots`. Added later: missing means multiple. */
+  notePick?: NotePick;
+  /** Missing until one is picked: the first of `roots`. */
+  root?: string;
   roots: string[];
   /** The intervals asked, in DRILL_INTERVALS order. */
   intervals: string[];
@@ -195,6 +203,27 @@ export const DEFAULT_INTERVALS: IntervalsConfig = {
   intervals: [...INTERVAL_PRESETS.foundational],
 };
 
+/** The lowest and highest fret a random root can be on. */
+export function fretRange(c: IntervalsConfig): [number, number] {
+  return c.fretRange ?? [ROOT_FRETS[0], ROOT_FRETS[ROOT_FRETS.length - 1]];
+}
+
+/** By fret: the frets the root can be on. */
+export function askedFrets(c: IntervalsConfig): number[] {
+  if (c.fretPick === 'fixed') return [c.fret];
+  const [low, high] = fretRange(c);
+  return ROOT_FRETS.filter((f) => f >= low && f <= high);
+}
+
+/** By note: the notes the root can be. */
+export function askedRoots(c: IntervalsConfig): string[] {
+  return c.notePick === 'one' ? [c.root ?? c.roots[0]] : c.roots;
+}
+
+function isFretRange(v: unknown): v is [number, number] {
+  return Array.isArray(v) && v.length === 2 && v.every(isRootFret) && v[0] <= v[1];
+}
+
 export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
   if (!v || typeof v !== 'object') return false;
   const c = v as IntervalsConfig;
@@ -202,6 +231,9 @@ export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
     (INTERVAL_BY as readonly unknown[]).includes(c.by) &&
     (FRET_PICKS as readonly unknown[]).includes(c.fretPick) &&
     isRootFret(c.fret) &&
+    (c.fretRange === undefined || isFretRange(c.fretRange)) &&
+    (c.notePick === undefined || (NOTE_PICKS as readonly unknown[]).includes(c.notePick)) &&
+    (c.root === undefined || isRoot(c.root)) &&
     Array.isArray(c.roots) &&
     c.roots.length >= 1 &&
     c.roots.every(isRoot) &&

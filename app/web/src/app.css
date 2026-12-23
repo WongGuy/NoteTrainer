@@ -427,6 +427,9 @@ kbd {
   background: var(--sub-alt-color);
   border-radius: var(--roundness);
 }
+.picks.frets {
+  grid-template-columns: repeat(12, 1fr);
+}
 .picks button {
   background: transparent;
   color: var(--sub-color);

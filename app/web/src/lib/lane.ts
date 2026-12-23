@@ -1,4 +1,4 @@
-// Motion for the note lane: a continuous scroll position that follows the index
+// Motion for the lanes (the note lane and the intervals' tab staff): a continuous scroll position that follows the index
 // of the current note, so notes slide into place instead of jumping.
 //
 // Each answer plans one smooth glide (a cubic curve) from where the lane is, at
@@ -11,7 +11,7 @@
 // - Speed comes from distance: a note answered before it has arrived makes the
 //   lane hurry to catch up, rather than lag.
 //
-// Pure logic (no DOM), so it is unit-tested directly. Units: positions in notes,
+// Pure logic (no DOM, but for onFrames), so it is unit-tested directly. Units: positions in notes,
 // times in seconds.
 
 export const LANE = {
@@ -109,6 +109,76 @@ export class LaneMotion {
     this.v = (d * 6 * u * (1 - u) + g.dur * g.v0 * (1 - u) * (1 - 3 * u)) / g.dur;
     return true;
   }
+}
+
+/**
+ * What a lane draws: the queue, plus the items played but still sliding off,
+ * scrolled by LaneMotion. Shared by the note lane and the intervals' tab staff,
+ * so both speed up with the player in the same way.
+ */
+export class LaneScroll<T> {
+  readonly motion = new LaneMotion();
+  private played: T[] = [];
+  private queue: readonly T[] = [];
+  private head: number | null = null;
+  private dirty = true;
+
+  /**
+   * `at`: an item's place on the lane, in notes. `keep`: how many notes past the
+   * hit spot a played item is still drawn.
+   */
+  constructor(
+    private at: (item: T) => number,
+    private keep: number,
+  ) {}
+
+  /**
+   * Follow the drill: `head` is the note to play now, `t` the time in seconds. A
+   * step on by a note or two slides; anything else (a new drill, a fresh queue)
+   * jumps straight there.
+   */
+  follow(queue: readonly T[], head: number, t: number) {
+    if (!queue.length) return;
+    if (this.head === null || head < this.head || head - this.head > 2) {
+      this.motion.reset(head);
+      this.played = [];
+    } else if (head > this.head) {
+      const first = this.at(queue[0]);
+      this.played.push(...this.queue.filter((it) => this.at(it) < first && !this.played.some((p) => this.at(p) === this.at(it))));
+      this.motion.advance(head, t);
+    }
+    this.head = head;
+    this.queue = queue;
+    this.dirty = true;
+  }
+
+  /** Draw again on the next frame even if nothing moves (the lane was resized). */
+  redraw() {
+    this.dirty = true;
+  }
+
+  /** Move on by `dt` seconds: the items to draw, or null if nothing changed. `still`: jump instead of sliding. */
+  step(dt: number, still = false): T[] | null {
+    const { motion } = this;
+    if (still && motion.pos !== motion.head) motion.reset(motion.head);
+    const moving = !still && motion.step(dt);
+    this.played = this.played.filter((p) => this.at(p) - motion.pos > -this.keep);
+    if (!moving && !this.dirty) return null;
+    this.dirty = false;
+    return [...this.played, ...this.queue];
+  }
+}
+
+/** Call `frame` with the seconds since the last one, every animation frame. Returns a stop function. */
+export function onFrames(frame: (dt: number) => void): () => void {
+  let last: number | null = null;
+  const run = (t: number) => {
+    frame(last === null ? 0 : (t - last) / 1000);
+    last = t;
+    raf = requestAnimationFrame(run);
+  };
+  let raf = requestAnimationFrame(run);
+  return () => cancelAnimationFrame(raf);
 }
 
 /**

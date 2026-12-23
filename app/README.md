@@ -53,20 +53,26 @@ all four strings). Then play one-minute rounds:
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.
 
-**Intervals**. A close-up of the neck shows a root (its fret or its note) and a
-string; play the root, then the interval named under it on that string.
+**Intervals**. Prompts scroll in on a tab staff, one line per string: a root (its
+fret or its note, in a circle on its string), then the name of the interval to
+play from it, on the string to play it on.
 
-- The root is at one fret, at any of frets 1-12, or on any of the chosen notes.
+- The root is at one fret, at a random fret in a chosen range (within 1-12), on
+  one note, or on any of several chosen notes.
   Every shape an interval can be asked as is listed in `shared/intervals.ts`;
   one that would land more than 4 frets from the root (some do across guitar's
   G-B pair) or off the neck is left out there.
-- Green is what to play now: the root, then the string. The root only leads in: nothing played
+- Green is what to play now: the root, then the interval. The root only leads in: nothing played
   before it counts as right or wrong, and the answer is timed from it.
-- A miss shows the answer. Across guitar's G-B pair, a dotted circle also shows
-  where the shape would land if those strings were a fourth apart like the rest.
+- Each right note, root or interval, moves the staff on by one. It scrolls like
+  the note queue on the other pages (`web/src/lib/lane.ts`): gentle slides that
+  stop for a slow player, a steady scroll at a quick player's own speed.
+- A miss shows the answer's fret. Across guitar's G-B pair, a dotted circle also shows
+  the fret where the shape would land if those strings were a fourth apart like the rest.
 - The exact pitch counts; the right note in another octave is wrong. The same
   pitch played on another string can't be told apart, so it counts.
-- Learn is an endless session with the answer always showing. Its answers are
+- Learn is an endless session that shows each shape on a close-up of the neck, the
+  answer always showing, instead of the tab staff. Its answers are
   saved as their own drill (`intervals-learn`), so they count in no stats and
   don't change what the bag favors.
 - Bags work as on the Fretboard page, weighted by each interval's last 30 tries.

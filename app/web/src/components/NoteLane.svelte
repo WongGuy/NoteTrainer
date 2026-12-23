@@ -5,7 +5,7 @@
   // instead of redrawing it, and a quick player keeps it cruising at their pace
   // (see lib/lane.ts), so the eyes can stay on what comes next.
   import type { QueueItem } from '../lib/drill';
-  import { LaneMotion, laneRootPx } from '../lib/lane';
+  import { LaneScroll, laneRootPx, onFrames } from '../lib/lane';
 
   let {
     queue,
@@ -67,18 +67,13 @@
     return Math.min(1, Math.max(0, u / (VISIBLE - 1)));
   }
 
-  const motion = new LaneMotion();
+  // Played notes stay until they have slid off to the left.
+  const lane = new LaneScroll<QueueItem>((item) => item.id, 1.2);
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let width = $state(0);
   /** The current note's font size, in px: from the lane's width, the same rule on every page. */
   let rootPx = $derived(laneRootPx(width));
   let tiles: Tile[] = $state([]);
-
-  // Notes played but still sliding off to the left; the last queue seen.
-  let played: QueueItem[] = [];
-  let lastQueue: QueueItem[] = [];
-  let headId: number | null = null;
-  let dirty = true;
 
   // Where the hit spot sits, and the spacing (px per unit of offsetAt): enough
   // that two-letter names like Db and Eb never touch. With laneRootPx, the
@@ -92,65 +87,27 @@
   // the old note would still be marked current, with the new tone index.
   let head = $derived(current?.id ?? Infinity);
 
-  // Follow the drill's queue: a step on by a note or two slides; anything else
-  // (a new drill, a fresh queue) jumps straight there.
   $effect(() => {
-    const q = queue;
-    const head = q[0]?.id;
-    if (head === undefined) return;
-    if (headId === null || head < headId || head - headId > 2) {
-      motion.reset(head);
-      played = [];
-    } else if (head > headId) {
-      played.push(...lastQueue.filter((it) => it.id < head && !played.some((p) => p.id === it.id)));
-      motion.advance(head, performance.now() / 1000);
-    }
-    headId = head;
-    lastQueue = q;
-    dirty = true;
+    if (queue.length) lane.follow(queue, queue[0].id, performance.now() / 1000);
   });
 
   $effect(() => {
     void hitX;
     void spacing;
-    dirty = true;
+    lane.redraw();
   });
 
-  $effect(() => {
-    let raf = 0;
-    let last: number | null = null;
-    const frame = (t: number) => {
-      const dt = last === null ? 0 : (t - last) / 1000;
-      last = t;
-      render(dt);
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  });
+  $effect(() => onFrames(render));
 
   function render(dt: number) {
-    let moving: boolean;
-    if (reduceMotion.matches) {
-      if (motion.pos !== motion.head) motion.reset(motion.head);
-      moving = false;
-    } else {
-      moving = motion.step(dt);
-    }
-    played = played.filter((p) => p.id - motion.pos > -1.2);
-
-    const next: Tile[] = [];
-    for (const item of [...played, ...lastQueue]) {
-      const u = item.id - motion.pos; // notes from the hit spot
-      const done = item.id < motion.head;
-      const scale = sizeAt(u);
-      const opacity = done && u < 0 ? Math.min(1, Math.max(0, 1 + u / 0.8)) : opacityAt(u);
-      const x = hitX + spacing * offsetAt(u);
-      next.push({ item, x, scale, opacity, mix: mixAt(u) });
-    }
-
-    if (moving || dirty) tiles = next;
-    dirty = false;
+    const items = lane.step(dt, reduceMotion.matches);
+    if (!items) return;
+    const { pos, head } = lane.motion;
+    tiles = items.map((item) => {
+      const u = item.id - pos; // notes from the hit spot
+      const opacity = item.id < head && u < 0 ? Math.min(1, Math.max(0, 1 + u / 0.8)) : opacityAt(u);
+      return { item, x: hitX + spacing * offsetAt(u), scale: sizeAt(u), opacity, mix: mixAt(u) };
+    });
   }
 </script>
 

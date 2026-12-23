@@ -158,6 +158,8 @@ export const SCENES: Scene[] = [
   },
   { id: 'intervals', label: 'Intervals', page: 'intervals', act: listen },
   { id: 'intervals-note', label: 'Intervals, by note', page: 'intervals', synced: picks({ by: 'note' }), act: listen },
+  { id: 'intervals-one-note', label: 'Intervals, one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: listen },
+  { id: 'intervals-random', label: 'Intervals, random frets', page: 'intervals', synced: picks({ fretPick: 'random', fretRange: [3, 7] }), act: listen },
   { id: 'intervals-session', label: 'Intervals, session', page: 'intervals', act: intervalsSession },
   { id: 'intervals-learn', label: 'Intervals, Learn', page: 'intervals', synced: picks({ goal: 'learn' }), act: intervalsSession },
   {
@@ -200,6 +202,8 @@ export const SCENES: Scene[] = [
   },
   { id: 'intervals-results', label: 'Intervals, results', page: 'intervals', act: intervalsDone },
   { id: 'intervals-results-random', label: 'Intervals, results on random frets', page: 'intervals', synced: picks({ fretPick: 'random' }), act: intervalsDone },
+  { id: 'intervals-results-range', label: 'Intervals, results on a range of frets', page: 'intervals', synced: picks({ fretPick: 'random', fretRange: [3, 7] }), act: intervalsDone },
+  { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
   { id: 'tuner', label: 'Tuner', page: 'tuner', tuner: 12, act: listen },

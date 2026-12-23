@@ -11,13 +11,15 @@
   import RoundTimer from '../components/RoundTimer.svelte';
   import RoundResults from '../components/RoundResults.svelte';
   import IntervalBoard from '../components/IntervalBoard.svelte';
+  import IntervalTab from '../components/IntervalTab.svelte';
   import IntervalBreakdown from '../components/IntervalBreakdown.svelte';
   import NotesPicker from '../components/NotesPicker.svelte';
   import IntervalsPicker from '../components/IntervalsPicker.svelte';
+  import FretRangePicker from '../components/FretRangePicker.svelte';
   import GuestNote from '../components/GuestNote.svelte';
   import { INSTRUMENTS } from '../../../shared/instruments';
   import { ROOT_FRETS, fourthsFret } from '../../../shared/intervals';
-  import { FRET_PICKS, INTERVAL_BY, INTERVAL_GOALS, type FretPick, type IntervalBy } from '../../../shared/types';
+  import { FRET_PICKS, INTERVAL_BY, INTERVAL_GOALS, askedFrets, askedRoots, fretRange, type FretPick, type IntervalBy } from '../../../shared/types';
 
   const BY_LABEL: Record<IntervalBy, string> = { fret: 'Fret', note: 'Note' };
   const PICK_LABEL: Record<FretPick, string> = { random: 'Random', fixed: 'Fixed' };
@@ -29,12 +31,21 @@
 
   let startLabel = $derived(drill.phase === 'running' ? 'Resume' : drill.phase === 'done' ? 'Again' : 'Start');
 
+  function noteDetail(roots: string[]): string {
+    if (roots.length === 1) return ai(`note ${roots[0]}`);
+    return ai(`${NOTE_PRESETS.find((p) => sameSet(roots, p.roots))?.label.toLowerCase() ?? roots.length} notes`);
+  }
+
+  function fretDetail(frets: number[]): string {
+    if (frets.length === 1) return ai(`fret ${frets[0]}`);
+    return frets.length === ROOT_FRETS.length ? ai('random frets') : ai(`random frets ${frets[0]}-${frets[frets.length - 1]}`);
+  }
+
   /** What the round was played with. */
   function details({ config: c }: IntervalsResult): string[] {
-    const notes = NOTE_PRESETS.find((p) => sameSet(c.roots, p.roots))?.label.toLowerCase() ?? c.roots.length;
     const preset = intervalPreset(c.intervals);
     return [
-      c.by === 'note' ? ai(`${notes} notes`) : c.fretPick === 'fixed' ? ai(`fret ${c.fret}`) : ai('random frets'),
+      c.by === 'note' ? noteDetail(askedRoots(c)) : fretDetail(askedFrets(c)),
       ai(`${preset ? INTERVAL_PRESET_LABEL[preset].toLowerCase() : c.intervals.length} intervals`),
     ];
   }
@@ -88,7 +99,16 @@
       {/if}
     {/snippet}
     {#snippet prompt()}
-      {#if now?.at}
+      {#if drill.limit.goal !== 'learn'}
+        <IntervalTab
+          tuning={INSTRUMENTS[instrument()].tuning}
+          queue={view.queue}
+          label={({ at, root }) => (cfg.by === 'fret' ? String(at.from.fret) : root)}
+          leadPlayed={view.leadPlayed}
+          missed={view.missed}
+        />
+      {:else if now?.at}
+        <!-- Learn is about the shapes, so it shows them on the neck. -->
         <div class="prompt">
           <IntervalBoard
             tuning={INSTRUMENTS[instrument()].tuning}
@@ -97,7 +117,7 @@
             answer={now.at.answer}
             fourths={fourthsFret(now.at)}
             due={!view.leadPlayed}
-            reveal={view.missed || drill.limit.goal === 'learn'}
+            reveal
           />
           <span class="interval" aria-live="polite">{now.tones[0]}</span>
         </div>
@@ -130,9 +150,17 @@
                 <button class:on={cfg.fret === f} aria-pressed={cfg.fret === f} onclick={() => setIntervals({ fret: f })}>{f}</button>
               {/each}
             </div>
+          {:else}
+            <FretRangePicker title={BY_LABEL.fret} range={fretRange(cfg)} onChange={(r) => setIntervals({ fretRange: r })} />
           {/if}
         {:else}
-          <NotesPicker title={BY_LABEL.note} notes={cfg.roots} onChange={(roots) => setIntervals({ roots })} />
+          <NotesPicker
+            title={BY_LABEL.note}
+            pick={cfg.notePick ?? 'multiple'}
+            notes={askedRoots(cfg)}
+            onPick={(notePick) => setIntervals({ notePick })}
+            onChange={(notes) => setIntervals(cfg.notePick === 'one' ? { root: notes[0] } : { roots: notes })}
+          />
         {/if}
       </section>
       <section class="panel" aria-label="Intervals">
@@ -167,9 +195,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 2rem 4rem;
     align-items: start;
-  }
-  .frets {
-    grid-template-columns: repeat(12, 1fr);
   }
   @media (max-width: 900px) {
     .pickers {

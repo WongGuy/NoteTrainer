@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANE, LaneMotion } from '../web/src/lib/lane';
+import { LANE, LaneMotion, LaneScroll } from '../web/src/lib/lane';
 
 const DT = 1 / 120;
 
@@ -137,5 +137,62 @@ describe('LaneMotion', () => {
     m.reset(7);
     expect(m.pos).toBe(7);
     expect(m.step(DT)).toBe(false);
+  });
+});
+
+describe('LaneScroll', () => {
+  type Item = { id: number };
+  const queue = (first: number) => Array.from({ length: 7 }, (_, i): Item => ({ id: first + i }));
+  const settle = (l: LaneScroll<Item>) => {
+    let items: Item[] | null = null;
+    for (let next = l.step(DT); next; next = l.step(DT)) items = next;
+    return items;
+  };
+
+  it('keeps a played item until it has slid off', () => {
+    const l = new LaneScroll<Item>((i) => i.id, 0.8);
+    l.follow(queue(0), 0, 0);
+    expect(l.step(DT)).toEqual(queue(0));
+    expect(l.step(DT)).toBeNull(); // nothing moves
+    l.follow(queue(1), 1, 1);
+    expect(l.step(DT)![0]).toEqual({ id: 0 });
+    expect(settle(l)).toEqual(queue(1));
+  });
+
+  it('moves on by one per note where items hold two, as the intervals do', () => {
+    const l = new LaneScroll<Item>((i) => 2 * i.id, 2.2);
+    l.follow(queue(3), 6, 0);
+    l.follow(queue(3), 7, 1); // the root: same queue
+    expect(settle(l)).toEqual(queue(3));
+    expect(l.motion.pos).toBe(7);
+    l.follow(queue(4), 8, 2); // the interval
+    expect(settle(l)).toEqual([{ id: 3 }, ...queue(4)]); // both its notes are still in view
+    expect(l.motion.pos).toBe(8);
+  });
+
+  it('runs at a player\'s speed, whichever note of an item they are on', () => {
+    const l = new LaneScroll<Item>((i) => 2 * i.id, 2.2);
+    const gap = 0.4;
+    let from = 0;
+    for (let n = 0; n <= 30; n++) {
+      if (n === 10) from = l.motion.pos;
+      l.follow(queue(n >> 1), n, n * gap);
+      for (let s = 0; s < gap - DT / 2; s += DT) {
+        l.step(DT);
+        if (n >= 10) expect(l.motion.v).toBeGreaterThan(0.5 / gap); // never stops
+      }
+    }
+    expect((l.motion.pos - from) / (21 * gap)).toBeCloseTo(1 / gap, 1);
+  });
+
+  it('jumps to a fresh queue, and with reduced motion', () => {
+    const l = new LaneScroll<Item>((i) => i.id, 1);
+    l.follow(queue(0), 0, 0);
+    l.follow(queue(9), 9, 1);
+    expect(l.step(DT)).toEqual(queue(9));
+    expect(l.motion.pos).toBe(9);
+    l.follow(queue(10), 10, 2);
+    l.step(DT, true);
+    expect(l.motion.pos).toBe(10);
   });
 });

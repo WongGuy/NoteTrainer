@@ -106,8 +106,8 @@ export function fourthsFret({ from, answer }: Pick<Prompt, 'from' | 'answer'>): 
   return from.fret + (answer.midi - from.midi) - 5 * (from.string - answer.string);
 }
 
-/** Where the roots can be: every string at one fret, at frets 1-12, or wherever the chosen notes are. */
-export type RootChoice = { by: 'fret'; fret: number | null } | { by: 'note'; roots: readonly string[] };
+/** Where the roots can be: every string at the chosen frets, or wherever the chosen notes are. */
+export type RootChoice = { by: 'fret'; frets: readonly number[] } | { by: 'note'; roots: readonly string[] };
 
 export interface Prompt {
   interval: string;
@@ -140,7 +140,7 @@ export function drawPrompt(
   rng: () => number = Math.random,
 ): Prompt {
   const pcs = choice.by === 'note' ? new Set(choice.roots.map(pitchClass)) : null;
-  const frets = choice.by === 'fret' && choice.fret != null ? [choice.fret] : ROOT_FRETS;
+  const frets = choice.by === 'fret' ? choice.frets : ROOT_FRETS;
   let all: { from: Cell; answer: Cell }[] = [];
   for (let string = 1; string <= tuning.length; string++) {
     for (const fret of frets) {
