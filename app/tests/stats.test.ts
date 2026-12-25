@@ -7,15 +7,18 @@ import {
   DRILL_INTERVALS,
   ROOT_FRETS,
   answers,
+  askable,
   drawPrompt,
   intervalGroup,
   intervalShape,
+  latestPerAsk,
   shapeKey,
   type Prompt,
+  type RootChoice,
 } from '../shared/intervals';
-import { computeStats, fretTalliesFromRecords, rangeStart, rowFromRecord, shapeStepsFromRecords, statsFromRecords } from '../shared/stats';
+import { computeStats, fretTalliesFromRecords, rangeStart, rowFromRecord, shapeStepsFromRecords, shapeTry, statsFromRecords } from '../shared/stats';
 import type { AttemptRecord, ShapeStep } from '../shared/types';
-import { shapeStepsSql } from '../worker/shapeSteps';
+import { shapeStepsSql, shapeTriesSql } from '../worker/shapeSteps';
 
 const NOW = Date.UTC(2026, 11, 13, 18, 0, 0);
 const HOUR = 3_600_000;
@@ -123,7 +126,9 @@ describe('interval shapes over time', () => {
     let last: Prompt | null = null;
     const out: AttemptRecord[] = [];
     for (let i = 0; i < 1500; i++) {
-      const p: Prompt = drawPrompt(['b3', '5', '9', '#4'][i % 4], { by: 'fret', frets: ROOT_FRETS }, tuning, last, rnd);
+      const roots: RootChoice = { by: 'fret', frets: ROOT_FRETS };
+      const asks = askable([['b3', '5', '9', '#4'][i % 4]], roots, tuning);
+      const p: Prompt = drawPrompt(asks[Math.floor(rnd() * asks.length)], roots, tuning, last, rnd);
       last = p;
       const at = NOW - (1500 - i) * 0.64 * HOUR;
       out.push(
@@ -184,6 +189,12 @@ describe('interval shapes over time', () => {
       );
       for (const a of records)
         add.run(a.id, a.segmentId, a.at, a.root, a.interval, a.responseMs, +a.interrupted, JSON.stringify(a.wrong), a.wrong.length, a.mode!, a.midi!, a.string!, a.fret!, a.rootString!, a.rootFret!, instrument);
+      const tries = db.prepare(shapeTriesSql(instrument)).all(1, instrument).map((r) => ({
+        interval: r.interval, strings: r.strings, frets: r.frets, at: r.at, ms: r.response_ms, interrupted: !!r.interrupted, wrong: r.wrong_count,
+      }));
+      const newest = latestPerAsk(records.filter((a) => a.mode === 'intervals').map((a) => shapeTry(a)!));
+      expect(tries.length).toBeGreaterThan(200);
+      expect(tries.sort((a, b) => Number(b.at) - Number(a.at))).toEqual(newest);
       for (const by of ['day', 'session'] as const)
         for (const range of ['7d', 'all'] as const) {
           const rows = db.prepare(shapeStepsSql(instrument, by, tz)).all(1, instrument, rangeStart(range, NOW, tz)) as unknown as ShapeStep[];

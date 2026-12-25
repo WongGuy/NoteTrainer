@@ -111,6 +111,23 @@ describe('arrangeNoRepeats', () => {
     }
   });
 
+  it('keeps a family apart too, but never at the cost of a repeated key', () => {
+    const rng = seeded(5);
+    const family = (k: number) => Math.floor(k / 3);
+    for (let trial = 0; trial < 2000; trial++) {
+      const items: number[] = [];
+      for (let k = 0; k < 9; k++) for (let n = Math.floor(rng() * 6); n > 0; n--) items.push(k);
+      const prev = rng() < 0.3 ? null : Math.floor(rng() * 9);
+      const count = (list: number[]) => list.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<number, number>());
+      const out = arrangeNoRepeats(items, (k) => k, prev, rng, family);
+      expect([...out].sort()).toEqual([...items].sort());
+      const fewest = minRepeats(count(items), prev);
+      expect(repeats(out, prev)).toBe(fewest);
+      const families = minRepeats(count(items.map(family)), prev === null ? null : family(prev));
+      if (fewest === 0 && families === 0) expect(repeats(out.map(family), prev === null ? null : family(prev))).toBe(0);
+    }
+  });
+
   it('keeps each spelling with its pitch', () => {
     const out = arrangeNoRepeats(['C#', 'Db', 'C#', 'D', 'D', 'E'], pitchClass, null, seeded(3));
     expect([...out].sort()).toEqual(['C#', 'C#', 'D', 'D', 'Db', 'E']);

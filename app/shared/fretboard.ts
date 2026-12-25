@@ -449,33 +449,36 @@ export function needWeights<K>(keys: readonly K[], stats: ReadonlyMap<K, CellSta
 }
 
 /**
- * Copies per note from its weight: the bag keeps its size (`perNote` per note
- * on average), every note keeps at least MIN_COPIES and at most MAX_COPIES, and
- * no note gets so many that the bag can't be ordered without a back-to-back
- * repeat (see capForNoRepeats; `lastPc` is the note asked just before the bag).
+ * Copies per note (or interval shape) from its weight: the bag keeps its size
+ * (`perNote` per note on average), and every note keeps at least MIN_COPIES and
+ * at most MAX_COPIES.
  */
-function countsFromWeights(
-  pcs: readonly number[],
-  weight: ReadonlyMap<number, number>,
+function countsFromWeights<K>(
+  pcs: readonly K[],
+  weight: ReadonlyMap<K, number>,
   perNote: number,
-  lastPc: number | null,
-  floor: ReadonlyMap<number, number> = new Map(),
-): Map<number, number> {
+  floor: ReadonlyMap<K, number> = new Map(),
+): Map<K, number> {
   const total = perNote * pcs.length;
   const sum = pcs.reduce((s, pc) => s + weight.get(pc)!, 0);
-  const copies = (pc: number) =>
+  const copies = (pc: K) =>
     Math.min(MAX_COPIES, Math.max(MIN_COPIES, floor.get(pc) ?? 0, Math.round((total * weight.get(pc)!) / sum)));
-  return capForNoRepeats(new Map(pcs.map((pc) => [pc, copies(pc)])), lastPc);
+  return new Map(pcs.map((pc) => [pc, copies(pc)]));
 }
 
-/** Every bag, by pitch class: each note gets copies in proportion to its need weight (see needWeights). */
+/**
+ * Every bag, by pitch class: each note gets copies in proportion to its need
+ * weight (see needWeights), but never so many that the bag can't be ordered
+ * without a back-to-back repeat (see capForNoRepeats; `lastPc` is the note asked
+ * just before the bag).
+ */
 export function weightedCounts(
   pcs: readonly number[],
   stats: ReadonlyMap<number, CellStats>,
   perNote = PER_NOTE,
   lastPc: number | null = null,
 ): Map<number, number> {
-  return countsFromWeights(pcs, needWeights(pcs, stats), perNote, lastPc);
+  return capForNoRepeats(countsFromWeights(pcs, needWeights(pcs, stats), perNote), lastPc);
 }
 
 /**
@@ -518,7 +521,7 @@ export function spelledCounts(
     }),
   );
   const out = new Map<string, number>();
-  for (const [pc, copies] of countsFromWeights([...byPc.keys()], pcWeight, perNote, lastPc, pcFloor)) {
+  for (const [pc, copies] of capForNoRepeats(countsFromWeights([...byPc.keys()], pcWeight, perNote, pcFloor), lastPc)) {
     const ns = byPc.get(pc)!;
     if (ns.length === 1) {
       out.set(ns[0], copies);
@@ -541,26 +544,25 @@ export function spelledCounts(
 }
 
 /**
- * A bag of names that come in groups (intervals that sound the same): a group's
- * share comes from the mean weight of its names, so three names together come up
- * as often as one alone, and its copies are split between them by weight. Unlike
- * spelledCounts, names with few tries get no extra copies: that would give a
- * group more the more names it has.
+ * A bag of names that come in groups (the intervals one shape is asked as): a
+ * group's share comes from the mean weight of its names, so three names together
+ * come up as often as one alone, and its copies are split between them by weight.
+ * Unlike spelledCounts, names with few tries get no extra copies: that would give
+ * a group more the more names it has. Nor is a group held back to avoid repeats.
  */
-export function groupedCounts(
+export function groupedCounts<K>(
   names: readonly string[],
   stats: ReadonlyMap<string, CellStats>,
-  group: (name: string) => number,
-  last: number | null = null,
+  group: (name: string) => K,
+  perGroup: number,
   rng: () => number = Math.random,
-  perGroup = PER_NOTE,
 ): Map<string, number> {
   const weight = needWeights(names, stats);
-  const groups = new Map<number, string[]>();
+  const groups = new Map<K, string[]>();
   for (const n of names) groups.set(group(n), [...(groups.get(group(n)) ?? []), n]);
   const mean = new Map([...groups].map(([g, ns]) => [g, ns.reduce((s, n) => s + weight.get(n)!, 0) / ns.length]));
   const out = new Map<string, number>();
-  for (const [g, copies] of countsFromWeights([...groups.keys()], mean, perGroup, last)) {
+  for (const [g, copies] of countsFromWeights([...groups.keys()], mean, perGroup)) {
     // In random order, so the copies left over by rounding don't always go to the same name.
     const ns = groups
       .get(g)!

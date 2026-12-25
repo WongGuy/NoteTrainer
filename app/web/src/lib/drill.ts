@@ -69,7 +69,7 @@ export function shuffle<T>(a: T[], rng: Rng) {
  * exists. A key with n of the M copies needs n - 1 others between its copies,
  * one more if it may not come first: so 2n - M - 1 (or 2n - M) repeats it can't avoid.
  */
-export function minRepeats(counts: ReadonlyMap<number, number>, prev: number | null): number {
+export function minRepeats<K>(counts: ReadonlyMap<K, number>, prev: K | null): number {
   let total = 0;
   for (const n of counts.values()) total += n;
   let worst = 0;
@@ -84,9 +84,18 @@ export function minRepeats(counts: ReadonlyMap<number, number>, prev: number | n
  * keys that still leave a repeat-free finish possible, so the order can never
  * paint itself into a corner. When no repeat-free order exists (one note holds
  * more than half the bag), it gives one with the fewest repeats possible.
+ *
+ * `family` groups keys (an interval's shapes): among the orders that do as well
+ * by key, neighbors of one family are avoided too, as far as they can be.
  */
-export function arrangeNoRepeats<T>(items: readonly T[], key: (item: T) => number, prev: number | null, rng: Rng): T[] {
-  const groups = new Map<number, T[]>();
+export function arrangeNoRepeats<T, K>(
+  items: readonly T[],
+  key: (item: T) => K,
+  prev: K | null,
+  rng: Rng,
+  family?: (key: K) => number,
+): T[] {
+  const groups = new Map<K, T[]>();
   for (const item of items) {
     const k = key(item);
     let g = groups.get(k);
@@ -95,24 +104,37 @@ export function arrangeNoRepeats<T>(items: readonly T[], key: (item: T) => numbe
   }
   for (const g of groups.values()) shuffle(g, rng);
   const counts = new Map([...groups].map(([k, g]) => [k, g.length]));
+  const families = new Map<number, number>();
+  if (family) for (const [k, n] of counts) families.set(family(k), (families.get(family(k)) ?? 0) + n);
+  /** The family repeats still to come if `k` is next. */
+  const familyCost = (k: K): number => {
+    if (!family) return 0;
+    const f = family(k);
+    families.set(f, families.get(f)! - 1);
+    const cost = (last !== null && family(last) === f ? 1 : 0) + minRepeats(families, f);
+    families.set(f, families.get(f)! + 1);
+    return cost;
+  };
 
   const out: T[] = [];
   let last = prev;
   while (out.length < items.length) {
     const best = minRepeats(counts, last);
     // Keys that can come next without making the rest worse than the best still possible.
-    const options: number[] = [];
-    let weight = 0;
+    let options: K[] = [];
     for (const [k, n] of counts) {
       if (n === 0) continue;
       counts.set(k, n - 1);
       const cost = (k === last ? 1 : 0) + minRepeats(counts, k);
       counts.set(k, n);
-      if (cost === best) {
-        options.push(k);
-        weight += n;
-      }
+      if (cost === best) options.push(k);
     }
+    if (family) {
+      const costs = options.map(familyCost);
+      const least = Math.min(...costs);
+      options = options.filter((_, i) => costs[i] === least);
+    }
+    const weight = options.reduce((s, k) => s + counts.get(k)!, 0);
     // Weighted by copies left, as a plain shuffle would be.
     let r = rng() * weight;
     let pick = options[options.length - 1];
@@ -124,6 +146,7 @@ export function arrangeNoRepeats<T>(items: readonly T[], key: (item: T) => numbe
       }
     }
     counts.set(pick, counts.get(pick)! - 1);
+    if (family) families.set(family(pick), families.get(family(pick))! - 1);
     out.push(groups.get(pick)!.pop()!);
     last = pick;
   }

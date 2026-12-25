@@ -3,7 +3,7 @@
 import { INTERVAL_NAMES, ROOTS } from './theory';
 import { boxSize, summarize } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { intervalShape, shapeKey } from './intervals';
+import { intervalShape, shapeKey, type ShapeTry } from './intervals';
 import type { AttemptRecord, FretTally, ShapeStep, TallyBy, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
 
 export interface AttemptRow {
@@ -151,6 +151,17 @@ export function fretTalliesFromRecords(
   return [...map.values()].sort((x, y) => x.at - y.at);
 }
 
+/** An intervals answer as the shape it was played as (null: a record without its squares). */
+export function shapeTry(a: AttemptRecord): ShapeTry | null {
+  if (a.string == null || a.fret == null || a.rootString == null || a.rootFret == null) return null;
+  const [strings, frets] = intervalShape(
+    { string: a.rootString, fret: a.rootFret },
+    { string: a.string, fret: a.fret },
+    INSTRUMENTS[a.instrument ?? 'guitar'].tuning,
+  );
+  return { interval: a.interval, strings, frets, at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length };
+}
+
 /**
  * Each interval shape's rolling stats at the end of every local day (or session)
  * it was played in, from records held in the page (guest mode): the same as the
@@ -165,22 +176,19 @@ export function shapeStepsFromRecords(
   now = Date.now(),
 ): ShapeStep[] {
   const since = rangeStart(range, now, tzOffsetMin);
-  const shapes = new Map<string, { at: number; ms: number; interrupted: boolean; wrong: number }[]>();
+  const shapes = new Map<string, ShapeTry[]>();
   const steps = new Map<string, ShapeStep>();
   const mine = records
     .filter((a) => a.mode === 'intervals' && a.at >= since && (a.instrument ?? 'guitar') === instrument)
     .sort((x, y) => x.at - y.at);
   for (const a of mine) {
-    if (a.string == null || a.fret == null || a.rootString == null || a.rootFret == null) continue;
-    const [strings, frets] = intervalShape(
-      { string: a.rootString, fret: a.rootFret },
-      { string: a.string, fret: a.fret },
-      INSTRUMENTS[instrument].tuning,
-    );
+    const t = shapeTry(a);
+    if (!t) continue;
+    const { strings, frets } = t;
     const key = shapeKey(strings, frets);
     const tries = shapes.get(key) ?? [];
     shapes.set(key, tries);
-    tries.push({ at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length });
+    tries.push(t);
     const day = localDay(a.at, tzOffsetMin);
     const session = by === 'session' ? a.segmentId : null;
     steps.set(`${key}/${session ?? day}`, { strings, frets, day, session, at: a.at, total: tries.length, ...summarize(tries) });

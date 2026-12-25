@@ -1,7 +1,7 @@
 // Made-up practice history for the previews: the same every time.
 
 import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
-import { DRILL_INTERVALS, drawPrompt } from '../../../shared/intervals';
+import { DRILL_INTERVALS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
 import { INTERVALS, ROOTS, mod12, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
@@ -70,7 +70,9 @@ export function history(days = 8): AttemptRecord[] {
     }
     // Mostly the first intervals, so later shapes have few tries or none.
     for (let i = 0; i < 90; i++) {
-      const p = drawPrompt(DRILL_INTERVALS[Math.floor(r() ** 2 * 14)], { by: 'fret', frets: [5, 6, 7, 8] }, STANDARD_TUNING, null, r);
+      const roots: RootChoice = { by: 'fret', frets: [5, 6, 7, 8] };
+      const asks = askable([DRILL_INTERVALS[Math.floor(r() ** 2 * 14)]], roots, STANDARD_TUNING);
+      const p = drawPrompt(asks[Math.floor(r() * asks.length)], roots, STANDARD_TUNING, null, r);
       add(
         {
           segmentId: `intervals-${d}`,

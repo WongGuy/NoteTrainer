@@ -13,7 +13,7 @@ import {
   verifyPassword,
   type SessionUser,
 } from './auth';
-import { shapeStepsSql } from './shapeSteps';
+import { shapeStepsSql, shapeTriesSql } from './shapeSteps';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
 import { validPlace } from '../shared/intervals';
@@ -551,21 +551,17 @@ async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
   return json({ tries } satisfies FretboardHistory);
 }
 
-/** The intervals drill's history: each interval's newest tries (not the ones from Learn), for the weights of its bag. */
+/** The intervals drill's history: each shape's newest tries under each name, for the weights of its bag. */
 async function intervals(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(
-    `SELECT interval, at, response_ms, interrupted, wrong_count FROM (
-       SELECT interval, at, response_ms, interrupted, wrong_count,
-              ROW_NUMBER() OVER (PARTITION BY interval ORDER BY at DESC) AS rn
-       FROM attempts WHERE user_id = ? AND mode = 'intervals' AND instrument = ?
-     ) WHERE rn <= ?`,
-  )
-    .bind(user.id, instrument, STATS_WINDOW)
-    .all<{ interval: string; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
+  const { results } = await env.DB.prepare(shapeTriesSql(instrument))
+    .bind(user.id, instrument)
+    .all<{ interval: string; strings: number; frets: number; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
   const tries = results.map((r) => ({
     interval: r.interval,
+    strings: r.strings,
+    frets: r.frets,
     at: r.at,
     ms: r.response_ms,
     interrupted: !!r.interrupted,

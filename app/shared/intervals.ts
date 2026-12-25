@@ -63,6 +63,12 @@ export const ALL_SHAPES: readonly { strings: number; frets: number; name: string
 
 export const shapeKey = (strings: number, frets: number) => `${strings}:${frets}`;
 
+/** The interval a shapeKey sounds, as an intervalGroup. */
+export function shapeGroup(key: string): number {
+  const [strings, frets] = key.split(':').map(Number);
+  return mod12(5 * strings + frets);
+}
+
 /** The shape an answer was played as: its strings and frets from the root (see Shape). */
 export function intervalShape(
   root: { string: number; fret: number },
@@ -105,17 +111,19 @@ export function isRootFret(v: unknown): v is number {
   return typeof v === 'number' && ROOT_FRETS.includes(v);
 }
 
+/** The square a shape lands on from a root, if it fits there. */
+export function answerAt([strings, frets]: Shape, root: { string: number; fret: number }, tuning: readonly number[]): Cell | null {
+  // Strings count from the highest, so toward the high side is down in number.
+  const string = root.string - strings;
+  if (string < 1 || string > tuning.length) return null;
+  const midi = pitchAt(root.string, root.fret, tuning) + 5 * strings + frets;
+  const fret = midi - pitchAt(string, 0, tuning);
+  return fret >= 0 && fret <= FRET_COUNT && Math.abs(fret - root.fret) <= REACH ? { string, fret, midi } : null;
+}
+
 /** The squares an interval can be asked on from a root, one per string at most. */
 export function answers(name: string, root: { string: number; fret: number }, tuning: readonly number[]): Cell[] {
-  const from = pitchAt(root.string, root.fret, tuning);
-  return SHAPES[name].flatMap(([strings, frets]) => {
-    // Strings count from the highest, so toward the high side is down in number.
-    const string = root.string - strings;
-    if (string < 1 || string > tuning.length) return [];
-    const midi = from + 5 * strings + frets;
-    const fret = midi - pitchAt(string, 0, tuning);
-    return fret >= 0 && fret <= FRET_COUNT && Math.abs(fret - root.fret) <= REACH ? [{ string, fret, midi }] : [];
-  });
+  return SHAPES[name].flatMap((shape) => answerAt(shape, root, tuning) ?? []);
 }
 
 /** The fret an answer's shape would put it at if every pair of strings were a fourth apart: one off across guitar's G-B pair. */
@@ -126,8 +134,16 @@ export function fourthsFret({ from, answer }: Pick<Prompt, 'from' | 'answer'>): 
 /** Where the roots can be: every string at the chosen frets, or wherever the chosen notes are. */
 export type RootChoice = { by: 'fret'; frets: readonly number[] } | { by: 'note'; roots: readonly string[] };
 
-export interface Prompt {
+/** What the bag holds: a shape, and the interval to ask it as. */
+export interface Ask {
   interval: string;
+  shape: Shape;
+}
+
+/** A shape under one of its names: a 9 has its own stats from a 2 played the same way. */
+const askKey = (interval: string, shape: Shape) => `${interval}/${shapeKey(...shape)}`;
+
+export interface Prompt extends Ask {
   /** The root's name: as chosen, or (asked by fret) the one that spells the answer most simply. */
   root: string;
   from: Cell;
@@ -143,58 +159,83 @@ export function simplestRoot(midi: number, name: string): string {
 
 const pickOne = <T>(list: readonly T[], rng: () => number): T => list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
 
+/** Every place a shape can be asked: the root squares it fits from, with the square it lands on. */
+function places(shape: Shape, choice: RootChoice, tuning: readonly number[]): { from: Cell; answer: Cell }[] {
+  const pcs = choice.by === 'note' ? new Set(choice.roots.map(pitchClass)) : null;
+  const frets = choice.by === 'fret' ? choice.frets : ROOT_FRETS;
+  const out: { from: Cell; answer: Cell }[] = [];
+  for (let string = 1; string <= tuning.length; string++) {
+    for (const fret of frets) {
+      const midi = pitchAt(string, fret, tuning);
+      if (pcs && !pcs.has(mod12(midi))) continue;
+      const answer = answerAt(shape, { string, fret }, tuning);
+      if (answer) out.push({ from: { string, fret, midi }, answer });
+    }
+  }
+  return out;
+}
+
+/** Each interval in each of its shapes that fits somewhere among the chosen roots. */
+export function askable(names: readonly string[], choice: RootChoice, tuning: readonly number[]): Ask[] {
+  return names.flatMap((interval) =>
+    SHAPES[interval].filter((shape) => places(shape, choice, tuning).length > 0).map((shape) => ({ interval, shape })),
+  );
+}
+
 /**
- * A place to ask an interval: a root square at random, then one of the shapes
- * that fit there. Where there is a choice, neither the root's square, nor (by
- * note) its note, nor the pitch to play is the one just asked. A note chosen
- * under both its names comes up as often as any other.
+ * A place to ask a shape (one from `askable`): any root square it fits from, at
+ * random. Where there is a choice, neither the root's square, nor (by note) its
+ * note, nor the pitch to play is the one just asked. A note chosen under both
+ * its names comes up as often as any other.
  */
 export function drawPrompt(
-  name: string,
+  { interval: name, shape }: Ask,
   choice: RootChoice,
   tuning: readonly number[],
   last: Prompt | null = null,
   rng: () => number = Math.random,
 ): Prompt {
-  const pcs = choice.by === 'note' ? new Set(choice.roots.map(pitchClass)) : null;
-  const frets = choice.by === 'fret' ? choice.frets : ROOT_FRETS;
-  let all: { from: Cell; answer: Cell }[] = [];
-  for (let string = 1; string <= tuning.length; string++) {
-    for (const fret of frets) {
-      const midi = pitchAt(string, fret, tuning);
-      if (pcs && !pcs.has(mod12(midi))) continue;
-      for (const answer of answers(name, { string, fret }, tuning)) all.push({ from: { string, fret, midi }, answer });
-    }
-  }
+  let all = places(shape, choice, tuning);
   const prefer = (ok: (p: { from: Cell; answer: Cell }) => boolean) => {
     const some = all.filter(ok);
     if (some.length) all = some;
   };
   if (last) {
     prefer((p) => cellKey(p.from.string, p.from.fret) !== cellKey(last.from.string, last.from.fret));
-    if (pcs) prefer((p) => mod12(p.from.midi) !== mod12(last.from.midi));
+    if (choice.by === 'note') prefer((p) => mod12(p.from.midi) !== mod12(last.from.midi));
     prefer((p) => p.answer.midi !== last.answer.midi);
   }
-  // By note: the note first, so each comes up equally often however many shapes fit it.
-  if (pcs) {
+  // By note: the note first, so each comes up equally often however many squares it has.
+  if (choice.by === 'note') {
     const pc = pickOne([...new Set(all.map((p) => mod12(p.from.midi)))], rng);
     all = all.filter((p) => mod12(p.from.midi) === pc);
   }
-  const from = pickOne([...new Set(all.map((p) => cellKey(p.from.string, p.from.fret)))], rng);
-  const at = pickOne(all.filter((p) => cellKey(p.from.string, p.from.fret) === from), rng);
+  const at = pickOne(all, rng);
   const root =
     choice.by === 'note'
       ? pickOne(choice.roots.filter((r) => pitchClass(r) === mod12(at.from.midi)), rng)
       : simplestRoot(at.from.midi, name);
-  return { interval: name, root, ...at };
+  return { interval: name, shape, root, ...at };
 }
 
 // ---------------------------------------------------------------------------
-// Rolling stats per interval, and the bag they weight.
+// Rolling stats per shape and name, and the bag they weight.
 
-/** One answered interval, reduced to what the bag's weights need. */
-export interface IntervalTry {
+/** The bag's usual size. With many shapes it is longer (MIN_PER_SHAPE of each), with few shorter (MAX_PER_SHAPE of each). */
+const BAG_SIZE = 40;
+const MIN_PER_SHAPE = 2;
+const MAX_PER_SHAPE = 4;
+
+/** Copies of each shape in a bag, on average. */
+export function perShape(shapes: number): number {
+  return Math.min(MAX_PER_SHAPE, Math.max(MIN_PER_SHAPE, Math.round(BAG_SIZE / shapes)));
+}
+
+/** One answered interval, reduced to what the bag's weights need: its name and shape (see Shape). */
+export interface ShapeTry {
   interval: string;
+  strings: number;
+  frets: number;
   at: number;
   ms: number;
   /** Paused during this try: left out of the average time. */
@@ -203,33 +244,39 @@ export interface IntervalTry {
   wrong: number;
 }
 
-/** Each interval's stats over its newest STATS_WINDOW tries (4 and 11 apart). */
-export function statsByInterval(tries: readonly IntervalTry[]): Map<string, CellStats> {
-  const by = new Map<string, IntervalTry[]>();
-  for (const t of tries) by.set(t.interval, [...(by.get(t.interval) ?? []), t]);
-  return new Map([...by].map(([name, list]) => [name, summarize(list)]));
+const tryKey = (t: ShapeTry) => askKey(t.interval, [t.strings, t.frets]);
+
+/** Stats over the newest STATS_WINDOW tries of each shape under each name, by askKey. */
+function statsByAsk(tries: readonly ShapeTry[]): Map<string, CellStats> {
+  const by = new Map<string, ShapeTry[]>();
+  for (const t of tries) by.set(tryKey(t), [...(by.get(tryKey(t)) ?? []), t]);
+  return new Map([...by].map(([key, list]) => [key, summarize(list)]));
 }
 
-/** The newest `n` tries of each interval. */
-export function latestPerInterval(tries: readonly IntervalTry[], n = STATS_WINDOW): IntervalTry[] {
+/** The newest `n` tries of each shape under each name. */
+export function latestPerAsk(tries: readonly ShapeTry[], n = STATS_WINDOW): ShapeTry[] {
   const kept = new Map<string, number>();
   return [...tries]
     .sort((a, b) => b.at - a.at)
     .filter((t) => {
-      const seen = kept.get(t.interval) ?? 0;
-      kept.set(t.interval, seen + 1);
+      const seen = kept.get(tryKey(t)) ?? 0;
+      kept.set(tryKey(t), seen + 1);
       return seen < n;
     });
 }
 
-/** Copies of each interval in the next bag: groups that need work get more, and a group's copies are split between its names. */
-export function intervalCounts(
-  names: readonly string[],
-  stats: ReadonlyMap<string, CellStats>,
-  lastGroup: number | null = null,
-  rng: () => number = Math.random,
-): Map<string, number> {
-  return groupedCounts(names, stats, intervalGroup, lastGroup, rng);
+/**
+ * The next bag, not yet in order: shapes that need work get more copies, and with
+ * no history each gets the same. A shape that several chosen intervals share (2
+ * and 9) gets no more for it: its copies are split between the names, more to the
+ * weaker one.
+ */
+export function shapeBag(asks: readonly Ask[], tries: readonly ShapeTry[], rng: () => number = Math.random): Ask[] {
+  const byKey = new Map(asks.map((a) => [askKey(a.interval, a.shape), a]));
+  const shapeOf = (key: string) => shapeKey(...byKey.get(key)!.shape);
+  const keys = [...byKey.keys()];
+  const counts = groupedCounts(keys, statsByAsk(tries), shapeOf, perShape(new Set(keys.map(shapeOf)).size), rng);
+  return [...counts].flatMap(([key, n]) => Array<Ask>(n).fill(byKey.get(key)!));
 }
 
 /** Whether a record's squares and names agree: the root's name on its square, the interval's note on the one played. */

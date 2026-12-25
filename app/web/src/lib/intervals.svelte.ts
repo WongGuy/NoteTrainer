@@ -1,7 +1,7 @@
 // The Intervals drill: a root on the neck to play first, a string, and the interval
-// to play on it. Which interval comes next is drawn from a bag weighted toward the slow and
-// missed ones, like the Fretboard drill's; where it is asked is drawn at random
-// from the shapes that fit (shared/intervals.ts).
+// to play on it. The bag holds interval shapes, weighted toward the slow and missed
+// ones like the Fretboard drill's notes; where a shape is asked is drawn at random
+// from the roots it fits from (shared/intervals.ts).
 
 import { ai } from '../../../shared/ai';
 import { DrillEngine, arrangeNoRepeats, type QueueItem } from './drill';
@@ -15,15 +15,18 @@ import { flush, guestAttempts, queueAttempt, queueSegment } from './sync';
 import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
 import { summarizeRound, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import {
+  askable,
   drawPrompt,
-  intervalCounts,
-  intervalGroup,
-  latestPerInterval,
-  statsByInterval,
-  type IntervalTry,
+  latestPerAsk,
+  shapeBag,
+  shapeGroup,
+  shapeKey,
+  type Ask,
   type Prompt,
   type RootChoice,
+  type ShapeTry,
 } from '../../../shared/intervals';
+import { shapeTry } from '../../../shared/stats';
 import { ROOTS, mod12, pitchClass } from '../../../shared/theory';
 import { askedFrets, askedRoots, isOpenEnded, roundLimit, type AttemptRecord, type DrillConfig, type IntervalsConfig, type IntervalsHistory, type RoundLimit } from '../../../shared/types';
 
@@ -51,13 +54,13 @@ export const drill = $state({
   loadError: '',
 });
 
-/** Each interval's newest tries on `drillInstrument`, fret and note prompts alike. */
-let tries: IntervalTry[] = [];
+/** Each shape's newest tries under each name on `drillInstrument`, fret and note prompts alike. */
+let tries: ShapeTry[] = [];
 let drillInstrument: InstrumentId = instrument();
 /** The choices as they were when the round started. */
 let config: IntervalsConfig = intervalSettings();
 let events: RoundEvent[] = [];
-let bag: string[] = [];
+let bag: Ask[] = [];
 let last: Prompt | null = null;
 
 export function setIntervals(patch: Partial<IntervalsConfig>) {
@@ -69,24 +72,18 @@ const rootChoice = (c: IntervalsConfig): RootChoice =>
 
 const drillFor = (c: IntervalsConfig): DrillConfig => ({ roots: c.by === 'note' ? askedRoots(c) : [...ROOTS], intervals: c.intervals });
 
-/** The next prompt: an interval from the bag (a new one drawn from the stats as they stand when it runs out), and a place for it. */
+/** The next prompt: a shape from the bag (a new one drawn from the stats as they stand when it runs out), and a place for it. */
 function drawItem(): Omit<QueueItem, 'id'> {
+  const { tuning } = INSTRUMENTS[drillInstrument];
   if (!bag.length) {
-    const group = last && intervalGroup(last.interval);
-    const counts = intervalCounts(config.intervals, statsByInterval(tries), group);
-    bag = arrangeNoRepeats([...counts].flatMap(([name, n]) => Array<string>(n).fill(name)), intervalGroup, group, Math.random);
+    const next = shapeBag(askable(config.intervals, rootChoice(config), tuning), tries);
+    bag = arrangeNoRepeats(next, (a) => shapeKey(...a.shape), last && shapeKey(...last.shape), Math.random, shapeGroup);
   }
-  last = drawPrompt(bag.shift()!, rootChoice(config), INSTRUMENTS[drillInstrument].tuning, last);
+  last = drawPrompt(bag.shift()!, rootChoice(config), tuning, last);
   return { root: last.root, tones: [last.interval], at: { from: last.from, answer: last.answer } };
 }
 
-const toTry = (a: AttemptRecord): IntervalTry => ({
-  interval: a.interval,
-  at: a.at,
-  ms: a.responseMs,
-  interrupted: a.interrupted,
-  wrong: a.wrong.length,
-});
+const toTries = (list: readonly AttemptRecord[]): ShapeTry[] => list.flatMap((a) => shapeTry(a) ?? []);
 
 export const session = new DrillSession(
   () =>
@@ -104,7 +101,7 @@ export const session = new DrillSession(
       segmentInfo: () => ({ by: config.by }),
       onAttempt: (a) => {
         queueAttempt(a);
-        if (a.mode === 'intervals') tries = latestPerInterval([...tries, toTry(a)]); // not from Learn
+        if (a.mode === 'intervals') tries = latestPerAsk([...tries, ...toTries([a])]); // not from Learn
       },
       onSegment: queueSegment,
     }),
@@ -214,11 +211,7 @@ export async function loadHistory() {
   loadedFor = key;
   drill.loadError = '';
   if (!who) {
-    tries = latestPerInterval(
-      guestAttempts()
-        .filter((a) => a.mode === 'intervals' && (a.instrument ?? 'guitar') === inst)
-        .map(toTry),
-    );
+    tries = latestPerAsk(toTries(guestAttempts().filter((a) => a.mode === 'intervals' && (a.instrument ?? 'guitar') === inst)));
     return;
   }
   try {
@@ -227,7 +220,7 @@ export async function loadHistory() {
     if (account.user !== who || instrument() !== inst) return;
     // Keep answers made while the request was out.
     const seen = new Set(res.tries.map((t) => t.at));
-    tries = latestPerInterval([...res.tries, ...tries.filter((t) => !seen.has(t.at))]);
+    tries = latestPerAsk([...res.tries, ...tries.filter((t) => !seen.has(t.at))]);
   } catch (e) {
     if (account.user === who && instrument() === inst) {
       loadedFor = undefined;

@@ -6,18 +6,24 @@ import {
   ROOT_FRETS,
   SHAPES,
   answers,
+  askable,
   drawPrompt,
   fourthsFret,
-  intervalCounts,
   intervalGroup,
-  latestPerInterval,
+  intervalShape,
+  latestPerAsk,
+  perShape,
+  shapeBag,
+  shapeGroup,
+  shapeKey,
   simplestRoot,
-  statsByInterval,
   validPlace,
-  type IntervalTry,
+  type Ask,
   type Prompt,
+  type RootChoice,
+  type ShapeTry,
 } from '../shared/intervals';
-import { MAX_COPIES, PER_NOTE, STANDARD_TUNING, pitchAt, summarizeRound, type CellStats } from '../shared/fretboard';
+import { MAX_COPIES, STANDARD_TUNING, pitchAt, summarizeRound } from '../shared/fretboard';
 import { BASS_TUNING } from '../shared/instruments';
 import { DEFAULT_INTERVALS, askedFrets, askedRoots, isIntervalsConfig, type IntervalsConfig } from '../shared/types';
 import { ROOTS, interval, isInterval, mod12, pitchClass } from '../shared/theory';
@@ -29,12 +35,15 @@ function seeded(seed: number) {
     return s / 2 ** 32;
   };
 }
-const stats = (meanMs: number, errorRate = 0, n = 30): CellStats => ({ n, meanMs, errorRate });
-const byGroup = (counts: Map<string, number>) => {
-  const out = new Map<number, number>();
-  for (const [name, n] of counts) out.set(intervalGroup(name), (out.get(intervalGroup(name)) ?? 0) + n);
-  return out;
-};
+const ANYWHERE: RootChoice = { by: 'fret', frets: ROOT_FRETS };
+const tally = <K>(keys: K[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<K, number>());
+/** 30 tries of each shape, as slow and as often missed as `how` says. */
+const history = (asks: Ask[], how: (a: Ask) => { ms?: number; missed?: number }): ShapeTry[] =>
+  asks.flatMap((a) => {
+    const { ms = 1000, missed = 0 } = how(a);
+    return Array.from({ length: 30 }, (_, i) => ({ interval: a.interval, strings: a.shape[0], frets: a.shape[1], at: i, ms, interrupted: false, wrong: i < missed ? 1 : 0 }));
+  });
+const keyOf = (a: Ask) => shapeKey(...a.shape);
 
 describe('shapes', () => {
   it('sound their interval, above the root or below it', () => {
@@ -105,15 +114,24 @@ describe('drawPrompt', () => {
     for (const tuning of [STANDARD_TUNING, BASS_TUNING])
       for (const name of DRILL_INTERVALS) {
         for (const fret of ROOT_FRETS) {
-          const p = drawPrompt(name, { by: 'fret', frets: [fret] }, tuning, null, rng);
-          expect(p.from.fret).toBe(fret);
-          expect(validPlace(p.root, name, p.from, p.answer, tuning)).toBe(true);
+          const asks = askable([name], { by: 'fret', frets: [fret] }, tuning);
+          expect(asks.length).toBeGreaterThan(0);
+          for (const ask of asks) {
+            const p = drawPrompt(ask, { by: 'fret', frets: [fret] }, tuning, null, rng);
+            expect(p.from.fret).toBe(fret);
+            expect(validPlace(p.root, name, p.from, p.answer, tuning)).toBe(true);
+            expect(intervalShape(p.from, p.answer, tuning)).toEqual(ask.shape);
+          }
         }
         for (const root of ROOTS) {
-          const p = drawPrompt(name, { by: 'note', roots: [root] }, tuning, null, rng);
-          expect(p.root).toBe(root);
-          expect(mod12(p.from.midi)).toBe(pitchClass(root));
-          expect(validPlace(p.root, name, p.from, p.answer, tuning)).toBe(true);
+          const asks = askable([name], { by: 'note', roots: [root] }, tuning);
+          expect(asks).toHaveLength(SHAPES[name].length); // every shape, on any note
+          for (const ask of asks) {
+            const p = drawPrompt(ask, { by: 'note', roots: [root] }, tuning, null, rng);
+            expect(p.root).toBe(root);
+            expect(mod12(p.from.midi)).toBe(pitchClass(root));
+            expect(validPlace(p.root, name, p.from, p.answer, tuning)).toBe(true);
+          }
         }
       }
   });
@@ -122,7 +140,7 @@ describe('drawPrompt', () => {
     const rng = seeded(2);
     let last: Prompt | null = null;
     for (let i = 0; i < 500; i++) {
-      const p = drawPrompt('3', { by: 'fret', frets: [5] }, STANDARD_TUNING, last, rng);
+      const p = drawPrompt({ interval: '3', shape: [1, -1] }, { by: 'fret', frets: [5] }, STANDARD_TUNING, last, rng);
       if (last) {
         expect(p.from).not.toEqual(last.from);
         expect(p.answer.midi).not.toBe(last.answer.midi);
@@ -136,7 +154,7 @@ describe('drawPrompt', () => {
     const seen = new Set<number>();
     let last: Prompt | null = null;
     for (let i = 0; i < 500; i++) {
-      last = drawPrompt('5', { by: 'fret', frets: askedFrets({ ...DEFAULT_INTERVALS, fretPick: 'random', fretRange: [3, 7] }) }, STANDARD_TUNING, last, rng);
+      last = drawPrompt({ interval: '5', shape: [1, 2] }, { by: 'fret', frets: askedFrets({ ...DEFAULT_INTERVALS, fretPick: 'random', fretRange: [3, 7] }) }, STANDARD_TUNING, last, rng);
       seen.add(last.from.fret);
     }
     expect([...seen].sort()).toEqual([3, 4, 5, 6, 7]);
@@ -147,7 +165,7 @@ describe('drawPrompt', () => {
     const seen: Record<string, number> = {};
     let last: Prompt | null = null;
     for (let i = 0; i < 6000; i++) {
-      last = drawPrompt('5', { by: 'note', roots: ['C', 'C#', 'Db', 'E'] }, STANDARD_TUNING, last, rng);
+      last = drawPrompt({ interval: '5', shape: [2, -3] }, { by: 'note', roots: ['C', 'C#', 'Db', 'E'] }, STANDARD_TUNING, last, rng);
       seen[last.root] = (seen[last.root] ?? 0) + 1;
     }
     for (const n of [seen.C, seen['C#'] + seen.Db, seen.E]) expect(Math.abs(n - 2000)).toBeLessThan(150);
@@ -183,38 +201,79 @@ describe('the root choices', () => {
 });
 
 describe('the bag', () => {
-  it('starts even across groups: intervals that sound the same share one slot', () => {
-    for (let seed = 1; seed < 50; seed++) {
-      const groups = byGroup(intervalCounts(DRILL_INTERVALS, new Map(), null, seeded(seed)));
-      expect(groups.size).toBe(11);
-      for (const n of groups.values()) expect(n).toBe(PER_NOTE);
-    }
+  it('starts even across shapes, on every instrument', () => {
+    for (const tuning of [STANDARD_TUNING, BASS_TUNING])
+      for (let seed = 1; seed < 50; seed++) {
+        const counts = tally(shapeBag(askable(DRILL_INTERVALS, ANYWHERE, tuning), [], seeded(seed)).map(keyOf));
+        expect(counts.size).toBe(36);
+        for (const n of counts.values()) expect(n).toBe(perShape(36));
+      }
   });
 
-  it('spreads a group over its names', () => {
+  it('gives each interval as much as it has shapes', () => {
+    const groups = tally(shapeBag(askable(['3', 'b5'], ANYWHERE, STANDARD_TUNING), []).map((a) => a.interval));
+    expect([groups.get('3'), groups.get('b5')]).toEqual([4 * perShape(6), 2 * perShape(6)]);
+  });
+
+  it('deals the copies of a shape out to its names evenly', () => {
     const total: Record<string, number> = {};
     for (let seed = 1; seed <= 600; seed++)
-      for (const [name, n] of intervalCounts(['3', 'b3', '#2', '#9'], new Map(), null, seeded(seed * 7919))) total[name] = (total[name] ?? 0) + n;
+      for (const a of shapeBag(askable(['3', 'b3', '#2', '#9'], ANYWHERE, STANDARD_TUNING), [], seeded(seed * 7919))) total[a.interval] = (total[a.interval] ?? 0) + 1;
     for (const name of ['b3', '#2', '#9']) expect(Math.abs(total[name] / total['3'] - 1 / 3)).toBeLessThan(0.05);
   });
 
-  it('asks slow and missed intervals more', () => {
-    const known = new Map([['3', stats(1000)], ['5', stats(3000)], ['7', stats(1000, 0.5)], ['b7', stats(1000)]]);
-    const c = intervalCounts(['3', '5', '7', 'b7'], known, null, seeded(1));
-    expect(c.get('5')!).toBeGreaterThan(c.get('3')!);
-    expect(c.get('7')!).toBeGreaterThan(c.get('3')!);
-    expect(c.get('3')!).toBeGreaterThanOrEqual(1);
-    for (const n of c.values()) expect(n).toBeLessThanOrEqual(MAX_COPIES);
-    // 4 and 11 are the same place under two names, each with its own stats.
-    const own = intervalCounts(['3', '4', '11'], new Map([['3', stats(1000)], ['4', stats(700)], ['11', stats(4000)]]), null, seeded(1));
-    expect(own.get('11')!).toBeGreaterThan(own.get('4')!);
+  it('gives the weaker name of a shape more of its copies', () => {
+    const asks = askable(['3', '4', '11'], ANYWHERE, STANDARD_TUNING);
+    const tries = history(asks, (a) => ({ ms: a.interval === '11' && keyOf(a) === '1:0' ? 3000 : 1000 }));
+    const total = new Map<string, number>();
+    for (let seed = 1; seed <= 300; seed++)
+      for (const a of shapeBag(asks, tries, seeded(seed * 7919))) total.set(`${a.interval}/${keyOf(a)}`, (total.get(`${a.interval}/${keyOf(a)}`) ?? 0) + 1);
+    expect(total.get('11/1:0')!).toBeGreaterThan(1.8 * total.get('4/1:0')!);
+    // Its other shapes stay even between the names.
+    expect(Math.abs(total.get('11/-1:-2')! / total.get('4/-1:-2')! - 1)).toBeLessThan(0.15);
   });
 
-  it('keeps the newest tries of each interval', () => {
-    const t = (name: string, at: number, ms = 1000): IntervalTry => ({ interval: name, at, ms, interrupted: false, wrong: 0 });
-    const list = [...Array.from({ length: 40 }, (_, i) => t('3', i, i < 10 ? 9000 : 1000)), t('5', 1)];
-    expect(latestPerInterval(list)).toHaveLength(31);
-    expect(statsByInterval(list).get('3')).toEqual({ n: 30, meanMs: 1000, errorRate: 0 });
+  it('favors the weaker of two shapes, though it then repeats', () => {
+    const asks = askable(['b5'], ANYWHERE, STANDARD_TUNING);
+    const bag = (ms: number) => tally(shapeBag(asks, history(asks, (a) => ({ ms: keyOf(a) === '1:1' ? ms : 1000 })), seeded(1)).map(keyOf));
+    expect([...bag(1000).values()]).toEqual([4, 4]);
+    expect(bag(1500).get('1:1')).toBe(5);
+    expect([bag(3000).get('1:1'), bag(3000).get('-1:-1')]).toEqual([6, 2]);
+  });
+
+  it('asks slow and missed shapes more, not the whole interval', () => {
+    const asks = askable(['3', '5', '9', '2'], ANYWHERE, STANDARD_TUNING);
+    // One of the 5s slow, one shape of the 2 and 9 often missed.
+    const tries = history(asks, (a) => (keyOf(a) === '1:2' ? { ms: 3000 } : keyOf(a) === '0:2' ? { missed: 24 } : {}));
+    const counts = tally(shapeBag(asks, tries, seeded(1)).map(keyOf));
+    for (const [key, n] of counts) {
+      expect(n).toBeGreaterThanOrEqual(1);
+      expect(n).toBeLessThanOrEqual(MAX_COPIES);
+      if (key !== '1:2' && key !== '0:2') {
+        expect(counts.get('1:2')!).toBeGreaterThan(n);
+        expect(counts.get('0:2')!).toBeGreaterThan(n);
+      }
+    }
+  });
+
+  it('holds only shapes that fit the chosen roots', () => {
+    // Four frets down from fret 1 is off the neck.
+    const keys = askable(['3', 'b6'], { by: 'fret', frets: [1] }, STANDARD_TUNING).map(keyOf);
+    expect(keys).toContain('0:4');
+    expect(keys).not.toContain('0:-4');
+    expect(keys).not.toContain('-1:-3');
+  });
+
+  it('knows the interval a shape sounds', () => {
+    for (const name of DRILL_INTERVALS) for (const shape of SHAPES[name]) expect(shapeGroup(shapeKey(...shape))).toBe(intervalGroup(name));
+  });
+
+  it('keeps the newest tries of each shape under each name', () => {
+    const t = (frets: number, at: number, interval = '5'): ShapeTry => ({ interval, strings: 1, frets, at, ms: 1000, interrupted: false, wrong: 0 });
+    const list = [...Array.from({ length: 40 }, (_, i) => t(0, i, '4')), t(0, 1, '11'), t(-1, 1, '3')];
+    const kept = latestPerAsk(list);
+    expect(kept).toHaveLength(32);
+    expect(Math.min(...kept.filter((x) => x.interval === '4').map((x) => x.at))).toBe(10);
   });
 });
 

@@ -75,9 +75,13 @@ play from it, on the string to play it on.
   answer always showing, instead of the tab staff. Its answers are
   saved as their own drill (`intervals-learn`), so they count in no stats and
   don't change what the bag favors.
-- Bags work as on the Fretboard page, weighted by each interval's last 30 tries.
-  Intervals that sound the same (4 and 11) share one slot in the bag, but keep
-  their own stats.
+- Bags work as on the Fretboard page, but hold interval shapes: 2 to 4 copies of
+  each, weighted by its last 30 tries under each name. With no history every shape
+  that fits the chosen roots comes up equally often, so an interval with more
+  shapes comes up more. Intervals played as the same shape (4 and 11) share its
+  copies, the weaker name getting more.
+  The same shape comes up twice in a row (from another root) only when it is weak
+  enough to hold more than half the bag, and the same interval as rarely as can be.
 - Stats → every shape at its place around the root, colored like the fretboard's
   heatmap (last 30 tries per shape in the range; faint under 20). On opening, it
   runs through the range from its first day or session to now. Intervals played as

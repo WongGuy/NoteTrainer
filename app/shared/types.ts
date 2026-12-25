@@ -15,7 +15,7 @@ import {
   type Spelling,
 } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret, type IntervalTry } from './intervals';
+import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret, type ShapeTry } from './intervals';
 import { ROOTS, isRoot } from './theory';
 
 /**
@@ -444,9 +444,9 @@ export interface FretboardHistory {
   tries: FretTry[];
 }
 
-/** The intervals drill's history: the newest tries of each interval (GET /api/intervals). */
+/** The intervals drill's history: the newest tries of each shape under each name it was asked as (GET /api/intervals). */
 export interface IntervalsHistory {
-  tries: IntervalTry[];
+  tries: ShapeTry[];
 }
 
 /** How the Stats page's fretboard chart groups tries: a point per day, or per session. */
