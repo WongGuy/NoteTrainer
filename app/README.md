@@ -78,10 +78,15 @@ play from it, on the string to play it on.
 - Bags work as on the Fretboard page, weighted by each interval's last 30 tries.
   Intervals that sound the same (4 and 11) share one slot in the bag, but keep
   their own stats.
+- Stats → every shape at its place around the root, colored like the fretboard's
+  heatmap (last 30 tries per shape in the range; faint under 20). On opening, it
+  runs through the range from its first day or session to now. Intervals played as
+  the same shape (2 and 9) count together, and a shape across guitar's G-B pair
+  counts as the same one elsewhere.
 
 **Chord Tones**. A root and its chord tones, in order, any octave, untimed.
-Stats → by root, by interval, daily trend (chord tones only; the fretboard is its
-own stats view).
+Stats → by root, by interval, daily trend (chord tones only; the fretboard
+and intervals have their own stats views).
 
 The pages share the stage (the note queue, pause and auto-pause, the detected
 note), `web/src/components/DrillStage.svelte`, and the engine,
@@ -296,4 +301,4 @@ accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
   defaults to 35-500 Hz). Bass detection is tested on synthesized strings only.
 - No offline mode, no password reset, no saved drill presets. The fretboard
   and intervals drills adapt to your results; chord tones are asked in a fixed
-  pattern. Interval answers are saved, but have no stats view yet.
+  pattern.

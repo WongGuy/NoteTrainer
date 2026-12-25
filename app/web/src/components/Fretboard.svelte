@@ -30,7 +30,9 @@
   import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
   import { stringNames } from '../../../shared/instruments';
   import type { ColorBy } from '../../../shared/types';
-  import { activeTheme, heatCss, heatFill } from '../lib/themes';
+  import HeatLegend from './HeatLegend.svelte';
+  import { FAINT_OPACITY, acc, heatPos, npm } from '../lib/heat';
+  import { activeTheme, heatFill } from '../lib/themes';
   import { synced } from '../lib/settings.svelte';
 
   let {
@@ -125,44 +127,15 @@
   const fw = (f: number) => (f === 0 ? OPEN_W : FRET_W);
   const sy = (s: number) => TOP + (s - 1) * ROW_H;
 
-  // The theme's heat gradient (lib/themes.ts): each square at its own point on it.
+  // The theme's heat gradient (lib/themes.ts): each square at its own point on it (lib/heat.ts).
   let theme = $derived(activeTheme(synced.settings));
   /** Fill at `p` (0 worst, 1 best), and whether text on it goes in the background color. */
   const fillAt = (p: number) => heatFill(theme, p);
-  /**
-   * A square with fewer than FILL_TRIES tries is filled faintly: its color
-   * is only a first guess. Faint fills stay dark enough for white text.
-   */
-  const FAINT_OPACITY = 0.35;
-  /**
-   * The legend's ticks, worst to best, evenly spaced along the gradient. A
-   * square sits between the two ticks its value falls between; past the ends
-   * it takes the end color.
-   */
-  const LEGEND: Record<ColorBy, { ticks: number[]; unit: string; title: string }> = {
-    speed: { ticks: [20, 30, 40, 50, 60, 80], unit: '', title: 'Notes per minute (last 30 per note)' },
-    accuracy: { ticks: [50, 70, 80, 90, 95, 100], unit: '%', title: 'Accuracy (last 30 per note)' },
+  const LEGEND: Record<ColorBy, string> = {
+    speed: 'Notes per minute (last 30 per note)',
+    accuracy: 'Accuracy (last 30 per note)',
   };
 
-  function place(v: number, ticks: number[]): number {
-    const last = ticks.length - 1;
-    if (v <= ticks[0]) return 0;
-    if (v >= ticks[last]) return 1;
-    const i = ticks.findIndex((t) => v < t) - 1;
-    return (i + (v - ticks[i]) / (ticks[i + 1] - ticks[i])) / last;
-  }
-
-  /** The square's point on the gradient, 0 (worst) to 1 (best); null with no tries. */
-  function heatPos(st: CellStats | undefined): number | null {
-    if (!st || st.n === 0) return null;
-    if (colorBy === 'accuracy') return place(100 * (1 - st.errorRate), LEGEND.accuracy.ticks);
-    return st.meanMs == null ? null : place(60000 / st.meanMs, LEGEND.speed.ticks);
-  }
-
-  /** Notes per minute from the average time per note, as a whole number. */
-  const npm = (ms: number | null) => (ms == null || ms <= 0 ? '–' : `${Math.round(60000 / ms)}`);
-  /** Accuracy (100% best) from the error rate. */
-  const acc = (errorRate: number) => `${Math.round((1 - errorRate) * 100)}%`;
   const noteName = (s: number, f: number) => labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/');
   /** Name printed on a square: only names the drill asks (naturals-only leaves the black keys blank). */
   const squareName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
@@ -541,7 +514,7 @@
       {#each strings as s}
         {#each fretList as f}
           {@const st = cells[cellKey(s, f)]}
-          {@const k = heatPos(st)}
+          {@const k = heatPos(st, colorBy)}
           {@const hf = k != null ? fillAt(k) : null}
           {@const faint = k != null && st.n < FILL_TRIES}
           {@const dark = !!hf && !faint && hf.bgInk}
@@ -552,7 +525,7 @@
             <g class="cell split" data-cell={cellKey(s, f)}>
               {#each hv.sides as side, i}
                 {@const hst = spelled[spelledKey(s, f, side.name)]}
-                {@const hk = heatPos(hst)}
+                {@const hk = heatPos(hst, colorBy)}
                 {@const hhf = hk != null ? fillAt(hk) : null}
                 {@const hfaint = hk != null && hst.n < FILL_TRIES}
                 {@const hdark = !!hhf && !hfaint && hhf.bgInk}
@@ -730,35 +703,17 @@
 </div>
 
 {#if !still}
-<div class="legend" aria-label={LEGEND[colorBy].title}>
-  <span class="legend-title">{LEGEND[colorBy].title}</span>
-  <!-- Worst on the left, best on the right. -->
-  <span class="ramp">
-    <span class="bar" style:background={heatCss(theme.heat, 17)}></span>
-    <span class="ticks">
-      {#each LEGEND[colorBy].ticks as t, i}
-        <span class="lab" style:left="{(100 * i) / (LEGEND[colorBy].ticks.length - 1)}%">{t}{LEGEND[colorBy].unit}</span>
-      {/each}
-    </span>
-  </span>
-  <span class="swatch-cell none">
-    <span class="swatch faint" style:background={fillAt(0.5).fill} style:opacity={FAINT_OPACITY}></span>
-    <span class="lab">&lt;{FILL_TRIES} tries</span>
-  </span>
-  <span class="swatch-cell none">
-    <span class="swatch empty"></span>
-    <span class="lab">{NO_TRIES}</span>
-  </span>
+<HeatLegend title={LEGEND[colorBy]} {colorBy}>
   {#if split}
-    <span class="swatch-cell none split-key">
+    <span class="split-key">
       <svg viewBox="0 0 40 20" class="split-swatch" aria-hidden="true">
         <polygon points="0,0 12.5,0 25.5,20 0,20" style:fill={fillAt(0.7).fill} />
         <polygon points="15.5,0 40,0 40,20 28.5,20" style:fill={fillAt(0.2).fill} />
       </svg>
-      <span class="lab">♯ \♭</span>
+      <span>♯ \♭</span>
     </span>
   {/if}
-</div>
+</HeatLegend>
 {/if}
 
 <style>
@@ -999,63 +954,11 @@
   .tip span {
     color: var(--ink-2);
   }
-  .legend {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
-    margin-top: 0.6rem;
-    font-size: 0.78rem;
-    color: var(--ink-2);
-  }
-  .ramp {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    width: 20rem;
-    max-width: 100%;
-  }
-  .bar {
-    height: 0.7rem;
-    border-radius: 3px;
-  }
-  /* Tick labels under the bar: the ends flush with its edges, the rest centered. */
-  .ticks {
-    position: relative;
-    height: 1.2em;
-  }
-  .ticks .lab {
-    position: absolute;
-    top: 0;
-    transform: translateX(-50%);
-  }
-  .ticks .lab:first-child {
-    transform: none;
-  }
-  .ticks .lab:last-child {
-    transform: translateX(-100%);
-  }
-  .swatch-cell {
+  .split-key {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 0.15rem;
-  }
-  .swatch {
-    width: 3.2rem;
-    height: 0.7rem;
-    border-radius: 3px;
-  }
-  .swatch.faint {
-    width: 1.6rem;
-  }
-  .swatch.empty {
-    width: 1.6rem;
-    background: var(--surface-2);
-    border: 1px dashed var(--axis);
-  }
-  .lab {
-    font-variant-numeric: tabular-nums;
   }
   .split-swatch {
     width: 1.6rem;

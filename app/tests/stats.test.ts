@@ -1,6 +1,21 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { computeStats, fretTalliesFromRecords, rowFromRecord, statsFromRecords } from '../shared/stats';
-import type { AttemptRecord } from '../shared/types';
+import { INSTRUMENTS, type InstrumentId } from '../shared/instruments';
+import {
+  ALL_SHAPES,
+  DRILL_INTERVALS,
+  ROOT_FRETS,
+  answers,
+  drawPrompt,
+  intervalGroup,
+  intervalShape,
+  shapeKey,
+  type Prompt,
+} from '../shared/intervals';
+import { computeStats, fretTalliesFromRecords, rangeStart, rowFromRecord, shapeStepsFromRecords, statsFromRecords } from '../shared/stats';
+import type { AttemptRecord, ShapeStep } from '../shared/types';
+import { shapeStepsSql } from '../worker/shapeSteps';
 
 const NOW = Date.UTC(2026, 11, 13, 18, 0, 0);
 const HOUR = 3_600_000;
@@ -95,5 +110,94 @@ describe('fretboard squares per day or session', () => {
       { string: 3, fret: 2, day: '2026-12-13', session: 's2', at: at(1), box: null, size: null, n: 1, timed: 1, sumMs: 600, missed: 0 },
       { string: 5, fret: 0, day: '2026-12-13', session: 's2', at: at(1), box, size: '4x3', n: 1, timed: 1, sumMs: 500, missed: 0 },
     ]);
+  });
+});
+
+describe('interval shapes over time', () => {
+  const tz = 300; // UTC-5
+  /** Seeded answers over 40 days: every shape that fits, some paused, missed or from Learn. */
+  function answered(instrument: InstrumentId): AttemptRecord[] {
+    let s = 11;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const { tuning } = INSTRUMENTS[instrument];
+    let last: Prompt | null = null;
+    const out: AttemptRecord[] = [];
+    for (let i = 0; i < 1500; i++) {
+      const p: Prompt = drawPrompt(['b3', '5', '9', '#4'][i % 4], { by: 'fret', frets: ROOT_FRETS }, tuning, last, rnd);
+      last = p;
+      const at = NOW - (1500 - i) * 0.64 * HOUR;
+      out.push(
+        rec(at, p.root, p.interval, 500 + Math.floor(rnd() * 3000), {
+          id: `i${i}`,
+          segmentId: `s${Math.floor(i / 60)}`,
+          mode: i % 9 === 8 ? 'intervals-learn' : 'intervals',
+          instrument,
+          interrupted: rnd() < 0.1,
+          wrong: rnd() < 0.2 ? [60, 61] : [],
+          midi: p.answer.midi,
+          string: p.answer.string,
+          fret: p.answer.fret,
+          rootString: p.from.string,
+          rootFret: p.from.fret,
+        }),
+      );
+    }
+    return out;
+  }
+
+  it('knows each shape once, at its own place around the root', () => {
+    expect(ALL_SHAPES).toHaveLength(36);
+    expect(new Set(ALL_SHAPES.map((x) => shapeKey(x.strings, x.frets))).size).toBe(36);
+    // Every shape an answer can have is one of them, across the G-B pair too.
+    const known = new Map(ALL_SHAPES.map((x) => [shapeKey(x.strings, x.frets), x.name]));
+    for (const { tuning } of Object.values(INSTRUMENTS))
+      for (const name of DRILL_INTERVALS)
+        for (let string = 1; string <= tuning.length; string++)
+          for (const fret of ROOT_FRETS)
+            for (const a of answers(name, { string, fret }, tuning)) {
+              const at = known.get(shapeKey(...intervalShape({ string, fret }, a, tuning)));
+              expect(at && intervalGroup(at)).toBe(intervalGroup(name));
+            }
+  });
+
+  it('counts the newest 30 tries of a shape as of each day, and leaves Learn out', () => {
+    const records = answered('guitar');
+    const steps = shapeStepsFromRecords(records, 'guitar', 'day', 'all', tz, NOW);
+    expect(steps.map((x) => x.at)).toEqual([...steps.map((x) => x.at)].sort((a, b) => a - b));
+    const newest = new Map(steps.map((x) => [shapeKey(x.strings, x.frets), x]));
+    expect([...newest.values()].reduce((n, x) => n + x.total, 0)).toBe(records.filter((a) => a.mode === 'intervals').length);
+    for (const x of steps) expect(x.n).toBe(Math.min(30, x.total));
+    expect(shapeStepsFromRecords(records, 'bass', 'day', 'all', tz, NOW)).toEqual([]);
+  });
+
+  it("matches the Worker's query", () => {
+    const migrations = new URL('../worker/migrations/', import.meta.url);
+    for (const instrument of ['guitar', 'bass'] as const) {
+      const db = new DatabaseSync(':memory:');
+      for (const f of readdirSync(migrations).sort()) db.exec(readFileSync(new URL(f, migrations), 'utf8'));
+      db.exec('PRAGMA foreign_keys = OFF');
+      const records = answered(instrument);
+      const add = db.prepare(
+        `INSERT INTO attempts (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count,
+           source, mode, midi, string_no, fret, root_string, root_fret, instrument)
+         VALUES (1, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, 'helper', ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const a of records)
+        add.run(a.id, a.segmentId, a.at, a.root, a.interval, a.responseMs, +a.interrupted, JSON.stringify(a.wrong), a.wrong.length, a.mode!, a.midi!, a.string!, a.fret!, a.rootString!, a.rootFret!, instrument);
+      for (const by of ['day', 'session'] as const)
+        for (const range of ['7d', 'all'] as const) {
+          const rows = db.prepare(shapeStepsSql(instrument, by, tz)).all(1, instrument, rangeStart(range, NOW, tz)) as unknown as ShapeStep[];
+          const page = shapeStepsFromRecords(records, instrument, by, range, tz, NOW);
+          expect(rows.length).toBeGreaterThan(20);
+          expect(rows).toHaveLength(page.length);
+          rows.forEach((row, i) => {
+            const { meanMs, errorRate, ...rest } = page[i];
+            expect({ ...row, meanMs: 0, errorRate: 0 }).toEqual({ ...rest, meanMs: 0, errorRate: 0 });
+            if (meanMs == null) expect(row.meanMs).toBeNull();
+            else expect(row.meanMs).toBeCloseTo(meanMs, 6);
+            expect(row.errorRate).toBeCloseTo(errorRate, 9);
+          });
+        }
+    }
   });
 });

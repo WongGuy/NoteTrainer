@@ -1,6 +1,7 @@
 // Made-up practice history for the previews: the same every time.
 
-import { boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
+import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
+import { DRILL_INTERVALS, drawPrompt } from '../../../shared/intervals';
 import { INTERVALS, ROOTS, mod12, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
@@ -20,7 +21,7 @@ const BOXES: FretBox[] = [
   { loString: 1, hiString: 3, loFret: 3, hiFret: 3 }, // 1x3, a custom shape on one fret
 ];
 
-/** `days` back from now, one session per box and one of chord tones on each day. */
+/** `days` back from now, one session per box, one of chord tones and one of intervals on each day. */
 export function history(days = 8): AttemptRecord[] {
   const r = random(7);
   const out: AttemptRecord[] = [];
@@ -66,6 +67,26 @@ export function history(days = 8): AttemptRecord[] {
       const root = ROOTS[Math.floor(r() * (ROOTS.length - 2))];
       const interval = INTERVALS[Math.floor(r() * 4)].name;
       add({ segmentId: `chords-${d}`, at: start + 1_200_000 + i * 2_000, root, interval, targetPc: targetPc(root, interval), mode: 'chords' }, d);
+    }
+    // Mostly the first intervals, so later shapes have few tries or none.
+    for (let i = 0; i < 90; i++) {
+      const p = drawPrompt(DRILL_INTERVALS[Math.floor(r() ** 2 * 14)], { by: 'fret', frets: [5, 6, 7, 8] }, STANDARD_TUNING, null, r);
+      add(
+        {
+          segmentId: `intervals-${d}`,
+          at: start + 1_800_000 + i * 2_000,
+          root: p.root,
+          interval: p.interval,
+          targetPc: targetPc(p.root, p.interval),
+          mode: 'intervals',
+          midi: p.answer.midi,
+          string: p.answer.string,
+          fret: p.answer.fret,
+          rootString: p.from.string,
+          rootFret: p.from.fret,
+        },
+        d,
+      );
     }
   }
   return out;

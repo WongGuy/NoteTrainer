@@ -1,9 +1,9 @@
 <script module lang="ts">
   /**
-   * Fretboard or chord-tone stats, and the box size whose fretboard answers show
-   * (null: the Fretboard tab's box size); kept while the app is open.
+   * Which drill's stats, and the box size whose fretboard answers show (null:
+   * the Fretboard tab's box size); kept while the app is open.
    */
-  const shown = $state({ view: 'fretboard' as 'fretboard' | 'chords', size: null as string | null });
+  const shown = $state({ view: 'fretboard' as 'fretboard' | 'intervals' | 'chords', size: null as string | null });
 </script>
 
 <script lang="ts">
@@ -15,6 +15,7 @@
   import TrendChart from '../components/TrendChart.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import FretTrendChart from '../components/FretTrendChart.svelte';
+  import IntervalStats from '../components/IntervalStats.svelte';
   import BoxTip from '../components/BoxTip.svelte';
   import { latestBoxStats } from '../lib/fretTrend';
   import { drillSettings, instrument, synced } from '../lib/settings.svelte';
@@ -64,6 +65,7 @@
 
   const VIEWS = [
     { id: 'fretboard', label: PAGE_LABEL.fretboard },
+    { id: 'intervals', label: PAGE_LABEL.intervals },
     { id: 'chords', label: PAGE_LABEL['chord-tones'] },
   ] as const;
 
@@ -262,28 +264,30 @@
             >
           {/each}
         </span>
-        <span class="seg" role="group" aria-label="Box shape">
-          {#each PRESETS as sh}
-            <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
-          {/each}
-          {#if customOn}
-          <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
-            <button
-              class:sel={isCustom}
-              aria-pressed={isCustom}
-              disabled={!customSizes.length}
-              onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
-            >
-            {#if customSizes.length}
-              <span class="menu" role="group" aria-label="Custom shapes played">
-                {#each customSizes as sz}
-                  <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
-                {/each}
-              </span>
+        {#if shown.view === 'fretboard'}
+          <span class="seg" role="group" aria-label="Box shape">
+            {#each PRESETS as sh}
+              <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
+            {/each}
+            {#if customOn}
+            <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
+              <button
+                class:sel={isCustom}
+                aria-pressed={isCustom}
+                disabled={!customSizes.length}
+                onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
+              >
+              {#if customSizes.length}
+                <span class="menu" role="group" aria-label="Custom shapes played">
+                  {#each customSizes as sz}
+                    <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
+                  {/each}
+                </span>
+              {/if}
+            </span>
             {/if}
           </span>
-          {/if}
-        </span>
+        {/if}
       </span>
     {/if}
   </div>
@@ -326,6 +330,8 @@
         {#if talliesError}<p class="error" role="alert">{talliesError}</p>{/if}
       </section>
     {/if}
+  {:else if shown.view === 'intervals'}
+    <IntervalStats {range} {by} colorBy={cfg.colorBy} />
   {:else if data}
     <div class="tiles">
       <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">{ai('Answered')}</span></div>
@@ -408,6 +414,8 @@
   }
   .filters {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 0.8rem;
     align-items: center;
   }

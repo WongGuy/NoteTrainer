@@ -146,6 +146,17 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
       await page.evaluate(async () => ((await (await fetch('/api/intervals?instrument=guitar')).json()) as { tries: unknown[] }).tries.length),
     ).toBe(14);
 
+    // Stats: each shape around the root, without Learn's answers.
+    const steps = await page.evaluate(
+      async () => ((await (await fetch('/api/intervals/steps?instrument=guitar&range=all&by=day')).json()) as { steps: { total: number }[] }).steps,
+    );
+    expect(steps.reduce((n, s) => n + s.total, 0)).toBe(14);
+    await page.goto('/#/account');
+    await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Intervals' }).click();
+    await expect(page.locator('[data-shape]')).toHaveCount(36);
+    await expect(page.locator('[data-shape].played')).toHaveCount(steps.length);
+    await page.locator('nav').getByRole('link', { name: 'Intervals' }).click();
+
     await page.waitForTimeout(1200);
     await page.reload();
     await expect(page.getByRole('group', { name: 'Interval presets' }).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');

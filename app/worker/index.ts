@@ -13,6 +13,7 @@ import {
   verifyPassword,
   type SessionUser,
 } from './auth';
+import { shapeStepsSql } from './shapeSteps';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
 import { validPlace } from '../shared/intervals';
@@ -37,9 +38,12 @@ import {
   type IntervalsHistory,
   type FretTally,
   type FretTalliesResponse,
+  type ShapeStep,
+  type ShapeStepsResponse,
   type SegmentRecord,
   type StatsRange,
   type SyncedSettings,
+  type TallyBy,
 } from '../shared/types';
 
 export interface Env {
@@ -131,6 +135,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return fretboard(req, env, url);
     case 'GET /api/intervals':
       return intervals(req, env, url);
+    case 'GET /api/intervals/steps':
+      return intervalSteps(req, env, url);
     case 'GET /api/fretboard/tallies':
       return fretboardTallies(req, env, url);
     default:
@@ -448,18 +454,36 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   return json(computeStats(results, range, tzOffsetMin));
 }
 
+/** The ?range=, ?by= and ?tz= of a request for stats over time. */
+function overTime(url: URL): { by: TallyBy; tzOffsetMin: number; since: number } {
+  const range = (url.searchParams.get('range') ?? 'all') as StatsRange;
+  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
+  const tz = Number(url.searchParams.get('tz') ?? '0');
+  const tzOffsetMin = Number.isInteger(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
+  return {
+    by: url.searchParams.get('by') === 'session' ? 'session' : 'day',
+    tzOffsetMin,
+    since: rangeStart(range, Date.now(), tzOffsetMin),
+  };
+}
+
+/** Each interval shape's rolling stats after every day or session in the range, for the Stats page's heatmap. */
+async function intervalSteps(req: Request, env: Env, url: URL): Promise<Response> {
+  const user = await requireUser(env, req);
+  const { by, tzOffsetMin, since } = overTime(url);
+  const instrument = instrumentParam(url);
+  const { results } = await env.DB.prepare(shapeStepsSql(instrument, by, tzOffsetMin)).bind(user.id, instrument, since).all<ShapeStep>();
+  return json({ steps: results } satisfies ShapeStepsResponse);
+}
+
 /**
  * Each fretboard square's tries per box and local day (?by=day) or session
  * (?by=session) in the ?range=, for the Stats page's chart over time.
  */
 async function fretboardTallies(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
-  const range = (url.searchParams.get('range') ?? 'all') as StatsRange;
-  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
-  const bySession = url.searchParams.get('by') === 'session';
-  const tz = Number(url.searchParams.get('tz') ?? '0');
-  const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
-  const since = rangeStart(range, Date.now(), tzOffsetMin);
+  const { by, tzOffsetMin, since } = overTime(url);
+  const bySession = by === 'session';
   const instrument = instrumentParam(url);
   const { results } = await env.DB.prepare(
     `SELECT string_no AS string, fret, date((MIN(at) - ?) / 1000, 'unixepoch') AS day,

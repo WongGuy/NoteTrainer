@@ -56,6 +56,23 @@ export const SHAPES: Readonly<Record<string, readonly Shape[]>> = {
   '13': SIXTH,
 };
 
+/** Every shape once, however many intervals are played as it (2 and 9), under its interval's plainest name. */
+export const ALL_SHAPES: readonly { strings: number; frets: number; name: string }[] = [
+  'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', 'b7', '7',
+].flatMap((name) => SHAPES[name].map(([strings, frets]) => ({ strings, frets, name })));
+
+export const shapeKey = (strings: number, frets: number) => `${strings}:${frets}`;
+
+/** The shape an answer was played as: its strings and frets from the root (see Shape). */
+export function intervalShape(
+  root: { string: number; fret: number },
+  answer: { string: number; fret: number },
+  tuning: readonly number[],
+): Shape {
+  const strings = root.string - answer.string;
+  return [strings, pitchAt(answer.string, answer.fret, tuning) - pitchAt(root.string, root.fret, tuning) - 5 * strings];
+}
+
 /** The intervals the drill can ask. */
 export const DRILL_INTERVALS: readonly string[] = [
   'b2', '2', '#2', 'b3', '3', '4', '#4', 'b5', '5', '#5', 'b6', '6', 'b7', '7', 'b9', '9', '#9', '11', '#11', 'b13', '13',

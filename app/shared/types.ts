@@ -8,6 +8,7 @@ import {
   isSavedSpelling,
   shapeBox,
   shapeOf,
+  type CellStats,
   type BoxShape,
   type FretBox,
   type FretTry,
@@ -477,6 +478,28 @@ export interface FretTally {
 
 export interface FretTalliesResponse {
   tallies: FretTally[];
+}
+
+/**
+ * One interval shape as it stood at the end of a day or session it was played
+ * in: its stats over its newest tries by then, all since the range began.
+ */
+export interface ShapeStep extends CellStats {
+  /** The shape (see Shape in intervals.ts). */
+  strings: number;
+  frets: number;
+  /** Local date (YYYY-MM-DD) of its last try that day or session. */
+  day: string;
+  /** The session's id (its segment); null when grouped by day. */
+  session: string | null;
+  /** That last try's time (epoch ms). */
+  at: number;
+  /** All its tries by then, not just those its stats count. */
+  total: number;
+}
+
+export interface ShapeStepsResponse {
+  steps: ShapeStep[];
 }
 
 export interface StatsResponse {

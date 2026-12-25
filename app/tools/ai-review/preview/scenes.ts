@@ -275,7 +275,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     act: async () => {
-      await click(`${VIEW} button`, 4);
+      await click(`${VIEW} button`, 5);
       await wait(100);
       await pointAtBoard();
     },
@@ -295,7 +295,7 @@ export const SCENES: Scene[] = [
     user: true,
     synced: board({ colorBy: 'accuracy' }),
     act: async () => {
-      await click(`${VIEW} button`, 4);
+      await click(`${VIEW} button`, 5);
       await wait(100);
       await pointAtBoard();
     },
@@ -316,12 +316,40 @@ export const SCENES: Scene[] = [
   { id: 'stats-one-try', label: 'Stats, one try', page: 'account', synced: { customBoxes: true }, history: 'one', act: pointAtBoard },
   { id: 'stats-one-try-square', label: 'Stats, one try of a square', page: 'account', history: 'one', act: pinSquare },
   {
+    id: 'stats-intervals',
+    label: 'Stats, Intervals',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click(`${VIEW} button`, 1);
+      await find('.stats .detail');
+    },
+  },
+  {
+    id: 'stats-intervals-accuracy',
+    label: 'Stats, Intervals by accuracy',
+    page: 'account',
+    user: true,
+    synced: board({ colorBy: 'accuracy' }),
+    act: async () => {
+      await click(`${VIEW} button`, 1);
+      await find('.stats .detail');
+    },
+  },
+  {
+    id: 'stats-intervals-empty',
+    label: 'Stats, no Intervals answers',
+    page: 'account',
+    history: 'none',
+    act: () => click(`${VIEW} button`, 1),
+  },
+  {
     id: 'stats-chords',
     label: 'Stats, Chord Tones',
     page: 'account',
     user: true,
     act: async () => {
-      await click(`${VIEW} button`, 1);
+      await click(`${VIEW} button`, 2);
       const dot = await find('.stats .chart .dot');
       await hover(dot, dot.closest('svg')!);
     },
@@ -332,7 +360,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     act: async () => {
-      await click(`${VIEW} button`, 1);
+      await click(`${VIEW} button`, 2);
       await click('.stats .chart + button');
     },
   },
@@ -341,7 +369,7 @@ export const SCENES: Scene[] = [
     label: 'Stats, no Chord Tones answers',
     page: 'account',
     history: 'none',
-    act: () => click(`${VIEW} button`, 1),
+    act: () => click(`${VIEW} button`, 2),
   },
   {
     id: 'stats-loading',
@@ -349,7 +377,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     api: { 'GET /api/stats': 'hang' },
-    act: () => click(`${VIEW} button`, 1),
+    act: () => click(`${VIEW} button`, 2),
   },
 
   { id: 'login', label: 'Sign in', page: 'login' },
@@ -410,8 +438,16 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
   },
   { id: 'error-register', label: 'Register, refused', page: 'login', at: 'POST /api/register', act: () => register('password1') },
   { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
-  { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 1) },
+  { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 2) },
   { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/intervals' },
+  {
+    id: 'error-interval-steps',
+    label: 'Stats, Intervals failed',
+    page: 'account',
+    user: true,
+    at: 'GET /api/intervals/steps',
+    act: () => click(`${VIEW} button`, 1),
+  },
   { id: 'error-tallies', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/fretboard/tallies' },
 ];
 
@@ -432,6 +468,8 @@ export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | nu
     case 'stats':
     case 'instrumentParam':
       return 'error-stats';
+    case 'intervalSteps':
+      return 'error-interval-steps';
     case 'fretboardTallies':
       return 'error-tallies';
     case 'intervals':

@@ -1,8 +1,10 @@
 // Statistics over attempt rows. Used by the Worker for accounts and by the page for guests.
 
 import { INTERVAL_NAMES, ROOTS } from './theory';
-import { boxSize } from './fretboard';
-import type { AttemptRecord, FretTally, TallyBy, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
+import { boxSize, summarize } from './fretboard';
+import { INSTRUMENTS, type InstrumentId } from './instruments';
+import { intervalShape, shapeKey } from './intervals';
+import type { AttemptRecord, FretTally, ShapeStep, TallyBy, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
 
 export interface AttemptRow {
   at: number;
@@ -147,6 +149,43 @@ export function fretTalliesFromRecords(
     if (a.wrong.length) d.missed++;
   }
   return [...map.values()].sort((x, y) => x.at - y.at);
+}
+
+/**
+ * Each interval shape's rolling stats at the end of every local day (or session)
+ * it was played in, from records held in the page (guest mode): the same as the
+ * Worker's query (shapeSteps.ts). Oldest first. Answers from Learn don't count.
+ */
+export function shapeStepsFromRecords(
+  records: AttemptRecord[],
+  instrument: InstrumentId,
+  by: TallyBy,
+  range: StatsRange,
+  tzOffsetMin: number,
+  now = Date.now(),
+): ShapeStep[] {
+  const since = rangeStart(range, now, tzOffsetMin);
+  const shapes = new Map<string, { at: number; ms: number; interrupted: boolean; wrong: number }[]>();
+  const steps = new Map<string, ShapeStep>();
+  const mine = records
+    .filter((a) => a.mode === 'intervals' && a.at >= since && (a.instrument ?? 'guitar') === instrument)
+    .sort((x, y) => x.at - y.at);
+  for (const a of mine) {
+    if (a.string == null || a.fret == null || a.rootString == null || a.rootFret == null) continue;
+    const [strings, frets] = intervalShape(
+      { string: a.rootString, fret: a.rootFret },
+      { string: a.string, fret: a.fret },
+      INSTRUMENTS[instrument].tuning,
+    );
+    const key = shapeKey(strings, frets);
+    const tries = shapes.get(key) ?? [];
+    shapes.set(key, tries);
+    tries.push({ at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length });
+    const day = localDay(a.at, tzOffsetMin);
+    const session = by === 'session' ? a.segmentId : null;
+    steps.set(`${key}/${session ?? day}`, { strings, frets, day, session, at: a.at, total: tries.length, ...summarize(tries) });
+  }
+  return [...steps.values()].sort((x, y) => x.at - y.at);
 }
 
 /**
