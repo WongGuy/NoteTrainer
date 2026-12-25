@@ -13,6 +13,13 @@ import {
   type ScopeChunk,
 } from './types';
 
+/**
+ * Audio buffer, seconds. With the smallest one (0) the audio thread has no slack: running
+ * a few ms late loses input, and the click that leaves can read as a pick
+ * (example_audio/example-lost-samples.wav). Costs at most this much delay in showing a note.
+ */
+const BUFFER_S = 0.02;
+
 export interface BrowserDevice {
   deviceId: string;
   label: string;
@@ -65,9 +72,9 @@ export class BrowserInput implements AudioInput {
     // Render without an output device, so a slow (e.g. Bluetooth) output can't
     // throttle input processing. Fall back to the default output if unsupported.
     try {
-      this.ctx = new AudioContext({ latencyHint: 0, sinkId: { type: 'none' } } as AudioContextOptions);
+      this.ctx = new AudioContext({ latencyHint: BUFFER_S, sinkId: { type: 'none' } } as AudioContextOptions);
     } catch {
-      this.ctx = new AudioContext({ latencyHint: 0 });
+      this.ctx = new AudioContext({ latencyHint: BUFFER_S });
     }
     const ctx = this.ctx;
     this.resumeWhenAllowed(ctx);

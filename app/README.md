@@ -99,7 +99,9 @@ counts as right.
 2. **Double-pick guards**: within `minGapMs` of a pick, only a much louder attack
    counts (the real attack after the pick scrapes the string). A pick that gives
    the same note as the previous pick within `repeatMs` is reported as `repeat`,
-   not as a new note.
+   not as a new note. So is one that gives the note already sounding while the level
+   rises less than 2 dB: noise over a ringing note, or a click from samples lost on
+   the way in, not a new pick.
 3. **Pitch**: YIN on the few milliseconds after the pick (period refined between
    samples), confirmed by `confirmations` agreeing estimates. Typical delay from
    pick to note: 15 ms (low E: about 30 ms).
@@ -118,6 +120,8 @@ cargo run -p nt-dsp --release --example replay_wav -- ..\example_audio\example-3
 ```
 
 `crates/dsp/tests/recorded.rs` runs the recordings in `example_audio/` as tests.
+`example-double-pick.png` shows what Settings → Live made of that performance; its
+second A2 is not in the WAV (see the test).
 
 Response time = time of the correct pick (from the audio clock, corrected for
 input latency) minus the moment the target appeared.

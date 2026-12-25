@@ -350,6 +350,74 @@ fn repicking_a_ringing_note() {
     assert_eq!(r.extra, 0);
 }
 
+/// One string through a dark pickup (little above 500 Hz, so a click stands out in the top
+/// bands as it does on a real DI), with clicks and re-picks added. Times in seconds; click
+/// levels are relative to the pluck. Returns the events after the first pluck at 0.2 s.
+fn dark_string(midi: i32, clicks: &[(f32, f32)], repick: Option<(f32, f32)>) -> Vec<Event> {
+    let sr = 48000.0;
+    let amp = 0.05;
+    let at = |t: f32| (t * sr) as usize;
+    let mut synth = GuitarSynth::new(sr, 1, 5);
+    let mut rng = nt_dsp::synth::Rng::new(21);
+    let mut det = Detector::new(sr, Params::default());
+    let k = 1.0 - (-2.0 * std::f32::consts::PI * 500.0 / sr).exp();
+    let (mut lp1, mut lp2, mut prev) = (0.0f32, 0.0f32, 0.0f32);
+    let mut events = Vec::new();
+    for i in 0..at(1.0) {
+        if i == at(0.2) {
+            synth.pluck(0, midi_to_hz(midi as f32, 440.0), amp);
+        }
+        if let Some((t, level)) = repick {
+            if i == at(t) {
+                synth.pluck(0, midi_to_hz(midi as f32, 440.0), amp * level);
+            }
+        }
+        lp1 += k * (synth.next() - lp1);
+        lp2 += k * (lp1 - lp2);
+        let mut x = lp2;
+        // High-passed noise, dying away over 4 ms.
+        let r = rng.next_f32();
+        for &(t, level) in clicks {
+            if i >= at(t) {
+                x += (r - prev) * amp * level * (-((i - at(t)) as f32) / (0.004 * sr)).exp();
+            }
+        }
+        prev = r;
+        det.process(&[x]);
+        events.extend_from_slice(det.events());
+    }
+    events
+}
+
+/// Noise over a ringing note sets off a top band, though the level barely moves: it reads
+/// the note already sounding, long after `repeat_ms`, and used to count as a second pick.
+#[test]
+fn noise_over_a_ringing_note_is_not_a_second_pick() {
+    for midi in [40, 45, 50, 55, 59] {
+        for t in [0.5f32, 0.7] {
+            let ev = dark_string(midi, &[(t, 0.2)], None);
+            let onsets = ev.iter().filter(|e| e.kind == EventKind::Onset && e.onset_frame as f32 > (t - 0.001) * 48000.0);
+            assert!(onsets.count() > 0, "midi {midi}: the noise at {t} s should set off the pick detector");
+            let ns = notes(&ev);
+            assert_eq!(ns.len(), 1, "midi {midi}, noise at {t} s: {ns:?}");
+            assert!(ev.iter().any(|e| e.kind == EventKind::Repeat), "midi {midi}, noise at {t} s: not reported as a repeat");
+        }
+    }
+}
+
+/// The pick scraping the string sets off the detector up to 45 ms before the real attack,
+/// while the old note still rings: the re-picked note must still count, once.
+#[test]
+fn scrape_before_repicking_a_ringing_note_still_counts() {
+    for midi in [40, 45, 50, 55, 59] {
+        for lead in [0.02f32, 0.03, 0.035, 0.045] {
+            let ev = dark_string(midi, &[(0.6 - lead, 0.2)], Some((0.6, 1.0)));
+            let ns = notes(&ev);
+            assert_eq!(ns.len(), 2, "midi {midi}, scrape {lead} s before: {ns:?}");
+        }
+    }
+}
+
 #[test]
 fn noise_alone_makes_no_notes() {
     let sr = 48000.0;

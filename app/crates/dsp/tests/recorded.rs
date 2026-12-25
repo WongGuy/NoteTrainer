@@ -70,3 +70,60 @@ fn string_noise_from_sliding_hand() {
     println!("{got:?}");
     assert!(got.len() <= 5, "{} false notes from string noise: {got:?}", got.len());
 }
+
+/// A2 then B2, one pick each (DI, 44.1 kHz). Live, the same performance showed a second A2
+/// 0.17 s after the first (example-double-pick.png). That pick is not in this file: at
+/// 0.249 s the screenshot has a 13.5 dB pick signal for one 5 ms point, the file 2.6 dB,
+/// and the level of the two agrees throughout. So the click came from the live audio path:
+/// lost samples (see below). The file reads right as it is; it doubles once damaged.
+#[test]
+fn lost_samples_do_not_double_a_note() {
+    let Some(wav) = load("example-double-pick.wav") else { return };
+    assert_eq!(notes(&wav, Params::default()), [45, 47], "undamaged");
+
+    let clean = wav.channel(0);
+    let sr = wav.sample_rate;
+    let (mut runs, mut set_off, mut wrong) = (0, 0, Vec::new());
+    // From after the same-note window up to just before the B2.
+    for step in 0..42 {
+        let at = ((0.21 + step as f32 * 0.01) * sr) as usize;
+        for (silence, lost) in [(0, 128), (0, 256), (128, 0), (480, 0), (64, 64), (480, 480)] {
+            let mut samples = clean[..at].to_vec();
+            samples.resize(at + silence, 0.0);
+            samples.extend_from_slice(&clean[at + lost..]);
+            let mut det = Detector::new(sr, Params::default());
+            let (mut got, mut onset) = (Vec::new(), false);
+            for block in samples.chunks(128) {
+                det.process(block);
+                for e in det.events() {
+                    match e.kind {
+                        EventKind::Note => got.push(e.midi.round() as i32),
+                        EventKind::Onset => onset |= (at..at + 1300).contains(&(e.onset_frame as usize)),
+                        _ => {}
+                    }
+                }
+            }
+            runs += 1;
+            set_off += onset as usize;
+            if got != [45, 47] {
+                wrong.push((at as f32 / sr, silence, lost, got));
+            }
+        }
+    }
+    println!("{runs} damaged copies, pick detector set off in {set_off}, wrong notes in {}: {wrong:?}", wrong.len());
+    assert!(set_off * 3 > runs, "the damage should set off the pick detector often: {set_off}/{runs}");
+    // It was 131 of 252 before same-note picks had to raise the level.
+    assert!(wrong.len() * 50 <= runs, "wrong notes in {}/{runs}: {wrong:?}", wrong.len());
+}
+
+/// What the browser received (`?capture`), 48 kHz from a 44.1 kHz interface. Chrome's audio
+/// thread fell behind and dropped one 128-sample input buffer (2.9 ms) at each click.
+/// - example-lost-samples-double.wav: A2 with a click 0.70 s in, then B2. It used to read A2, A2, B2.
+/// - example-lost-samples.wav, .webp: B2 with clicks 0.36 and 0.47 s in, then A2.
+#[test]
+fn captured_lost_samples() {
+    for (name, want) in [("example-lost-samples-double.wav", vec![45, 47]), ("example-lost-samples.wav", vec![47, 45])] {
+        let Some(wav) = load(name) else { continue };
+        assert_eq!(notes(&wav, Params::default()), want, "{name}");
+    }
+}

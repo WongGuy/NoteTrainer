@@ -27,7 +27,10 @@
 //! Double-pick guards: within `min_gap_ms` of a pick, a new one only counts if it is
 //! `onset_db` louder than anything since the last (the real attack after the pick
 //! scraping the string). A pick whose note equals the previous pick's within
-//! `repeat_ms` is reported as `Repeat`, not `Note`.
+//! `repeat_ms` is reported as `Repeat`, not `Note`. So is one, at any time, that gives
+//! the note already sounding without the level rising (`SAME_NOTE_RISE_DB`): string or
+//! hand noise in one quiet octave band, or a click from samples lost on the way in, over
+//! a note that just keeps ringing.
 //!
 //! Safety net: while a note sounds with no pick in progress, the pitch is re-checked
 //! every few milliseconds. If it settles on a different semitone at a similar
@@ -46,6 +49,21 @@ const NB: usize = BAND_HZ.len();
 /// The 55 Hz band covers roughly 40-75 Hz: only worth running for a range that goes there.
 const LOW_BAND_BELOW_HZ: f32 = 80.0;
 
+/// How far the level must rise from its lowest point since the last note for a pick of
+/// that same note to count as a new one, dB. On recorded notes, noise that sets off a
+/// band raises it by about 1 dB (at most 1.5 as a rule), picking again by 3 to 24 dB.
+const SAME_NOTE_RISE_DB: f32 = 2.0;
+/// How long after a pick to keep waiting for that rise, ms: the pick scraping the ringing
+/// string can set off the detector this long before the real attack.
+const SAME_NOTE_HOLD_MS: f32 = 60.0;
+/// Exact zeros in a row, in samples, that mean lost audio: a live input always has some
+/// noise. The level drop they cause is not the string going quiet.
+const GAP_MIN_SAMPLES: usize = 8;
+/// Zeros for longer than this are real silence (a muted or gated input), ms.
+const GAP_MAX_MS: f32 = 50.0;
+/// How long the level takes to recover after a gap, ms.
+const GAP_RECOVER_MS: f32 = 15.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u32)]
 pub enum EventKind {
@@ -58,8 +76,8 @@ pub enum EventKind {
     Pitch = 3,
     /// A pick was detected. A `Note`, `Repeat` or `Unpitched` for the same pick follows.
     Onset = 4,
-    /// A pick that gave the same note as the previous pick within `repeat_ms`: treated
-    /// as part of that pick (not a new note).
+    /// A pick that gave the same note as the previous pick within `repeat_ms`, or the
+    /// note already sounding without getting louder: not a new note.
     Repeat = 5,
 }
 
@@ -188,6 +206,10 @@ struct Derived {
     k_slow: f32,
     gain: f32,
     repeat: u64,
+    same_rise: f32,
+    same_hold: usize,
+    gap_max: usize,
+    gap_recover: usize,
     scope_hop: usize,
     bands_on: bool,
     /// First band that can fire a pick (leaves out the bass band when the range doesn't need it).
@@ -223,6 +245,16 @@ pub struct Detector {
     /// Note and onset frame of the last pick that produced a note (for `repeat_ms`).
     last_pick_note: i32,
     last_pick_frame: u64,
+    /// Highest level since the last note, and the lowest since that peak.
+    note_peak: f32,
+    note_low: f32,
+    /// How far the level has risen above `note_low` since the last pick (power ratio).
+    pick_rise: f32,
+    /// The pick in progress reads as the note already sounding, no louder (yet).
+    held: bool,
+    /// Exact zeros in a row at the input, and samples left until the level has recovered.
+    zeros: usize,
+    recovering: usize,
 
     ring: Vec<f32>,
     ring_mask: usize,
@@ -300,6 +332,12 @@ impl Detector {
             peak_since_onset: 0.0,
             last_pick_note: i32::MIN,
             last_pick_frame: 0,
+            note_peak: 0.0,
+            note_low: 0.0,
+            pick_rise: 1.0,
+            held: false,
+            zeros: 0,
+            recovering: 0,
             ring: vec![0.0; ring_len],
             ring_mask: ring_len - 1,
             written: 0,
@@ -373,6 +411,11 @@ impl Detector {
             k_slow: 1.0 - (-1.0 / (p.onset_slow_ms * ar / 1000.0)).exp(),
             gain: 10f32.powf(p.input_gain_db / 20.0),
             repeat: (p.repeat_ms * self.sample_rate / 1000.0) as u64,
+            same_rise: 10f32.powf(SAME_NOTE_RISE_DB / 10.0),
+            // Decide before the pick is given up on.
+            same_hold: ms(SAME_NOTE_HOLD_MS.min(p.max_wait_ms - p.hop_ms)),
+            gap_max: ms(GAP_MAX_MS),
+            gap_recover: ms(GAP_RECOVER_MS),
             scope_hop: ms(SCOPE_MS),
             bands_on: p.onset_bands >= 0.5,
             band_lo: if p.min_freq_hz < LOW_BAND_BELOW_HZ { 0 } else { 1 },
@@ -449,6 +492,12 @@ impl Detector {
         self.armed_m = true;
         self.peak_since_onset = 0.0;
         self.last_pick_note = i32::MIN;
+        self.note_peak = 0.0;
+        self.note_low = 0.0;
+        self.pick_rise = 1.0;
+        self.held = false;
+        self.zeros = 0;
+        self.recovering = 0;
         self.ring.iter_mut().for_each(|v| *v = 0.0);
         self.state = State::Idle;
         self.since_onset = usize::MAX / 2;
@@ -542,6 +591,29 @@ impl Detector {
             strength = strength.max(max_r);
         }
 
+        // The attack may still be building when its note is reported, so follow it up to
+        // its peak first. A pick in progress is measured from the low before it.
+        if self.state == State::Idle && self.fast_b > self.note_peak {
+            self.note_peak = self.fast_b;
+            self.note_low = self.fast_b;
+        }
+        // Lost audio (a run of zeros) pulls the level down; the string didn't.
+        self.zeros = if x == 0.0 { self.zeros.saturating_add(1) } else { 0 };
+        if self.zeros >= GAP_MIN_SAMPLES && self.zeros <= dv.gap_max {
+            self.recovering = dv.gap_recover;
+        } else if self.zeros > dv.gap_max {
+            self.recovering = 0;
+        }
+        if self.recovering > 0 {
+            self.recovering -= 1;
+        } else {
+            self.note_low = self.note_low.min(self.fast_b);
+        }
+        self.pick_rise = self.pick_rise.max(self.fast_b / (self.note_low + 1e-12));
+        // The real attack after a held pick: start over from here, so the pitch is read
+        // from the new note and not from the one it replaces.
+        let attack = self.held && self.pick_rise >= dv.same_rise;
+
         self.since_onset = self.since_onset.saturating_add(1);
         // Within the minimum gap only a much louder attack counts (2x `onset_db` above
         // the highest smoothed level since the last pick): the pick scraping the string,
@@ -549,11 +621,15 @@ impl Detector {
         // the last pick cannot fire again this way.
         let gap_ok = self.since_onset >= dv.min_gap
             || self.fast_b > self.peak_since_onset * dv.onset_ratio * dv.onset_ratio;
-        if fire && self.fast_b > dv.gate_pow && gap_ok {
+        if (attack || (fire && gap_ok)) && self.fast_b > dv.gate_pow {
             self.armed_b = false;
             self.armed_m = false;
             self.peak_since_onset = 0.0;
+            let rise = self.pick_rise;
             self.on_onset();
+            if attack {
+                self.pick_rise = rise;
+            }
         }
         if self.slow_b > self.peak_since_onset {
             self.peak_since_onset = self.slow_b;
@@ -611,6 +687,8 @@ impl Detector {
             self.emit_unpitched();
         }
         self.state = State::Analyzing;
+        self.pick_rise = 1.0;
+        self.held = false;
         self.since_onset = 0;
         self.since_attempt = 0;
         self.onset_frame = self.frame_pos;
@@ -627,6 +705,7 @@ impl Detector {
     }
 
     fn emit_unpitched(&mut self) {
+        self.held = false;
         self.state = State::Idle;
         let level_db = self.level_db();
         self.push(Event {
@@ -663,15 +742,28 @@ impl Detector {
             self.cand_count = 1;
         }
         if self.cand_count >= self.dv.confirmations {
-            self.state = State::Idle;
             let repeat = note == self.last_pick_note
                 && self.dv.repeat > 0
                 && self.onset_frame.saturating_sub(self.last_pick_frame) < self.dv.repeat;
-            if repeat {
+            // The note already sounding, no louder: noise, or a scrape whose attack is
+            // still to come. Keep reading until the hold is over before calling it noise.
+            let flat = note == self.last_note && self.pick_rise < self.dv.same_rise;
+            if flat && !repeat && self.since_onset < self.dv.same_hold {
+                self.held = true;
+                return;
+            }
+            self.held = false;
+            self.state = State::Idle;
+            if repeat || flat {
                 // Part of the previous pick. Keep the window anchored to this pick so a
-                // chain of level wobbles stays one note, and measure the safety net's
-                // loudness window from the real attack, not the scrape before it.
-                self.last_pick_frame = self.onset_frame;
+                // chain of level wobbles stays one note (but not to noise, which would
+                // hide a real pick soon after it), and measure the safety net's loudness
+                // window from the real attack, not the scrape before it.
+                if !flat {
+                    self.last_pick_frame = self.onset_frame;
+                }
+                self.note_peak = self.fast_b;
+                self.note_low = self.fast_b;
                 self.last_note_pow = self.last_note_pow.max(self.fast_b);
                 self.chg_count = 0;
                 let level_db = self.level_db();
@@ -695,6 +787,8 @@ impl Detector {
     fn emit_note(&mut self, onset_frame: u64, freq: f32, midi: f32, clarity: f32) {
         self.last_note = midi.round() as i32;
         self.last_note_pow = self.fast_b;
+        self.note_peak = self.fast_b;
+        self.note_low = self.fast_b;
         self.chg_count = 0;
         self.since_change_check = 0;
         let level_db = self.level_db();
