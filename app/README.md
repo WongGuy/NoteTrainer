@@ -52,6 +52,13 @@ all four strings). Then play one-minute rounds:
   Paused tries are left out of the time.
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.
+- Stats → the heatmap, which on opening runs through the range from its first day
+  or session to now. Under it, for the box shape chosen, speed only:
+  - a line per box: the mean of its squares' averages over their last 30 tries in
+    that box, after each session (each day for the longer ranges);
+  - Overall: the mean of every box played so far, a box counting as 0 until its
+    first session, so starting a new one never lowers the line. Shaded over the
+    middle half of their squares. A dot per session (or day) shows its own average.
 
 **Intervals**. Prompts scroll in on a tab staff, one line per string: a root (its
 fret or its note, in a circle on its string), then the name of the interval to

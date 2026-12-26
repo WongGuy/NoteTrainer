@@ -1,22 +1,25 @@
 <script lang="ts">
-  // Speed or accuracy over time, one line per box played: the mean of its squares
-  // on each day (or in each session, drawn as a dot), shaded from its
-  // slowest square to its fastest. Hovering a line picks it out and shows its
-  // mean; clicking it selects it, swapping its shading for a thin line per
-  // square, which can then be hovered (here or on the board). While a box is
-  // selected, the hovered line shows whole and the rest fade. Sessions (or days played) are evenly
-  // spaced, dated where each day (week, month) starts, with a line between days.
+  // Speed over time, one line per box played: the mean of its squares' averages
+  // over their newest 30 tries, after each day or session. The lines are quiet
+  // until one is hovered: it lights up, shaded from its slowest square to its
+  // fastest, and shows its numbers. Clicking it selects it, swapping its shading
+  // for a thin line per square, which can then be hovered (here or on the board).
+  // While a box is selected, only its own lines can be hovered: the hovered one
+  // shows whole and the rest fade.
+  // Always speed, whatever the board above is colored by.
   import { ai } from '../../../shared/ai';
-  import { boxKey, labelNames, pitchAt, type FretBox } from '../../../shared/fretboard';
+  import { labelNames, pitchAt, type FretBox } from '../../../shared/fretboard';
   import { mod12 } from '../../../shared/theory';
-  import type { ColorBy, FretTally, TallyBy } from '../../../shared/types';
-  import { bucketOf, bucketStats, fmtValue, tallyValue, tallyWhen, type BoxStats } from '../lib/fretTrend';
+  import type { FretTally, TallyBy } from '../../../shared/types';
+  import { boxTrends, bucketOf, tallyValue, tallyWhen, type BoxStats } from '../lib/fretTrend';
+  import { H, W, scales, trendSlots, under } from '../lib/trendPlot';
   import BoxTip from './BoxTip.svelte';
+  import TrendAxes from './TrendAxes.svelte';
 
   let {
     tallies,
+    before,
     by,
-    colorBy,
     tuning,
     hovered = null,
     hoveredSquare = null,
@@ -26,8 +29,9 @@
     onHoverSquare = () => {},
   }: {
     tallies: FretTally[];
+    /** How each square stood in each box when the range began. */
+    before: FretTally[];
     by: TallyBy;
-    colorBy: ColorBy;
     tuning: readonly number[];
     /** The box under the pointer on the board (see boxKey): its line shows as hovered. */
     hovered?: string | null;
@@ -43,150 +47,50 @@
     onHoverSquare?: (c: { string: number; fret: number } | null) => void;
   } = $props();
 
-  const W = 720;
-  const H = 260;
-  const M = { top: 12, right: 16, bottom: 26, left: 40 };
-
-  const valueOf = (d: FretTally) => tallyValue(d, colorBy);
-
   let sessions = $derived(by === 'session');
-  const DAY = 86_400_000;
-  /** Where a tally sits in time: its day, or the session's first try. */
-  const timeOf = (d: FretTally) => (sessions ? d.at : Date.parse(d.day));
-  /** A tally's local date, as whole days since 1970. */
-  const dayOf = (d: FretTally) => {
-    if (!sessions) return Math.round(Date.parse(d.day) / DAY);
-    const t = new Date(d.at);
-    return Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY);
-  };
-  const when = (d: FretTally) => tallyWhen(d, sessions);
 
+  /** A square after one day or session: t is its place along the bottom (see trendSlots), not a time. */
   type SquarePoint = { t: number; v: number; d: FretTally };
-  /** A box on one day or in one session (see BoxStats), at its place along the bottom. */
   type BoxPoint = BoxStats & { t: number };
   type BoxLine = { key: string; box: FretBox; points: BoxPoint[]; squares: SquarePoint[][] };
 
-  function group<T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> {
-    const map = new Map<string, T[]>();
-    for (const x of list) {
-      const k = keyOf(x);
-      const l = map.get(k);
-      if (l) l.push(x);
-      else map.set(k, [x]);
-    }
-    return map;
-  }
-
-  /** Every session (or day) with a value, oldest first: one evenly spaced place each along the bottom. */
-  let slots = $derived.by(() => {
-    const first = new Map<string, FretTally>();
-    for (const d of tallies) {
-      if (!d.box || valueOf(d) == null) continue;
-      const f = first.get(bucketOf(d));
-      if (!f || d.at < f.at) first.set(bucketOf(d), d);
-    }
-    return [...first]
-      .map(([k, d]) => ({ k, t: timeOf(d), day: dayOf(d) }))
-      .sort((a, b) => a.t - b.t);
-  });
-  let slotOf = $derived(new Map(slots.map((s, i) => [s.k, i])));
-
-  // A point's t is its place along the bottom (see slots), not a time.
+  let slots = $derived(trendSlots(tallies));
   let boxes = $derived.by((): BoxLine[] => {
-    const played = tallies.filter((d) => d.box);
-    const byBox = group(played, (d) => boxKey(d.box!));
-    return [...byBox]
-      .map(([key, list]) => {
-        const points: BoxPoint[] = [];
-        for (const bucket of group(list, bucketOf).values()) {
-          const st = bucketStats(bucket, colorBy, sessions);
-          if (st) points.push({ ...st, t: slotOf.get(bucketOf(st.first))! });
-        }
-        const squares = [...group(list, (d) => `${d.string}:${d.fret}`).values()]
-          .map((l) =>
-            l
-              .flatMap((d) => {
-                const v = valueOf(d);
-                return v == null ? [] : [{ t: slotOf.get(bucketOf(d))!, v, d }];
-              })
-              .sort((a, b) => a.t - b.t),
-          )
-          .filter((l) => l.length);
-        return { key, box: list[0].box!, points: points.sort((a, b) => a.t - b.t), squares };
-      })
-      .filter((b) => b.points.length);
+    const slotOf = new Map(slots.map((s, i) => [s.key, i]));
+    const place = (d: FretTally) => slotOf.get(bucketOf(d))!;
+    return boxTrends(tallies, before, 'speed', sessions).map((b) => ({
+      ...b,
+      points: b.points.map((p) => ({ ...p, t: place(p.first) })),
+      squares: b.squares
+        .map((l) =>
+          l.flatMap((d) => {
+            const v = tallyValue(d, 'speed');
+            return v == null ? [] : [{ t: place(d), v, d }];
+          }),
+        )
+        .filter((l) => l.length),
+    }));
   });
 
-  let allPoints = $derived(boxes.flatMap((b) => b.points));
-  let top = $derived(colorBy === 'speed' ? niceCeil(Math.max(1, ...allPoints.map((p) => p.hi))) : 1);
-  let ticks = $derived([0, 0.25, 0.5, 0.75, 1].map((f) => f * top));
-
-  /**
-   * The top of the scale: four of the smallest round step (1, 1.5, 2, 2.5, 3, 4,
-   * 5, 6, 8 times a power of ten, kept whole) that reaches `v`. 101 → 120.
-   */
-  function niceCeil(v: number): number {
-    const quarter = v / 4;
-    const p = 10 ** Math.floor(Math.log10(quarter));
-    for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
-      const step = m * p;
-      if (step >= quarter && Number.isInteger(step)) return 4 * step;
-    }
-    return 40 * p;
-  }
-
-  /** The left edge of place i (a fraction allowed); a point sits in the middle of its place. */
-  const edge = (i: number) => M.left + (i / Math.max(1, slots.length)) * (W - M.left - M.right);
-  const x = (i: number) => edge(i + 0.5);
-  const y = (v: number) => M.top + (1 - v / top) * (H - M.top - M.bottom);
-  const path = (ps: { t: number; v: number }[]) => ps.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
-  /** The shading: along the fastest squares, then back along the slowest. */
-  const band = (ps: BoxPoint[]) =>
-    `${ps.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.hi).toFixed(1)}`).join(' ')} ${[...ps]
-      .reverse()
-      .map((p) => `L${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`)
-      .join(' ')} Z`;
-  const fmt = (v: number) => fmtValue(v, colorBy);
-
-  /**
-   * The dates along the bottom, at the first place of each day played, and a
-   * line between days (stronger where days were skipped). With more than eight
-   * days, weeks (from Monday) instead; with more than eight weeks, months.
-   */
-  let axis = $derived.by(() => {
-    const week = (day: number) => Math.floor((day + 3) / 7); // 1970-01-01 was a Thursday
-    const month = (day: number) => {
-      const d = new Date(day * DAY);
-      return d.getUTCFullYear() * 12 + d.getUTCMonth();
-    };
-    const count = (f: (day: number) => number) => new Set(slots.map((s) => f(s.day))).size;
-    const period = count((d) => d) <= 8 ? (d: number) => d : count(week) <= 8 ? week : month;
-    const labels: { x: number; label: string }[] = [];
-    const lines: { x: number; gap: boolean }[] = [];
-    let prev: number | null = null;
-    slots.forEach((s, i) => {
-      const p = period(s.day);
-      if (p === prev) return;
-      if (prev != null) lines.push({ x: edge(i), gap: p - prev > 1 });
-      prev = p;
-      // Labels closer than this would run into each other.
-      if (labels.length && x(i) - labels[labels.length - 1].x < 44) return;
-      const d = new Date(s.day * DAY);
-      labels.push({ x: x(i), label: `${d.getUTCMonth() + 1}/${d.getUTCDate()}` });
-    });
-    return { labels, lines };
-  });
+  let scale = $derived(scales(slots.length, Math.max(0, ...boxes.flatMap((b) => b.points.map((p) => p.hi)))));
+  let { x, y, path, band } = $derived(scale);
 
   /**
    * The box line under the pointer and its point, or the point of a selected box's square.
    * Raw, so they stay the very objects in `boxes` (a proxy would never be === to them).
    */
-  let hoverBox = $state.raw<BoxLine | null>(null);
-  let hoverPoint = $state.raw<BoxPoint | null>(null);
-  let hoverSquare = $state.raw<SquarePoint | null>(null);
+  type Over = { box: BoxLine | null; point: BoxPoint | null; square: SquarePoint | null };
+  const NOTHING: Over = { box: null, point: null, square: null };
+  let over = $state.raw<Over>(NOTHING);
   let selBox = $derived(boxes.find((b) => b.key === selected) ?? null);
+  // Other data can load under a pointer at rest: a line of the old data no longer counts.
+  let hoverBox = $derived(over.box && boxes.includes(over.box) ? over.box : null);
+  let hoverPoint = $derived(hoverBox && over.point);
+  let hoverSquare = $derived(over.square && selBox?.squares.some((l) => l.includes(over.square!)) ? over.square : null);
   /** The line drawn as hovered: the one under the pointer here, else the one under it on the board. */
   let litBox = $derived(hoverBox ?? boxes.find((b) => b.key === hovered) ?? null);
+  /** The newest point of the line that stands out, its value beside it. */
+  let endPoint = $derived((litBox ?? selBox)?.points.at(-1) ?? null);
   /** The point whose numbers show: the one under the pointer, or the newest of the line lit from the board. */
   let tipPoint = $derived(hoverBox ? hoverPoint : !hoverSquare && litBox ? litBox.points[litBox.points.length - 1] : null);
   /** The selected box's square line lit: the one under the pointer here, else the one under it on the board. */
@@ -208,29 +112,11 @@
     const px = ((e.clientX - r.left) / r.width) * W;
     const py = ((e.clientY - r.top) / r.height) * H;
     const dist = (p: { t: number; v: number }) => Math.hypot(x(p.t) - px, y(p.v) - py);
-    let best: { box: BoxLine | null; point: BoxPoint | null; square: SquarePoint | null } | null = null;
-    let bestD = 24;
-    for (const box of boxes)
-      for (const p of box.points) {
-        const d = dist(p);
-        if (d < bestD) [best, bestD] = [{ box, point: p, square: null }, d];
-      }
-    // The selected box's squares, when the pointer is clearly nearer one of them than
-    // any box's point (a square's point often sits right on its box's).
-    const lead = best ? 4 : 0;
-    if (selBox)
-      for (const line of selBox.squares)
-        for (const p of line) {
-          const d = dist(p) + lead;
-          if (d < bestD) [best, bestD] = [{ box: null, point: null, square: p }, d];
-        }
-    const box = best?.box ?? null;
-    const square = best?.square ?? null;
-    if (box !== hoverBox) onHover(box?.box ?? null);
-    if (square?.d !== hoverSquare?.d) onHoverSquare(square ? { string: square.d.string, fret: square.d.fret } : null);
-    hoverBox = box;
-    hoverPoint = best?.point ?? null;
-    hoverSquare = square;
+    const best = under<BoxPoint, SquarePoint, BoxLine>(boxes, selBox, dist) ?? NOTHING;
+    const { box, square } = best;
+    if (box !== over.box) onHover(box?.box ?? null);
+    if (square?.d !== over.square?.d) onHoverSquare(square ? { string: square.d.string, fret: square.d.fret } : null);
+    over = best;
   }
 
   /** Select the line clicked; clicking it again, or away from every line, lets it go. */
@@ -241,11 +127,9 @@
   }
 
   function leave() {
-    if (hoverBox) onHover(null);
-    if (hoverSquare) onHoverSquare(null);
-    hoverBox = null;
-    hoverPoint = null;
-    hoverSquare = null;
+    if (over.box) onHover(null);
+    if (over.square) onHoverSquare(null);
+    over = NOTHING;
   }
 
   const squareName = (d: FretTally) => {
@@ -261,43 +145,29 @@
   };
 </script>
 
-{#if allPoints.length}
+{#if boxes.length}
   <div class="chart" bind:clientWidth={chartW}>
     <!-- Clicking a line is a pointer shortcut; the board picks boxes the same way. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <svg
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={colorBy === 'speed'
-        ? sessions
-          ? 'Notes per minute per box, per session'
-          : 'Notes per minute per box, per day'
-        : sessions
-          ? 'Accuracy per box, per session'
-          : 'Accuracy per box, per day'}
+      aria-label={sessions ? 'Notes per minute per box, per session' : 'Notes per minute per box, per day'}
       onpointermove={onMove}
       onpointerleave={leave}
       onclick={onClick}
       class:pointing={hoverBox}
       data-picks
     >
-      {#each ticks as t}
-        <line class="grid" x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} />
-        <text class="axis" x={M.left - 8} y={y(t) + 4} text-anchor="end">{fmt(t)}</text>
-      {/each}
-      {#each axis.lines as l}
-        <line class="day-line" class:gap={l.gap} x1={l.x} x2={l.x} y1={M.top} y2={H - M.bottom} />
-      {/each}
-      {#each axis.labels as l}
-        <text class="axis" x={l.x} y={H - 8} text-anchor="middle">{l.label}</text>
-      {/each}
-      {#each boxes as b (b.key)}
+      <TrendAxes {slots} {scale} />
+      <!-- The lit line last, over the others. -->
+      {#each litBox ? [...boxes.filter((b) => b !== litBox), litBox] : boxes as b (b.key)}
         {#if b !== selBox}
           <g class="box" class:lit={b === litBox} class:dim={(selBox || litBox) && b !== litBox}>
             {#if b.points.length > 1}
-              <path class="band" d={band(b.points)} />
+              {#if b === litBox}<path class="band" d={band(b.points)} />{/if}
               <path class="mean" d={path(b.points)} />
-            {:else}
+            {:else if b === litBox}
               <line class="band-bar" x1={x(b.points[0].t)} x2={x(b.points[0].t)} y1={y(b.points[0].lo)} y2={y(b.points[0].hi)} />
             {/if}
             {#if sessions || b.points.length === 1}
@@ -309,7 +179,7 @@
         {/if}
       {/each}
       {#if tipPoint && litBox && litBox !== selBox}
-        <circle class="mean-dot" cx={x(tipPoint.t)} cy={y(tipPoint.v)} r="4" />
+        <circle class="mean-dot on" cx={x(tipPoint.t)} cy={y(tipPoint.v)} r="4" />
       {/if}
       {#if selBox}
         <g class="squares" class:faded={fadeSquares}>
@@ -327,7 +197,7 @@
         <g class="sel-mean" class:faded={fadeMean}>
           {#if selBox.points.length > 1}<path class="mean on" d={path(selBox.points)} />{/if}
           {#each selBox.points as p}
-            <circle class="mean-dot" cx={x(p.t)} cy={y(p.v)} r={p === tipPoint ? 4 : 2.5} />
+            <circle class="mean-dot on" cx={x(p.t)} cy={y(p.v)} r={p === tipPoint ? 4 : 2.5} />
           {/each}
         </g>
         {#if litSquareLine}
@@ -337,20 +207,21 @@
           {/each}
         {/if}
       {/if}
+      {#if endPoint}<text class="end" x={x(endPoint.t) + 8} y={y(endPoint.v) + 4}>{Math.round(endPoint.v)}</text>{/if}
     </svg>
     {#if litBox && tipPoint}
       <div class="tip" style:left={tipLeft(tipPoint.t)} bind:clientWidth={tipW}>
-        <BoxTip box={litBox.box} stats={tipPoint} {colorBy} />
+        <BoxTip box={litBox.box} stats={tipPoint} colorBy="speed" />
       </div>
     {:else if squareTip}
       <div class="tip" style:left={tipLeft(squareTip.t)} bind:clientWidth={tipW}>
         <strong>{squareName(squareTip.d)}</strong>
         <span class="muted">{ai(`String ${squareTip.d.string} · fret ${squareTip.d.fret}`)}</span>
         <span class="num"
-          >{colorBy === 'speed' ? `${fmt(squareTip.v)} notes/min` : `${fmt(squareTip.v)} accuracy`} · {squareTip.d.n}
+          >{Math.round(squareTip.v)} notes/min · {squareTip.d.n}
           {squareTip.d.n === 1 ? 'try' : 'tries'}</span
         >
-        <span class="muted num">{when(squareTip.d)}</span>
+        <span class="muted num">{tallyWhen(squareTip.d, sessions)}</span>
       </div>
     {/if}
   </div>
@@ -359,6 +230,7 @@
 <style>
   /* The top strip holds the tip, so it never covers a line. */
   .chart {
+    --quiet: color-mix(in oklab, var(--sub-color) 45%, var(--bg-color));
     position: relative;
     padding-top: 1.9rem;
   }
@@ -368,23 +240,6 @@
     display: block;
     touch-action: none;
   }
-  .grid {
-    stroke: var(--grid);
-    stroke-width: 1;
-  }
-  .day-line {
-    stroke: var(--sub-color);
-    stroke-width: 1;
-    opacity: 0.3;
-  }
-  .day-line.gap {
-    stroke-dasharray: 3 3;
-    opacity: 0.7;
-  }
-  .axis {
-    fill: var(--ink-2);
-    font-size: 11px;
-  }
   .box {
     transition: opacity 0.125s;
   }
@@ -392,9 +247,11 @@
     opacity: 0.3;
   }
   .box.lit .mean {
-    stroke-width: 2.5;
+    stroke: var(--accent);
+    stroke-width: 3;
   }
   .box.lit .mean-dot {
+    fill: var(--accent);
     r: 3;
   }
   .pointing {
@@ -403,7 +260,7 @@
   /* From the box's slowest square to its fastest. */
   .band {
     fill: var(--accent);
-    fill-opacity: 0.14;
+    fill-opacity: 0.16;
     stroke: none;
   }
   .band-bar {
@@ -414,16 +271,24 @@
   }
   .mean {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--quiet);
     stroke-width: 1.5;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .mean.on {
-    stroke-width: 2.5;
+    stroke: var(--accent);
+    stroke-width: 3;
   }
   .mean-dot {
+    fill: var(--quiet);
+  }
+  .mean-dot.on {
     fill: var(--accent);
+  }
+  .end {
+    fill: var(--text-color);
+    font-size: 11px;
   }
   .squares,
   .sel-mean {
@@ -456,8 +321,9 @@
   }
   .tip {
     position: absolute;
-    top: 0;
-    transform: translateX(-50%);
+    /* Grows upward where it has to wrap (a narrow screen). */
+    top: 1.7rem;
+    transform: translate(-50%, -100%);
     background: var(--surface-3);
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -467,6 +333,8 @@
     gap: 0.6rem;
     font-size: 0.8rem;
     pointer-events: none;
-    white-space: nowrap;
+    width: max-content;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 </style>

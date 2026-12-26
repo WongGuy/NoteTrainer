@@ -774,6 +774,19 @@
   .half .half-time {
     font-size: 11px;
   }
+  /* The Stats page: colors blend while the board runs through its range. */
+  .picking .cell rect,
+  .picking .cell polygon {
+    transition:
+      fill 0.15s linear,
+      fill-opacity 0.15s linear;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .picking .cell rect,
+    .picking .cell polygon {
+      transition: none;
+    }
+  }
   .cell text {
     text-anchor: middle;
     font-variant-numeric: tabular-nums;

@@ -1,10 +1,21 @@
 // Statistics over attempt rows. Used by the Worker for accounts and by the page for guests.
 
 import { INTERVAL_NAMES, ROOTS } from './theory';
-import { boxSize, summarize } from './fretboard';
+import { STATS_WINDOW, boxSize, summarize, type Tried } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
 import { intervalShape, shapeKey, type ShapeTry } from './intervals';
-import type { AttemptRecord, FretTally, ShapeStep, TallyBy, StatsDay, StatsGroup, StatsRange, StatsResponse } from './types';
+import type {
+  AttemptRecord,
+  FretStep,
+  FretTalliesResponse,
+  FretTally,
+  ShapeStep,
+  TallyBy,
+  StatsDay,
+  StatsGroup,
+  StatsRange,
+  StatsResponse,
+} from './types';
 
 export interface AttemptRow {
   at: number;
@@ -111,10 +122,20 @@ export function rowFromRecord(a: AttemptRecord): AttemptRow {
   };
 }
 
+/** An answer as summarize() reads it. */
+const tried = (a: AttemptRecord): Tried => ({ at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length });
+
+/** One instrument's fretboard answers, oldest first. */
+const fretboardAnswers = (records: AttemptRecord[], instrument: string) =>
+  records
+    .filter((a) => a.mode === 'fretboard' && a.string != null && a.fret != null && (a.instrument ?? 'guitar') === instrument)
+    .sort((x, y) => x.at - y.at);
+
 /**
  * Each fretboard square's tries per box and local day (or session) in the
- * range, from records held in the page (guest mode): the same sums the Worker's
- * query makes. Sorted by first try.
+ * range, its averages over its newest tries in that box by then, and how it
+ * stood when the range began, from records held in the page (guest mode): the
+ * same as the Worker's query (fretStats.ts). Sorted by first try.
  */
 export function fretTalliesFromRecords(
   records: AttemptRecord[],
@@ -123,23 +144,26 @@ export function fretTalliesFromRecords(
   range: StatsRange,
   tzOffsetMin: number,
   now = Date.now(),
-): FretTally[] {
+): FretTalliesResponse {
   const since = rangeStart(range, now, tzOffsetMin);
   const map = new Map<string, FretTally>();
-  const mine = records
-    .filter((a) => a.mode === 'fretboard' && a.string != null && a.fret != null && a.at >= since)
-    .filter((a) => (a.instrument ?? 'guitar') === instrument)
-    .sort((x, y) => x.at - y.at);
-  for (const a of mine) {
-    const session = by === 'session' ? a.segmentId : null;
+  const before = new Map<string, FretTally>();
+  const newest = new Map<string, Tried[]>();
+  for (const a of fretboardAnswers(records, instrument)) {
+    const inRange = a.at >= since;
+    const day = localDay(a.at, tzOffsetMin);
+    const session = inRange && by === 'session' ? a.segmentId : null;
     const size = a.box ? boxSize(a.box) : null;
     const box = a.box ? { ...a.box } : null;
-    const where = box ? `${box.loString}-${box.hiString}:${box.loFret}-${box.hiFret}` : '';
-    const k = `${a.string}:${a.fret}:${session ?? localDay(a.at, tzOffsetMin)}:${where}`;
-    let d = map.get(k);
+    const square = `${a.string}:${a.fret}:${box ? `${box.loString}-${box.hiString}:${box.loFret}-${box.hiFret}` : ''}`;
+    const to = inRange ? map : before;
+    const k = inRange ? `${square}/${session ?? day}` : square;
+    let d = to.get(k);
     if (!d) {
-      const day = localDay(a.at, tzOffsetMin);
-      map.set(k, (d = { string: a.string!, fret: a.fret!, day, session, at: a.at, box, size, n: 0, timed: 0, sumMs: 0, missed: 0 }));
+      to.set(
+        k,
+        (d = { string: a.string!, fret: a.fret!, day, session, at: a.at, box, size, n: 0, timed: 0, sumMs: 0, missed: 0, avgMs: null, errorRate: 0 }),
+      );
     }
     d.n++;
     if (!a.interrupted) {
@@ -147,8 +171,47 @@ export function fretTalliesFromRecords(
       d.sumMs += a.responseMs;
     }
     if (a.wrong.length) d.missed++;
+    const tries = [...(newest.get(square) ?? []), tried(a)].slice(-STATS_WINDOW);
+    newest.set(square, tries);
+    const { meanMs, errorRate } = summarize(tries);
+    d.avgMs = meanMs;
+    d.errorRate = errorRate;
   }
-  return [...map.values()].sort((x, y) => x.at - y.at);
+  const sorted = (m: Map<string, FretTally>) => [...m.values()].sort((x, y) => x.at - y.at);
+  return { tallies: sorted(map), before: sorted(before) };
+}
+
+/**
+ * Each fretboard square's rolling stats in boxes of one size at the end of every
+ * local day (or session) it was played in, from records held in the page (guest
+ * mode): the same as the Worker's query (fretStats.ts). Oldest first. With
+ * `names`, also apart for each name it was asked as.
+ */
+export function fretStepsFromRecords(
+  records: AttemptRecord[],
+  instrument: string,
+  size: string,
+  names: boolean,
+  by: TallyBy,
+  range: StatsRange,
+  tzOffsetMin: number,
+  now = Date.now(),
+): FretStep[] {
+  const since = rangeStart(range, now, tzOffsetMin);
+  const newest = new Map<string, Tried[]>();
+  const steps = new Map<string, FretStep>();
+  for (const a of fretboardAnswers(records, instrument)) {
+    if (a.at < since || !a.box || boxSize(a.box) !== size) continue;
+    const day = localDay(a.at, tzOffsetMin);
+    const session = by === 'session' ? a.segmentId : null;
+    for (const name of names ? [null, a.root] : [null]) {
+      const square = `${a.string}:${a.fret}/${name ?? ''}`;
+      const tries = [...(newest.get(square) ?? []), tried(a)].slice(-STATS_WINDOW);
+      newest.set(square, tries);
+      steps.set(`${square}/${session ?? day}`, { string: a.string!, fret: a.fret!, name, day, session, at: a.at, ...summarize(tries) });
+    }
+  }
+  return [...steps.values()].sort((x, y) => x.at - y.at);
 }
 
 /** An intervals answer as the shape it was played as (null: a record without its squares). */

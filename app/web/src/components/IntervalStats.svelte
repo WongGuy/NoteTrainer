@@ -12,6 +12,7 @@
   import { PAGE_LABEL } from '../lib/labels';
   import { instrument } from '../lib/settings.svelte';
   import { flush, guestAttempts } from '../lib/sync';
+  import { Replay } from '../lib/replay.svelte';
   import HeatLegend from './HeatLegend.svelte';
   import ShapeMap from './ShapeMap.svelte';
   import ShapeTrend from './ShapeTrend.svelte';
@@ -22,9 +23,6 @@
     speed: ai('Notes per minute (last 30 per shape)'),
     accuracy: ai('Accuracy (last 30 per shape)'),
   };
-  /** The run through the range: this long per day or session, and at most this long in all. */
-  const STEP_MS = 220;
-  const REPLAY_MS = 1800;
 
   let steps = $state.raw<ShapeStep[]>([]);
   let error = $state('');
@@ -47,8 +45,9 @@
   });
 
   /** How far the map has got: a place in `buckets`. */
-  let at = $state(0);
-  let replaying = $state(false);
+  const replay = new Replay();
+  $effect(() => () => replay.stop());
+  let at = $derived(replay.at);
   let shown = $derived(
     new Map(
       [...byShape].flatMap(([key, list]) => {
@@ -59,25 +58,6 @@
   );
   /** The day being shown, for the run through. */
   let day = $derived(steps.filter((s) => order.get(bucketOf(s))! <= at).at(-1)?.day);
-
-  let frame = 0;
-  function replay() {
-    cancelAnimationFrame(frame);
-    replaying = last > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    at = replaying ? 0 : last;
-    if (!replaying) return;
-    const ms = Math.min(REPLAY_MS, STEP_MS * buckets.length);
-    let start: number | undefined;
-    const tick = (now: number) => {
-      start ??= now;
-      const p = (now - start) / ms;
-      at = Math.min(last, Math.floor(p * buckets.length));
-      if (p < 1) frame = requestAnimationFrame(tick);
-      else replaying = false;
-    };
-    frame = requestAnimationFrame(tick);
-  }
-  $effect(() => () => cancelAnimationFrame(frame));
 
   async function load(who: string | null, inst: ReturnType<typeof instrument>, r: StatsRange, b: TallyBy, current: () => boolean) {
     const tz = new Date().getTimezoneOffset();
@@ -90,7 +70,7 @@
       } else got = shapeStepsFromRecords(guestAttempts(), inst, b, r, tz);
       if (!current()) return;
       steps = got;
-      replay();
+      replay.start(buckets.length);
     } catch (e) {
       if (current()) error = (e as Error).message;
     }
@@ -142,7 +122,7 @@
           <circle cx="30" cy="17" r="3.6" class="root" />
           <circle cx={30 + 6 * detail.frets} cy={17 - 6 * detail.strings} r="3.6" class="answer" />
         </svg>
-        {#if replaying && day}<span class="day num" aria-hidden="true">{day.split('-').slice(1).map(Number).join('/')}</span>{/if}
+        {#if replay.running && day}<span class="day num" aria-hidden="true">{day.split('-').slice(1).map(Number).join('/')}</span>{/if}
       </div>
       <div class="tiles num">
         <div class="tile"><span class="v">{detail.now ? npm(detail.now.meanMs) : '–'}</span><span class="k">{ai('notes/min')}</span></div>

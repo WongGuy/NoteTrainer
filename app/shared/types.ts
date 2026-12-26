@@ -453,8 +453,8 @@ export interface IntervalsHistory {
 export type TallyBy = 'day' | 'session';
 
 /**
- * One fretboard square's tries in one box, on one local day or in one session:
- * sums, so the page can work out speed and accuracy.
+ * One fretboard square's tries in one box, on one local day or in one session,
+ * and how it stood in that box by the end of it.
  */
 export interface FretTally {
   string: number;
@@ -474,10 +474,41 @@ export interface FretTally {
   sumMs: number;
   /** Tries with a wrong note before the right one. */
   missed: number;
+  /**
+   * Its average time (pauses left out; null: none timed) and share of missed
+   * tries over its newest STATS_WINDOW tries in this box by then, tries from
+   * before the range included.
+   */
+  avgMs: number | null;
+  errorRate: number;
 }
 
 export interface FretTalliesResponse {
   tallies: FretTally[];
+  /** How each square stood in each box when the range began: one tally for all its tries before it (`session` null). */
+  before: FretTally[];
+}
+
+/**
+ * One fretboard square as it stood at the end of a day or session it was played
+ * in: its stats over its newest tries by then in boxes of one size, all since
+ * the range began.
+ */
+export interface FretStep extends CellStats {
+  string: number;
+  fret: number;
+  /** The name it was asked as (A# and Bb apart); null: all its names together. */
+  name: string | null;
+  /** Local date (YYYY-MM-DD) of its last try that day or session. */
+  day: string;
+  /** The session's id (its segment); null when grouped by day. */
+  session: string | null;
+  /** That last try's time (epoch ms). */
+  at: number;
+}
+
+export interface FretStepsResponse {
+  steps: FretStep[];
 }
 
 /**

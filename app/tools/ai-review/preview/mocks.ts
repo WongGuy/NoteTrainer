@@ -4,7 +4,7 @@
 
 import { boxSize, latestPerSize, type FretTry } from '../../../shared/fretboard';
 import type { InstrumentId } from '../../../shared/instruments';
-import { fretTalliesFromRecords, shapeStepsFromRecords, statsFromRecords } from '../../../shared/stats';
+import { fretStepsFromRecords, fretTalliesFromRecords, shapeStepsFromRecords, statsFromRecords } from '../../../shared/stats';
 import { DEFAULT_SYNCED, type AttemptRecord, type StatsRange, type TallyBy } from '../../../shared/types';
 import type { Scene } from './scenes';
 
@@ -167,7 +167,13 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
     case '/api/intervals/steps':
       return { body: { steps: shapeStepsFromRecords(records, inst as InstrumentId, (q.get('by') ?? 'day') as TallyBy, range, tz) } };
     case '/api/fretboard/tallies':
-      return { body: { tallies: fretTalliesFromRecords(records, inst, (q.get('by') ?? 'day') as TallyBy, range, tz) } };
+      return { body: fretTalliesFromRecords(records, inst, (q.get('by') ?? 'day') as TallyBy, range, tz) };
+    case '/api/fretboard/steps':
+      return {
+        body: {
+          steps: fretStepsFromRecords(records, inst, q.get('size') ?? '', q.get('names') === '1', (q.get('by') ?? 'day') as TallyBy, range, tz),
+        },
+      };
     default:
       return { body: { ok: true } };
   }

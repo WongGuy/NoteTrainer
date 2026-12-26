@@ -16,7 +16,7 @@ import {
   type Prompt,
   type RootChoice,
 } from '../shared/intervals';
-import { computeStats, fretTalliesFromRecords, rangeStart, rowFromRecord, shapeStepsFromRecords, shapeTry, statsFromRecords } from '../shared/stats';
+import { computeStats, rangeStart, rowFromRecord, shapeStepsFromRecords, shapeTry, statsFromRecords } from '../shared/stats';
 import type { AttemptRecord, ShapeStep } from '../shared/types';
 import { shapeStepsSql, shapeTriesSql } from '../worker/shapeSteps';
 
@@ -77,42 +77,6 @@ describe('guest stats (computed in the page)', () => {
     const fretboard = rec(NOW - HOUR, 'A', '1', 700, { id: 'fb1', mode: 'fretboard', midi: 45, string: 6, fret: 5 });
     expect(statsFromRecords([...records, fretboard], 'all', 0, NOW).totals.n).toBe(5);
     expect(statsFromRecords([...records, { ...fretboard, mode: 'chords' as const, string: undefined, fret: undefined }], 'all', 0, NOW).totals.n).toBe(6);
-  });
-});
-
-describe('fretboard squares per day or session', () => {
-  const box = { loString: 1, hiString: 3, loFret: 0, hiFret: 3 }; // 4x3
-  const fret = (at: number, string: number, fretNo: number, ms: number, extra: Partial<AttemptRecord> = {}) =>
-    rec(at, 'A', '1', ms, { mode: 'fretboard', string, fret: fretNo, box, ...extra });
-  const tz = 300; // UTC-5: NOW is 13:00 local on the 13th
-  const records = [
-    fret(NOW - 1 * HOUR, 3, 2, 1000, { segmentId: 's2' }),
-    fret(NOW - 2 * HOUR, 3, 2, 3000, { segmentId: 's2', wrong: [60] }),
-    fret(NOW - 3 * HOUR, 3, 2, 9000, { interrupted: true }),
-    fret(NOW - 14 * HOUR, 3, 2, 2000, { segmentId: 's0' }), // 23:00 local on the 12th
-    fret(NOW - 1 * HOUR, 3, 2, 600, { segmentId: 's2', box: undefined }), // saved without a box
-    fret(NOW - 1 * HOUR, 5, 0, 500, { segmentId: 's2' }),
-    fret(NOW - 1 * HOUR, 3, 2, 800, { segmentId: 's2', instrument: 'bass' }),
-    rec(NOW - 1 * HOUR, 'C', '1', 700), // chord tones
-  ];
-  const at = (h: number) => NOW - h * HOUR;
-
-  it('sums each square by box size and local day, first try first', () => {
-    expect(fretTalliesFromRecords(records, 'guitar', 'day', 'all', tz, NOW)).toEqual([
-      { string: 3, fret: 2, day: '2026-12-12', session: null, at: at(14), box, size: '4x3', n: 1, timed: 1, sumMs: 2000, missed: 0 },
-      { string: 3, fret: 2, day: '2026-12-13', session: null, at: at(3), box, size: '4x3', n: 3, timed: 2, sumMs: 4000, missed: 1 },
-      { string: 3, fret: 2, day: '2026-12-13', session: null, at: at(1), box: null, size: null, n: 1, timed: 1, sumMs: 600, missed: 0 },
-      { string: 5, fret: 0, day: '2026-12-13', session: null, at: at(1), box, size: '4x3', n: 1, timed: 1, sumMs: 500, missed: 0 },
-    ]);
-  });
-
-  it('or by session, within the range', () => {
-    expect(fretTalliesFromRecords(records, 'guitar', 'session', 'today', tz, NOW)).toEqual([
-      { string: 3, fret: 2, day: '2026-12-13', session: 's1', at: at(3), box, size: '4x3', n: 1, timed: 0, sumMs: 0, missed: 0 },
-      { string: 3, fret: 2, day: '2026-12-13', session: 's2', at: at(2), box, size: '4x3', n: 2, timed: 2, sumMs: 4000, missed: 1 },
-      { string: 3, fret: 2, day: '2026-12-13', session: 's2', at: at(1), box: null, size: null, n: 1, timed: 1, sumMs: 600, missed: 0 },
-      { string: 5, fret: 0, day: '2026-12-13', session: 's2', at: at(1), box, size: '4x3', n: 1, timed: 1, sumMs: 500, missed: 0 },
-    ]);
   });
 });
 

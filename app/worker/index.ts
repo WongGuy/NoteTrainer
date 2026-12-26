@@ -13,6 +13,7 @@ import {
   verifyPassword,
   type SessionUser,
 } from './auth';
+import { fretStepsSql, fretTalliesSql } from './fretStats';
 import { shapeStepsSql, shapeTriesSql } from './shapeSteps';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
@@ -36,6 +37,8 @@ import {
   type DrillConfig,
   type FretboardHistory,
   type IntervalsHistory,
+  type FretStep,
+  type FretStepsResponse,
   type FretTally,
   type FretTalliesResponse,
   type ShapeStep,
@@ -139,6 +142,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return intervalSteps(req, env, url);
     case 'GET /api/fretboard/tallies':
       return fretboardTallies(req, env, url);
+    case 'GET /api/fretboard/steps':
+      return fretboardSteps(req, env, url);
     default:
       return json({ error: 'Not found' }, 404);
   }
@@ -477,35 +482,38 @@ async function intervalSteps(req: Request, env: Env, url: URL): Promise<Response
 }
 
 /**
- * Each fretboard square's tries per box and local day (?by=day) or session
- * (?by=session) in the ?range=, for the Stats page's chart over time.
+ * Each fretboard square's tries and running averages per box and local day
+ * (?by=day) or session (?by=session) in the ?range=, for the Stats page's charts.
  */
 async function fretboardTallies(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const { by, tzOffsetMin, since } = overTime(url);
-  const bySession = by === 'session';
-  const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(
-    `SELECT string_no AS string, fret, date((MIN(at) - ?) / 1000, 'unixepoch') AS day,
-            ${bySession ? 'segment_id' : 'NULL'} AS session, MIN(at) AS at,
-            box_lo_string AS loString, box_hi_string AS hiString, box_lo_fret AS loFret, box_hi_fret AS hiFret,
-            COUNT(*) AS n,
-            SUM(interrupted = 0) AS timed, SUM(CASE WHEN interrupted = 0 THEN response_ms ELSE 0 END) AS sumMs,
-            SUM(wrong_count > 0) AS missed
-     FROM attempts
-     WHERE user_id = ? AND mode = 'fretboard' AND instrument = ? AND string_no IS NOT NULL AND fret IS NOT NULL AND at >= ?
-     GROUP BY string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, ${bySession ? 'segment_id' : `date((at - ${tzOffsetMin * 60_000}) / 1000, 'unixepoch')`}
-     ORDER BY at`,
-  )
-    .bind(tzOffsetMin * 60_000, user.id, instrument, since)
+  const { results } = await env.DB.prepare(fretTalliesSql(by, tzOffsetMin))
+    .bind(user.id, instrumentParam(url), since)
     .all<
-      Omit<FretTally, 'box' | 'size'> & { loString: number | null; hiString: number; loFret: number; hiFret: number }
+      Omit<FretTally, 'box' | 'size'> & { inRange: number; loString: number | null; hiString: number; loFret: number; hiFret: number }
     >();
-  const tallies = results.map(({ loString, hiString, loFret, hiFret, ...t }): FretTally => {
+  const res: FretTalliesResponse = { tallies: [], before: [] };
+  for (const { inRange, loString, hiString, loFret, hiFret, ...t } of results) {
     const box = loString == null ? null : { loString, hiString, loFret, hiFret };
-    return { ...t, box, size: box ? boxSize(box) : null };
-  });
-  return json({ tallies } satisfies FretTalliesResponse);
+    (inRange ? res.tallies : res.before).push({ ...t, box, size: box ? boxSize(box) : null });
+  }
+  return json(res);
+}
+
+/**
+ * Each fretboard square's rolling stats after every day or session in the
+ * ?range=, in boxes of one ?size= (4x3), for the Stats page's heatmap. With
+ * ?names=1, also apart for each name it was asked as.
+ */
+async function fretboardSteps(req: Request, env: Env, url: URL): Promise<Response> {
+  const user = await requireUser(env, req);
+  const { by, tzOffsetMin, since } = overTime(url);
+  const [frets, strings] = (url.searchParams.get('size') ?? '').split('x').map((n) => Number(n) || 0);
+  const { results } = await env.DB.prepare(fretStepsSql(by, tzOffsetMin, url.searchParams.get('names') === '1'))
+    .bind(user.id, instrumentParam(url), since, frets, strings ?? 0)
+    .all<FretStep>();
+  return json({ steps: results } satisfies FretStepsResponse);
 }
 
 /** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart) and box size, for its rolling averages. */

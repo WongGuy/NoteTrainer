@@ -357,7 +357,7 @@ export interface CellStats {
 }
 
 /** What a try's stats are worked out from. */
-type Tried = Pick<FretTry, 'at' | 'ms' | 'interrupted' | 'wrong'>;
+export type Tried = Pick<FretTry, 'at' | 'ms' | 'interrupted' | 'wrong'>;
 
 /** The most recent `STATS_WINDOW` tries, newest first. */
 export function latest<T extends { at: number }>(tries: readonly T[], n = STATS_WINDOW): T[] {

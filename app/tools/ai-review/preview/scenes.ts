@@ -316,6 +316,27 @@ export const SCENES: Scene[] = [
   { id: 'stats-one-try', label: 'Stats, one try', page: 'account', synced: { customBoxes: true }, history: 'one', act: pointAtBoard },
   { id: 'stats-one-try-square', label: 'Stats, one try of a square', page: 'account', history: 'one', act: pinSquare },
   {
+    id: 'stats-overall',
+    label: 'Stats, Overall',
+    page: 'account',
+    user: true,
+    act: async () => {
+      const dot = await find('.stats svg .session-dot');
+      await hover(dot, dot.closest('svg')!);
+    },
+  },
+  {
+    id: 'stats-overall-days',
+    label: 'Stats, Overall by day',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click('.stats .pickers .seg:nth-of-type(2) button', 2);
+      const dot = await find('.stats svg .session-dot');
+      await hover(dot, dot.closest('svg')!);
+    },
+  },
+  {
     id: 'stats-intervals',
     label: 'Stats, Intervals',
     page: 'account',
