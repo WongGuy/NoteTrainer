@@ -2,8 +2,9 @@
   // The stage every drill page shares: start screen, paused screen, the queue of
   // notes to play (a scrolling lane, see NoteLane.svelte) and the detected-note bar.
   // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, in any order)
-  // on the start screen also starts, so you need not reach for the keyboard.
+  // on the start or paused screen does too, so you need not reach for the keyboard.
   import type { Snippet } from 'svelte';
+  import { ai } from '../../../shared/ai';
   import { audio, onDetector, startAudio } from '../lib/audio/engine.svelte';
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
   import NoteLane from './NoteLane.svelte';
@@ -65,20 +66,28 @@
     else onStart();
   }
 
-  // Start-by-arpeggio: always C E G C.
+  // Start or resume by arpeggio: always C E G C.
   const arp = arpeggio('C');
   let arpPlayed = $state<boolean[]>([]);
-  let listening = $derived(!live && !!currentInput() && audio.status === 'running');
+  /** What the arpeggio does now; null while drilling or without audio. */
+  let arpAction = $derived.by(() => {
+    if (!currentInput() || audio.status !== 'running') return null;
+    if (!live) return 'start';
+    return view.paused ? 'resume' : null;
+  });
 
   $effect(() => {
-    if (!listening) return;
+    const action = arpAction;
+    if (!action) return;
     const matcher = new ArpeggioMatcher(arp);
     arpPlayed = [...matcher.played];
     return onDetector((ev) => {
       if (ev.kind !== 'note') return;
       const done = matcher.onNote(ev.midi);
       arpPlayed = [...matcher.played];
-      if (done) void begin();
+      if (!done) return;
+      if (action === 'start') void begin();
+      else onTogglePause();
     });
   });
 
@@ -97,6 +106,14 @@
 
 <svelte:window onkeydown={onKey} />
 
+{#snippet arpNotes()}
+  <span class="arp-notes"
+    >{#each arp.notes as n, i}<span class:done={arpPlayed[i]}
+        >{i === arp.notes.length - 1 ? n[0].toLowerCase() + n.slice(1) : n}</span
+      >{/each}</span
+  >
+{/snippet}
+
 <div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
   {#if !live}
     <div class="start" class:wide>
@@ -108,13 +125,7 @@
         {#if audio.status === 'running'}
           <button class="primary big" onclick={begin} disabled={startDisabled}>
             <span class="start-label">{startLabel}</span>
-            <span class="start-help"
-              >Click, ⎵, or <span class="arp-notes"
-                >{#each arp.notes as n, i}<span class:done={arpPlayed[i]}
-                    >{i === arp.notes.length - 1 ? n[0].toLowerCase() + n.slice(1) : n}</span
-                  >{/each}</span
-              ></span
-            >
+            <span class="start-help">Click, ⎵, or {@render arpNotes()}</span>
           </button>
         {:else}
           <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
@@ -133,7 +144,7 @@
     <div class="paused">
       <span class="big-word">Paused</span>
       {#if view.autoPaused}<span class="muted">Auto-Paused</span>{/if}
-      <span class="muted">Pick note or ⎵ to continue</span>
+      <span class="muted">{ai('Pick')} {@render arpNotes()} {ai('or ⎵ to continue')}</span>
       <div class="pause-actions">
         {#if onEnd}<button onclick={onEnd}>{endLabel}</button>{/if}
         <button class="primary" onclick={onTogglePause}>Resume</button>

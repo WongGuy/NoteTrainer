@@ -163,7 +163,7 @@ export class DrillSession {
     if (!e || !this.open || !this.view.started) return;
     if (this.hooks.accepts && !this.hooks.accepts(ev)) return;
     if (ev.kind === 'onset' || ev.kind === 'unpitched') {
-      if (e.onPick(ev.pluckMs, ev.receivedMs)) this.refresh();
+      e.onPick(ev.receivedMs);
       return;
     }
     if (ev.kind !== 'note') return;

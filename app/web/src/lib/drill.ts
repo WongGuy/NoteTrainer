@@ -21,7 +21,7 @@ import {
 /** Notes queued ahead: the current one, five more on screen, and one sliding in. */
 export const QUEUE_LEN = 7;
 export const DEFAULT_AUTO_PAUSE_MS = autoPauseMs(DEFAULT_SYNCED)!;
-/** Notes starting this soon after the pick that resumed belong to that pick. */
+/** Notes starting this soon after a resume belong to the pick that resumed. */
 export const RESUME_PICK_MS = 50;
 
 export type Rng = () => number;
@@ -48,7 +48,6 @@ export type NoteOutcome =
   | { kind: 'wrong'; midi: number; target: Target }
   /** A note picked while the lead note was due: the lead itself (`ok`) or another. Not counted either way. */
   | { kind: 'lead'; ok: boolean; midi: number; target: Target }
-  | { kind: 'resumed' }
   | { kind: 'ignored' };
 
 /** Enabled intervals in the fixed order they are asked. */
@@ -361,9 +360,13 @@ export class DrillEngine {
     this.lastActivityMs = nowMs;
   }
 
-  /** Resume; the current target's clock restarts now. */
+  /**
+   * Resume; the current target's clock restarts now. Notes picked before this
+   * (e.g. the arpeggio that resumed, see DrillStage.svelte) are not answers.
+   */
   resume(nowMs: number) {
     if (!this.paused) return;
+    this.ignoreBeforeMs = nowMs + RESUME_PICK_MS;
     this.paused = false;
     this.autoPausedNow = false;
     this.becameCurrentMs = nowMs;
@@ -382,27 +385,13 @@ export class DrillEngine {
     if (nowMs - this.lastActivityMs >= this.autoPauseMs) this.pause(nowMs, true);
   }
 
-  /**
-   * A pick happened (pitched or not). While paused, a pick resumes, and the note
-   * for that same pick is ignored.
-   */
-  onPick(pluckMs: number, nowMs: number): boolean {
-    if (this.paused) {
-      this.resume(pluckMs);
-      this.lastActivityMs = nowMs;
-      this.ignoreBeforeMs = pluckMs + RESUME_PICK_MS;
-      return true;
-    }
-    this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
-    return false;
+  /** A pick happened (pitched or not), which holds off the auto-pause. */
+  onPick(nowMs: number) {
+    if (!this.paused) this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
   }
 
   onNote(midi: number, pluckMs: number, nowMs: number): NoteOutcome {
-    if (pluckMs < this.ignoreBeforeMs) return { kind: 'ignored' };
-    if (this.paused) {
-      this.onPick(pluckMs, nowMs);
-      return { kind: 'resumed' };
-    }
+    if (this.paused || pluckMs < this.ignoreBeforeMs) return { kind: 'ignored' };
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
     const target = this.current;
     const played = Math.round(midi);

@@ -52,8 +52,14 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
     await expect(page.getByText('Paused', { exact: true })).toBeVisible({ timeout: 6000 });
     await expect(page.getByText('Auto-Paused')).toBeVisible();
 
-    // Any pick resumes it without counting as an answer.
+    // A single pick leaves it paused; C E G C resumes, without counting as answers.
     await g.pluck(40);
+    await page.waitForTimeout(300);
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    for (const n of [48, 52, 55]) await g.pluck(n);
+    await expect(page.locator('.arp-notes .done')).toHaveCount(3);
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await g.pluck(60);
     await expect(page.locator('.item.current .root')).toBeVisible();
     await page.waitForTimeout(300);
     await expect(tile(page, 'Correct')).toHaveText('9');

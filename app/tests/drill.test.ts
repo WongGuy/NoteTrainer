@@ -209,10 +209,14 @@ describe('DrillEngine', () => {
     e.tick(5000);
     expect(e.paused).toBe(true);
     expect(e.autoPausedNow).toBe(true);
-    // A pick resumes, and its own note does not count.
-    expect(e.onPick(9000, 9010)).toBe(true);
+    // Picks and notes neither resume nor count while paused.
+    e.onPick(8000);
+    expect(e.onNote(m(e.current.pc), 8000, 8030).kind).toBe('ignored');
+    expect(e.paused).toBe(true);
+    e.resume(9000);
     expect(e.paused).toBe(false);
-    expect(e.onNote(m(e.current.pc), 9000, 9030).kind).toBe('ignored');
+    // A note picked before resuming does not count...
+    expect(e.onNote(m(e.current.pc), 8970, 9010).kind).toBe('ignored');
     // ...nor does a second reading of it (e.g. an octave flip) a moment later.
     expect(e.onNote(m(e.current.pc) + 12, 9030, 9060).kind).toBe('ignored');
     expect(e.onNote(m(e.current.pc), 9600, 9620).kind).toBe('correct');

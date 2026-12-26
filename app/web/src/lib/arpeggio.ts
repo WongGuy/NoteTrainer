@@ -1,4 +1,4 @@
-// A 1-3-5-1 major arpeggio the player can pick to start a drill, hands on the
+// A 1-3-5-1 major arpeggio the player can pick to start or resume a drill, hands on the
 // guitar. The notes may come in any order; the two 1s must be different octaves.
 // Any octave, any string.
 

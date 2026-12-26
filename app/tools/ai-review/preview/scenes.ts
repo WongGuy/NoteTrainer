@@ -137,6 +137,18 @@ export const SCENES: Scene[] = [
     },
   },
   {
+    id: 'fretboard-paused',
+    label: 'Fretboard, paused',
+    page: 'fretboard',
+    act: async () => {
+      await listen();
+      const { fret, board: b, startOrResume } = await fretboard();
+      startOrResume();
+      for (let i = 0; i < 50 && fret.phase !== 'running'; i++) await wait(20);
+      b.suspend();
+    },
+  },
+  {
     id: 'fretboard-results',
     label: 'Fretboard, results',
     page: 'fretboard',
