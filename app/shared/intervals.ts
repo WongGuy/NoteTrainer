@@ -141,7 +141,7 @@ export interface Ask {
 }
 
 /** A shape under one of its names: a 9 has its own stats from a 2 played the same way. */
-const askKey = (interval: string, shape: Shape) => `${interval}/${shapeKey(...shape)}`;
+export const askKey = (interval: string, shape: Shape) => `${interval}/${shapeKey(...shape)}`;
 
 export interface Prompt extends Ask {
   /** The root's name: as chosen, or (asked by fret) the one that spells the answer most simply. */

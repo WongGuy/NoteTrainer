@@ -165,7 +165,11 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
     case '/api/intervals':
       return { body: { tries: [] } };
     case '/api/intervals/steps':
-      return { body: { steps: shapeStepsFromRecords(records, inst as InstrumentId, (q.get('by') ?? 'day') as TallyBy, range, tz) } };
+      return {
+        body: {
+          steps: shapeStepsFromRecords(records, inst as InstrumentId, q.get('names') === '1', (q.get('by') ?? 'day') as TallyBy, range, tz),
+        },
+      };
     case '/api/fretboard/tallies':
       return { body: fretTalliesFromRecords(records, inst, (q.get('by') ?? 'day') as TallyBy, range, tz) };
     case '/api/fretboard/steps':

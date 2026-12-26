@@ -34,21 +34,24 @@ export function shapeTriesSql(instrument: InstrumentId): string {
 /**
  * Each interval shape's rolling stats at the end of every local day (or session)
  * it was played in, oldest first: rows of ShapeStep. shapeStepsFromRecords
- * (shared/stats.ts) does the same for guests.
+ * (shared/stats.ts) does the same for guests. With `names`, apart for each
+ * interval a shape was asked as.
  * Binds: user id, instrument, start of the range (epoch ms).
  */
-export function shapeStepsSql(instrument: InstrumentId, by: TallyBy, tzOffsetMin: number): string {
+export function shapeStepsSql(instrument: InstrumentId, names: boolean, by: TallyBy, tzOffsetMin: number): string {
   const bucket = by === 'session' ? 'session' : 'day';
+  // Partitioning by the NULL name when not split changes nothing.
+  const shape = 'strings, frets, name';
   return `
-    SELECT strings, frets, day, session, at, total, n, meanMs, errorRate FROM (
-      SELECT strings, frets, day, session, at,
-             ROW_NUMBER() OVER (PARTITION BY strings, frets ORDER BY at, id) AS total,
+    SELECT ${shape}, day, session, at, total, n, meanMs, errorRate FROM (
+      SELECT ${shape}, day, session, at,
+             ROW_NUMBER() OVER (PARTITION BY ${shape} ORDER BY at, id) AS total,
              COUNT(*) OVER newest AS n,
              AVG(CASE WHEN interrupted = 0 THEN response_ms END) OVER newest AS meanMs,
              AVG(wrong_count > 0) OVER newest AS errorRate,
-             ROW_NUMBER() OVER (PARTITION BY strings, frets, ${bucket} ORDER BY at DESC, id DESC) AS from_end
+             ROW_NUMBER() OVER (PARTITION BY ${shape}, ${bucket} ORDER BY at DESC, id DESC) AS from_end
       FROM (
-        SELECT id, at, response_ms, interrupted, wrong_count,
+        SELECT id, at, response_ms, interrupted, wrong_count, ${names ? 'interval' : 'NULL'} AS name,
                ${shapeColumns(instrument)},
                date((at - ${tzOffsetMin * 60_000}) / 1000, 'unixepoch') AS day,
                ${by === 'session' ? 'segment_id' : 'NULL'} AS session
@@ -56,6 +59,6 @@ export function shapeStepsSql(instrument: InstrumentId, by: TallyBy, tzOffsetMin
         WHERE user_id = ? AND mode = 'intervals' AND instrument = ? AND at >= ?
           AND ${HAS_SHAPE}
       )
-      WINDOW newest AS (PARTITION BY strings, frets ORDER BY at, id ROWS BETWEEN ${STATS_WINDOW - 1} PRECEDING AND CURRENT ROW)
+      WINDOW newest AS (PARTITION BY ${shape} ORDER BY at, id ROWS BETWEEN ${STATS_WINDOW - 1} PRECEDING AND CURRENT ROW)
     ) WHERE from_end = 1 ORDER BY at`;
 }

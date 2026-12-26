@@ -519,6 +519,8 @@ export interface ShapeStep extends CellStats {
   /** The shape (see Shape in intervals.ts). */
   strings: number;
   frets: number;
+  /** The interval it was asked as; null: whichever it was. */
+  name: string | null;
   /** Local date (YYYY-MM-DD) of its last try that day or session. */
   day: string;
   /** The session's id (its segment); null when grouped by day. */

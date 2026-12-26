@@ -400,7 +400,7 @@
       </section>
     {/if}
   {:else if shown.view === 'intervals'}
-    <IntervalStats {range} {by} colorBy={cfg.colorBy} />
+    <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} />
   {:else if data}
     <div class="tiles">
       <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">{ai('Answered')}</span></div>

@@ -3,7 +3,7 @@
 import { INTERVAL_NAMES, ROOTS } from './theory';
 import { STATS_WINDOW, boxSize, summarize, type Tried } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { intervalShape, shapeKey, type ShapeTry } from './intervals';
+import { askKey, intervalShape, shapeKey, type ShapeTry } from './intervals';
 import type {
   AttemptRecord,
   FretStep,
@@ -229,10 +229,12 @@ export function shapeTry(a: AttemptRecord): ShapeTry | null {
  * Each interval shape's rolling stats at the end of every local day (or session)
  * it was played in, from records held in the page (guest mode): the same as the
  * Worker's query (shapeSteps.ts). Oldest first. Answers from Learn don't count.
+ * With `names`, apart for each interval a shape was asked as (#4, b5 and #11).
  */
 export function shapeStepsFromRecords(
   records: AttemptRecord[],
   instrument: InstrumentId,
+  names: boolean,
   by: TallyBy,
   range: StatsRange,
   tzOffsetMin: number,
@@ -248,13 +250,14 @@ export function shapeStepsFromRecords(
     const t = shapeTry(a);
     if (!t) continue;
     const { strings, frets } = t;
-    const key = shapeKey(strings, frets);
+    const name = names ? t.interval : null;
+    const key = name ? askKey(name, [strings, frets]) : shapeKey(strings, frets);
     const tries = shapes.get(key) ?? [];
     shapes.set(key, tries);
     tries.push(t);
     const day = localDay(a.at, tzOffsetMin);
     const session = by === 'session' ? a.segmentId : null;
-    steps.set(`${key}/${session ?? day}`, { strings, frets, day, session, at: a.at, total: tries.length, ...summarize(tries) });
+    steps.set(`${key}/${session ?? day}`, { strings, frets, name, day, session, at: a.at, total: tries.length, ...summarize(tries) });
   }
   return [...steps.values()].sort((x, y) => x.at - y.at);
 }

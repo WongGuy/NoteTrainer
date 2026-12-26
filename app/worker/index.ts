@@ -472,12 +472,17 @@ function overTime(url: URL): { by: TallyBy; tzOffsetMin: number; since: number }
   };
 }
 
-/** Each interval shape's rolling stats after every day or session in the range, for the Stats page's heatmap. */
+/**
+ * Each interval shape's rolling stats after every day or session in the range,
+ * for the Stats page's heatmap. With ?names=1, apart for each interval it was asked as.
+ */
 async function intervalSteps(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
   const { by, tzOffsetMin, since } = overTime(url);
   const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(shapeStepsSql(instrument, by, tzOffsetMin)).bind(user.id, instrument, since).all<ShapeStep>();
+  const { results } = await env.DB.prepare(shapeStepsSql(instrument, url.searchParams.get('names') === '1', by, tzOffsetMin))
+    .bind(user.id, instrument, since)
+    .all<ShapeStep>();
   return json({ steps: results } satisfies ShapeStepsResponse);
 }
 

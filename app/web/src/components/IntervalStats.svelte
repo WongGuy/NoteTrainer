@@ -2,8 +2,9 @@
   // The Stats page's Intervals view: every shape's stats around the root, and
   // one shape's trend. On opening (and on changing the range or instrument) the
   // map runs quickly through the range, day by day or session by session, up to now.
+  // With `split` on, a shape asked as several intervals (#4, b5 and #11) has stats for each.
   import { ai } from '../../../shared/ai';
-  import { ALL_SHAPES, shapeKey } from '../../../shared/intervals';
+  import { ALL_SHAPES, DRILL_INTERVALS, askKey, shapeKey } from '../../../shared/intervals';
   import { shapeStepsFromRecords } from '../../../shared/stats';
   import type { ColorBy, ShapeStep, ShapeStepsResponse, StatsRange, TallyBy } from '../../../shared/types';
   import { account } from '../lib/account.svelte';
@@ -17,7 +18,7 @@
   import ShapeMap from './ShapeMap.svelte';
   import ShapeTrend from './ShapeTrend.svelte';
 
-  let { range, by, colorBy }: { range: StatsRange; by: TallyBy; colorBy: ColorBy } = $props();
+  let { range, by, colorBy, split }: { range: StatsRange; by: TallyBy; colorBy: ColorBy; split: boolean } = $props();
 
   const LEGEND: Record<ColorBy, string> = {
     speed: ai('Notes per minute (last 30 per shape)'),
@@ -32,15 +33,28 @@
   let buckets = $derived([...new Set(steps.map(bucketOf))]);
   let order = $derived(new Map(buckets.map((b, i) => [b, i])));
   let last = $derived(buckets.length - 1);
-  /** Each shape's steps, oldest first. */
+  const keyOf = (s: ShapeStep) => (s.name ? askKey(s.name, [s.strings, s.frets]) : shapeKey(s.strings, s.frets));
+  /** Each shape's steps (each of its names', when split), oldest first. */
   let byShape = $derived.by(() => {
     const m = new Map<string, { i: number; step: ShapeStep }[]>();
     for (const step of steps) {
-      const key = shapeKey(step.strings, step.frets);
+      const key = keyOf(step);
       const list = m.get(key) ?? [];
       list.push({ i: order.get(bucketOf(step))!, step });
       m.set(key, list);
     }
+    return m;
+  });
+
+  /** When split, the intervals each shape was asked as in the range, by shapeKey. */
+  let names = $derived.by(() => {
+    const m = new Map<string, string[]>();
+    for (const [{ step }] of byShape.values()) {
+      if (!step.name) continue;
+      const key = shapeKey(step.strings, step.frets);
+      m.set(key, [...(m.get(key) ?? []), step.name]);
+    }
+    for (const list of m.values()) list.sort((a, b) => DRILL_INTERVALS.indexOf(a) - DRILL_INTERVALS.indexOf(b));
     return m;
   });
 
@@ -59,15 +73,16 @@
   /** The day being shown, for the run through. */
   let day = $derived(steps.filter((s) => order.get(bucketOf(s))! <= at).at(-1)?.day);
 
-  async function load(who: string | null, inst: ReturnType<typeof instrument>, r: StatsRange, b: TallyBy, current: () => boolean) {
+  async function load(who: string | null, inst: ReturnType<typeof instrument>, apart: boolean, r: StatsRange, b: TallyBy, current: () => boolean) {
     const tz = new Date().getTimezoneOffset();
     error = '';
     try {
       let got: ShapeStep[];
       if (who) {
         await flush(); // include this session's answers
-        got = (await api<ShapeStepsResponse>('GET', `/api/intervals/steps?instrument=${inst}&range=${r}&by=${b}&tz=${tz}`)).steps;
-      } else got = shapeStepsFromRecords(guestAttempts(), inst, b, r, tz);
+        const q = `instrument=${inst}&range=${r}&by=${b}&tz=${tz}${apart ? '&names=1' : ''}`;
+        got = (await api<ShapeStepsResponse>('GET', `/api/intervals/steps?${q}`)).steps;
+      } else got = shapeStepsFromRecords(guestAttempts(), inst, apart, b, r, tz);
       if (!current()) return;
       steps = got;
       replay.start(buckets.length);
@@ -78,7 +93,7 @@
   $effect(() => {
     if (account.checking) return;
     let live = true;
-    void load(account.user, instrument(), range, by, () => live);
+    void load(account.user, instrument(), split, range, by, () => live);
     return () => (live = false);
   });
 
@@ -92,8 +107,11 @@
   });
   let detail = $derived.by(() => {
     const key = hovered && byShape.has(hovered) ? hovered : selected;
-    const shape = ALL_SHAPES.find((s) => shapeKey(s.strings, s.frets) === key);
-    return key && shape ? { ...shape, now: shown.get(key), points: byShape.get(key)! } : null;
+    if (!key) return null;
+    const points = byShape.get(key)!;
+    const { strings, frets, name } = points[0].step;
+    const shape = ALL_SHAPES.find((s) => s.strings === strings && s.frets === frets);
+    return shape ? { ...shape, name: name ?? shape.name, now: shown.get(key), points } : null;
   });
   const place = (i: number) => (last ? i / last : 0.5);
   /** The days the chart's ends are labeled with. */
@@ -109,7 +127,7 @@
 
 <section class="panel intervals" aria-label={PAGE_LABEL.intervals}>
   <div class="map">
-    <ShapeMap stats={shown} {colorBy} {selected} onSelect={(key) => byShape.has(key) && (picked = key)} onHover={(key) => (hovered = key)} />
+    <ShapeMap stats={shown} {names} {colorBy} {selected} onSelect={(key) => byShape.has(key) && (picked = key)} onHover={(key) => (hovered = key)} />
     <HeatLegend title={LEGEND[colorBy]} {colorBy} />
   </div>
   {#if detail}

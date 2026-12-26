@@ -131,12 +131,25 @@ describe('interval shapes over time', () => {
 
   it('counts the newest 30 tries of a shape as of each day, and leaves Learn out', () => {
     const records = answered('guitar');
-    const steps = shapeStepsFromRecords(records, 'guitar', 'day', 'all', tz, NOW);
+    const steps = shapeStepsFromRecords(records, 'guitar', false, 'day', 'all', tz, NOW);
     expect(steps.map((x) => x.at)).toEqual([...steps.map((x) => x.at)].sort((a, b) => a - b));
     const newest = new Map(steps.map((x) => [shapeKey(x.strings, x.frets), x]));
     expect([...newest.values()].reduce((n, x) => n + x.total, 0)).toBe(records.filter((a) => a.mode === 'intervals').length);
     for (const x of steps) expect(x.n).toBe(Math.min(30, x.total));
-    expect(shapeStepsFromRecords(records, 'bass', 'day', 'all', tz, NOW)).toEqual([]);
+    expect(shapeStepsFromRecords(records, 'bass', false, 'day', 'all', tz, NOW)).toEqual([]);
+  });
+
+  it('counts each name a shape was asked as apart when asked to', () => {
+    const at = { mode: 'intervals' as const, string: 4, fret: 6, rootString: 5, rootFret: 5 };
+    const records = [
+      rec(NOW - 3 * HOUR, 'D', '#4', 1000, at),
+      rec(NOW - 2 * HOUR, 'D', 'b5', 3000, { ...at, wrong: [60] }),
+      rec(NOW - 1 * HOUR, 'D', '#4', 2000, at),
+    ];
+    const steps = (names: boolean) =>
+      shapeStepsFromRecords(records, 'guitar', names, 'day', 'all', 0, NOW).map((x) => [x.name, x.strings, x.frets, x.total, x.meanMs, x.errorRate]);
+    expect(steps(false)).toEqual([[null, 1, 1, 3, 2000, 1 / 3]]);
+    expect(steps(true)).toEqual([['b5', 1, 1, 1, 3000, 1], ['#4', 1, 1, 2, 1500, 0]]);
   });
 
   it("matches the Worker's query", () => {
@@ -159,10 +172,10 @@ describe('interval shapes over time', () => {
       const newest = latestPerAsk(records.filter((a) => a.mode === 'intervals').map((a) => shapeTry(a)!));
       expect(tries.length).toBeGreaterThan(200);
       expect(tries.sort((a, b) => Number(b.at) - Number(a.at))).toEqual(newest);
-      for (const by of ['day', 'session'] as const)
+      for (const [by, names] of [['day', false], ['session', false], ['day', true], ['session', true]] as const)
         for (const range of ['7d', 'all'] as const) {
-          const rows = db.prepare(shapeStepsSql(instrument, by, tz)).all(1, instrument, rangeStart(range, NOW, tz)) as unknown as ShapeStep[];
-          const page = shapeStepsFromRecords(records, instrument, by, range, tz, NOW);
+          const rows = db.prepare(shapeStepsSql(instrument, names, by, tz)).all(1, instrument, rangeStart(range, NOW, tz)) as unknown as ShapeStep[];
+          const page = shapeStepsFromRecords(records, instrument, names, by, range, tz, NOW);
           expect(rows.length).toBeGreaterThan(20);
           expect(rows).toHaveLength(page.length);
           rows.forEach((row, i) => {

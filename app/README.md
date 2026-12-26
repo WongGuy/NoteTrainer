@@ -92,7 +92,8 @@ play from it, on the string to play it on.
 - Stats → every shape at its place around the root, colored like the fretboard's
   heatmap (last 30 tries per shape in the range; faint under 20). On opening, it
   runs through the range from its first day or session to now. Intervals played as
-  the same shape (2 and 9) count together, and a shape across guitar's G-B pair
+  the same shape (#4 and b5, 2 and 9) count together, or with the Fretboard page's
+  Split ♯ / ♭ on, each on its own part of the shape's square. A shape across guitar's G-B pair
   counts as the same one elsewhere.
 
 **Chord Tones**. A root and its chord tones, in order, any octave, untimed.

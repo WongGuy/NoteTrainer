@@ -370,6 +370,17 @@ export const SCENES: Scene[] = [
     },
   },
   {
+    id: 'stats-intervals-split',
+    label: 'Stats, Intervals split by name',
+    page: 'account',
+    user: true,
+    synced: board({ splitSpellings: true }),
+    act: async () => {
+      await click(`${VIEW} button`, 1);
+      await find('.stats .detail');
+    },
+  },
+  {
     id: 'stats-intervals-empty',
     label: 'Stats, no Intervals answers',
     page: 'account',

@@ -151,6 +151,12 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
       async () => ((await (await fetch('/api/intervals/steps?instrument=guitar&range=all&by=day')).json()) as { steps: { total: number }[] }).steps,
     );
     expect(steps.reduce((n, s) => n + s.total, 0)).toBe(14);
+    const named = await page.evaluate(
+      async () =>
+        ((await (await fetch('/api/intervals/steps?instrument=guitar&range=all&by=day&names=1')).json()) as { steps: { name: string; total: number }[] }).steps,
+    );
+    expect(named.every((s) => s.name)).toBe(true);
+    expect(named.reduce((n, s) => n + s.total, 0)).toBe(14);
     await page.goto('/#/account');
     await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Intervals' }).click();
     await expect(page.locator('[data-shape]')).toHaveCount(36);
