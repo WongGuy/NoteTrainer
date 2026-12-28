@@ -105,6 +105,8 @@ export function intervalGroup(name: string): number {
 
 /** Frets drawn either side of the root; an answer further off than this is never asked. */
 export const REACH = 4;
+/** The same for an answer two strings away, where four frets is too big a stretch (the b2 and 7, across guitar's G-B pair). */
+const REACH_TWO_STRINGS = 3;
 /** Frets the root can be on: each note once per string, no open strings. */
 export const ROOT_FRETS: readonly number[] = Array.from({ length: 12 }, (_, i) => i + 1);
 
@@ -119,7 +121,8 @@ export function answerAt([strings, frets]: Shape, root: { string: number; fret: 
   if (string < 1 || string > tuning.length) return null;
   const midi = pitchAt(root.string, root.fret, tuning) + 5 * strings + frets;
   const fret = midi - pitchAt(string, 0, tuning);
-  return fret >= 0 && fret <= FRET_COUNT && Math.abs(fret - root.fret) <= REACH ? { string, fret, midi } : null;
+  const reach = Math.abs(strings) >= 2 ? REACH_TWO_STRINGS : REACH;
+  return fret >= 0 && fret <= FRET_COUNT && Math.abs(fret - root.fret) <= reach ? { string, fret, midi } : null;
 }
 
 /** The squares an interval can be asked on from a root, one per string at most. */

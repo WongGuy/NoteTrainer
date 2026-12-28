@@ -62,7 +62,7 @@ describe('shapes', () => {
     expect(answers('3', { string: 4, fret: 7 }, STANDARD_TUNING).map((a) => [a.string, a.fret])).toEqual([[4, 11], [3, 6], [5, 4], [6, 9]]);
     // Its octaves, and the b9 and 7 a fret past them.
     expect(answers('8', { string: 4, fret: 7 }, STANDARD_TUNING).map((a) => [a.string, a.fret, a.midi - 57])).toEqual([[2, 10, 12], [6, 5, -12]]);
-    expect(answers('b9', { string: 4, fret: 7 }, STANDARD_TUNING)).toContainEqual({ string: 2, fret: 11, midi: 57 + 13 });
+    expect(answers('b9', { string: 5, fret: 7 }, STANDARD_TUNING)).toContainEqual({ string: 3, fret: 10, midi: 52 + 13 });
     expect(answers('7', { string: 4, fret: 7 }, STANDARD_TUNING)).toContainEqual({ string: 6, fret: 4, midi: 57 - 13 });
     expect(answers('9', { string: 4, fret: 7 }, STANDARD_TUNING)).toEqual(answers('2', { string: 4, fret: 7 }, STANDARD_TUNING));
   });
@@ -97,10 +97,31 @@ describe('shapes', () => {
             for (const a of list) {
               expect(a.midi).toBe(pitchAt(a.string, a.fret, tuning));
               expect(mod12(a.midi - from)).toBe(intervalGroup(name));
-              expect(Math.abs(a.fret - fret)).toBeLessThanOrEqual(REACH);
+              expect(Math.abs(a.fret - fret)).toBeLessThanOrEqual(Math.abs(a.string - string) === 2 ? 3 : REACH);
               expect(a.fret).toBeGreaterThanOrEqual(0);
             }
           }
+  });
+});
+
+describe('two strings away', () => {
+  /** The root strings an interval can be asked from, `strings` toward the high side, at fret 7. */
+  const rootStrings = (name: string, strings: number, tuning: readonly number[]) =>
+    tuning.map((_, i) => i + 1).filter((string) => answers(name, { string, fret: 7 }, tuning).some((a) => a.string === string - strings));
+
+  it('leaves out the 7 below and the b2 above across the G-B pair, four frets off there', () => {
+    expect(rootStrings('7', -2, STANDARD_TUNING)).toEqual([3, 4]); // not from high E or B
+    for (const name of ['b2', 'b9']) expect(rootStrings(name, 2, STANDARD_TUNING)).toEqual([5, 6]); // not onto high E or B
+  });
+
+  it('keeps them on every string of a bass, three frets off', () => {
+    expect(rootStrings('7', -2, BASS_TUNING)).toEqual([1, 2]);
+    for (const name of ['b2', 'b9']) expect(rootStrings(name, 2, BASS_TUNING)).toEqual([3, 4]);
+  });
+
+  it('keeps the octave across the G-B pair, three frets off', () => {
+    expect(rootStrings('8', 2, STANDARD_TUNING)).toEqual([3, 4, 5, 6]);
+    expect(rootStrings('8', -2, STANDARD_TUNING)).toEqual([1, 2, 3, 4]);
   });
 });
 

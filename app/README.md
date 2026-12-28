@@ -82,8 +82,8 @@ play from it, on the string to play it on.
 - The root is at one fret, at a random fret in a chosen range (within 1-12), on
   one note, or on any of several chosen notes.
   Every shape an interval can be asked as is listed in `shared/intervals.ts`;
-  one that would land more than 4 frets from the root (some do across guitar's
-  G-B pair) or off the neck is left out there.
+  one that would land more than 4 frets from the root, or more than 3 when two
+  strings away (some do across guitar's G-B pair), or off the neck is left out there.
 - Green is what to play now: the root, then the interval. The root only leads in: nothing played
   before it counts as right or wrong, and the answer is timed from it.
 - Each right note, root or interval, moves the staff on by one. It scrolls like
