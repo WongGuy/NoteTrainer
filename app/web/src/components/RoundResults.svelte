@@ -7,6 +7,7 @@
   import type { RoundSummary } from '../../../shared/fretboard';
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
   import { pcName } from '../../../shared/theory';
+  import { niceCeil } from '../lib/axis';
 
   let {
     result,
@@ -50,12 +51,6 @@
     const step = Math.ceil(streakMax / 5);
     return Array.from({ length: Math.floor(streakMax / step) + 1 }, (_, i) => i * step);
   });
-
-  function niceCeil(v: number): number {
-    const p = 10 ** Math.floor(Math.log10(v));
-    for (const m of [1, 2, 2.5, 4, 5, 8, 10]) if (m * p >= v) return m * p;
-    return 10 * p;
-  }
 
   const x = (i: number) =>
     M.left + (pts.length <= 1 ? (W - M.left - M.right) / 2 : (i * (W - M.left - M.right)) / (pts.length - 1));

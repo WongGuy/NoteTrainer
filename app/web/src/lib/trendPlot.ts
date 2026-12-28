@@ -4,6 +4,7 @@
 // month) starts, with a line between days.
 
 import type { FretTally } from '../../../shared/types';
+import { niceCeil } from './axis';
 import { bucketOf } from './fretTrend';
 
 export const W = 720;
@@ -36,20 +37,6 @@ export function trendSlots(tallies: readonly FretTally[]): Slot[] {
     if (!f || d.at < f.at) first.set(bucketOf(d), d);
   }
   return [...first].map(([key, d]) => ({ key, at: d.at, day: dayOf(d) })).sort((a, b) => a.at - b.at);
-}
-
-/**
- * The top of the scale: four of the smallest round step (1, 1.5, 2, 2.5, 3, 4,
- * 5, 6, 8 times a power of ten, kept whole) that reaches `v`. 101 → 120.
- */
-function niceCeil(v: number): number {
-  const quarter = v / 4;
-  const p = 10 ** Math.floor(Math.log10(quarter));
-  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
-    const step = m * p;
-    if (step >= quarter && Number.isInteger(step)) return 4 * step;
-  }
-  return 40 * p;
 }
 
 /** The scales of a chart with `count` places along the bottom and values up to `max`. */

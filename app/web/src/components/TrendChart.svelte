@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import type { StatsDay } from '../../../shared/types';
+  import { niceCeil } from '../lib/axis';
 
   /** Median response time per day: one series, crosshair + tooltip, table view. */
   let { days }: { days: StatsDay[] } = $props();
@@ -11,14 +12,8 @@
 
   let points = $derived(days.filter((d) => d.medianMs != null));
   let maxY = $derived(Math.max(1, ...points.map((d) => d.medianMs! / 1000)));
-  let niceMax = $derived(niceCeil(maxY));
+  let niceMax = $derived(niceCeil(maxY, false));
   let ticks = $derived([0, niceMax / 4, niceMax / 2, (3 * niceMax) / 4, niceMax]);
-
-  function niceCeil(v: number): number {
-    const p = 10 ** Math.floor(Math.log10(v));
-    for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-    return 10 * p;
-  }
 
   const x = (i: number) =>
     M.left + (points.length <= 1 ? (W - M.left - M.right) / 2 : (i * (W - M.left - M.right)) / (points.length - 1));
