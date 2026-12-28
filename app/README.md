@@ -143,7 +143,7 @@ counts as right.
    a stricter check reports the new note.
 
 Every threshold is a knob under Settings → Detection, saved per input device on
-each computer, plus an input gain. Settings → Live shows what the detector sees
+each computer, plus an input gain. The plot above them shows what the detector sees
 over the last 6 s (level against the noise gate, pick signal against pick
 sensitivity, and each pick's result); drag the dashed lines to set them.
 
@@ -154,7 +154,7 @@ cargo run -p nt-dsp --release --example replay_wav -- ..\example_audio\example-3
 ```
 
 `crates/dsp/tests/recorded.rs` runs the recordings in `example_audio/` as tests.
-`example-double-pick.png` shows what Settings → Live made of that performance; its
+`example-double-pick.png` shows what the plot in Settings → Detection made of that performance; its
 second A2 is not in the WAV (see the test).
 
 Response time = time of the correct pick (from the audio clock, corrected for

@@ -6,9 +6,10 @@
    * - Pick lane: the pick signal (how far the level jumps, dB) against pick sensitivity.
    * - Markers for every pick: its note, "same" (ignored as part of the previous pick)
    *   or "?" (no clear pitch).
-   * The two threshold lines can be dragged.
+   * The two threshold lines can be dragged. Beside the plot: the page's own
+   * readouts (`children`), then the legend.
    */
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { scope, SCOPE_CAP, type ScopeMark } from '../lib/audio/scope';
   import { SHARP_NAMES, mod12 } from '../../../shared/theory';
 
@@ -24,12 +25,14 @@
     onsetDb,
     onGate,
     onOnset,
+    children,
   }: {
     sampleRate: number;
     gateDb: number;
     onsetDb: number;
     onGate: (v: number) => void;
     onOnset: (v: number) => void;
+    children?: Snippet;
   } = $props();
 
   const SECONDS = 6;
@@ -262,7 +265,7 @@
     tag(`Noise gate ${gateDb} dBFS`, yLevel(gateDb), LEVEL_TOP);
     tag(`Pick detection threshold ${onsetDb} dB`, yPick(onsetDb), PICK_TOP);
 
-    // Hover crosshair.
+    // Hover crosshair, with its values in the gap between the lanes.
     if (hover) {
       const x = PAD_L + W * (1 - hover.ago / SECONDS);
       ctx.strokeStyle = c.axis;
@@ -270,6 +273,15 @@
       ctx.moveTo(Math.round(x) + 0.5, LEVEL_TOP);
       ctx.lineTo(Math.round(x) + 0.5, pickBase);
       ctx.stroke();
+      const text = `−${hover.ago.toFixed(2)} s · level ${hover.level.toFixed(0)} dBFS · pick ${hover.onset.toFixed(1)} dB`;
+      const half = ctx.measureText(text).width / 2 + 4;
+      const mid = Math.max(PAD_L + half, Math.min(PAD_L + W - half, x));
+      const y = (levelBase + PICK_TOP) / 2;
+      ctx.fillStyle = c.bg;
+      ctx.fillRect(mid - half, y - 7, half * 2, 14);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = c.ink;
+      ctx.fillText(text, mid, y);
     }
   }
 
@@ -339,38 +351,40 @@
   });
 </script>
 
-<div class="scope" bind:clientWidth={width}>
-  <canvas
-    bind:this={canvas}
-    style:height={`${H}px`}
-    style:cursor
-    onpointerdown={onDown}
-    onpointermove={onMove}
-    onpointerup={onUp}
-    onpointerleave={() => {
-      hoverPx = null;
-      hover = null;
-    }}
-    aria-label="Live detector view: input level against the noise gate, pick signal against the pick detection threshold, and each detected pick"
-  ></canvas>
-  <div class="below">
+<div class="scope">
+  <div class="side">
+    {@render children?.()}
     <div class="legend">
-      <span><i class="sw" style:background="var(--accent)"></i>Level</span>
-      <span><i class="sw" style:background="#e76624"></i>Pick signal</span>
-      <span><i class="sw grey"></i>Below noise gate</span>
-      <span><i class="line"></i>Threshold</span>
-      <span><b>A2</b> {ai('note')}</span>
-      <span><b class="dim">{ai('same')}</b> {ai('part of the previous pick')}</span>
-      <span><b class="dim">?</b> Pick detected without pitch</span>
-      <span><b class="dim">A2~</b> Note detected without pick</span>
-      <span><i class="sw" style:background="var(--bad)"></i>Clipping</span>
-    </div>
-    <div class="right">
-      <span class="readout num">
-        {#if hover}{`−${hover.ago.toFixed(2)} s · level ${hover.level.toFixed(0)} dBFS · pick ${hover.onset.toFixed(1)} dB`}{/if}
-      </span>
+      <div class="swatches">
+        <span><i class="sw" style:background="var(--accent)"></i>Level</span>
+        <span><i class="sw" style:background="#e76624"></i>Pick signal</span>
+        <span><i class="sw" style:background="var(--bad)"></i>Clipping</span>
+        <span><i class="sw grey"></i>Below noise gate</span>
+        <span><i class="line"></i>Threshold</span>
+      </div>
+      <div class="marks">
+        <b>A2</b><span>{ai('note')}</span>
+        <b class="dim">{ai('same')}</b><span>{ai('part of the previous pick')}</span>
+        <b class="dim">?</b><span>Pick detected without pitch</span>
+        <b class="dim">A2~</b><span>Note detected without pick</span>
+      </div>
       <button class="ghost" onclick={toggleFreeze}>{frozen ? 'Resume' : 'Freeze'}</button>
     </div>
+  </div>
+  <div class="plot" bind:clientWidth={width}>
+    <canvas
+      bind:this={canvas}
+      style:height={`${H}px`}
+      style:cursor
+      onpointerdown={onDown}
+      onpointermove={onMove}
+      onpointerup={onUp}
+      onpointerleave={() => {
+        hoverPx = null;
+        hover = null;
+      }}
+      aria-label="Live detector view: input level against the noise gate, pick signal against the pick detection threshold, and each detected pick"
+    ></canvas>
   </div>
   {#if clipping}
     <p class="clip" role="alert">
@@ -381,30 +395,57 @@
 
 <style>
   .scope {
-    width: 100%;
+    display: grid;
+    gap: 1rem 1.5rem;
+  }
+  /* Readouts and legend, as tall as the plot: readouts at its top, legend at its foot. */
+  .side {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.6rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+  .plot {
+    min-width: 0;
+  }
+  @media (min-width: 900px) {
+    .scope {
+      grid-template-columns: 20rem 1fr;
+    }
   }
   canvas {
     display: block;
     width: 100%;
     touch-action: none;
   }
-  .below {
-    display: flex;
-    gap: 1rem;
-    align-items: center;
-    margin-top: 0.4rem;
-  }
   .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.2rem 1rem;
-    font-size: 0.78rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem 0.5rem;
+    align-items: end;
     color: var(--ink-2);
   }
-  .legend span {
+  .swatches {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 1rem;
+  }
+  .swatches span {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+  }
+  .marks {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.1rem 0.6rem;
+  }
+  .legend button {
+    font-size: 0.85rem;
+    padding: 0;
   }
   .legend b {
     color: var(--ink);
@@ -428,21 +469,9 @@
     border-top: 2px dashed var(--warn);
     display: inline-block;
   }
-  .right {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-    white-space: nowrap;
-  }
-  .readout {
-    font-size: 0.8rem;
-    color: var(--ink-2);
-    min-width: 17rem;
-    text-align: right;
-  }
   .clip {
-    margin: 0.5rem 0 0;
+    grid-column: 1 / -1;
+    margin: 0;
     color: var(--bad-ink);
     font-size: 0.85rem;
   }

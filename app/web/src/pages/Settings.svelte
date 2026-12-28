@@ -139,12 +139,10 @@
   }
 
   const meta = (key: ParamMeta['key']) => PARAM_META.find((m) => m.key === key)!;
-  const gainMeta = meta('inputGainDb');
   const gateMeta = meta('gateDb');
   const onsetMeta = meta('onsetDb');
 
   let running = $derived(audio.status === 'running' && !!audio.info);
-  let liveOpen = $state(true);
 
   function setA4(v: number) {
     if (!Number.isFinite(v) || v < 400 || v > 480) return;
@@ -226,19 +224,20 @@
   // Quick nav, as on Monkeytype's settings page. Icon paths are Lucide's (ISC).
   const SECTIONS = [
     { id: 'group_input', title: 'Input', icon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3', perInstrument: true },
-    { id: 'group_live', title: 'Live', icon: 'M22 12h-4l-3 9L9 3l-3 9H2', perInstrument: true },
     { id: 'group_detection', title: 'Detection', icon: 'M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4', perInstrument: true },
     { id: 'group_practice', title: 'Practice', icon: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z' },
     { id: 'group_appearance', title: 'Appearance', icon: 'M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3c.4.5.5 1 .5 1.5 0 1.2-1.3 2.2-3 2.2zM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01' },
   ];
-  /** Input, Live and Detection are per instrument: named for it when both are played ("Bass Input"). */
+  /** Input and Detection are per instrument: named for it when both are played ("Bass Input"). */
   const title = (id: string) => {
     const s = SECTIONS.find((x) => x.id === id)!;
     return 'perInstrument' in s && bothInstruments() ? `${INSTRUMENT_LABEL[inst]} ${s.title}` : s.title;
   };
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
+  /** Input comes first, with no heading of its own. */
   const groups: [ParamMeta['group'], string][] = [
+    ['Input', ''],
     ['Picks', 'Picks'],
     ['Pitch', 'Pitch'],
     ['Range', 'Range'],
@@ -403,91 +402,88 @@
       </SettingRow>
     </SettingsSection>
 
-    <!-- One box for Live and Detection, so the readout can stay on screen while
-         the detection settings scroll under it. -->
-    <div>
-      <SettingsSection id="group_live" title={title('group_live')} bind:open={liveOpen} flush={running}>
-        {#if running}
-          {#each [gainMeta, gateMeta] as m}
-            <SettingRow title={m.label} description={m.help}>
-              {#snippet badge()}{@render changedTag(m)}{/snippet}
-              {#snippet inputs()}{@render slider(m)}{/snippet}
-            </SettingRow>
-          {/each}
-        {:else if audio.status === 'error'}
-          <p class="error">{audio.error}</p>
-        {:else}
-          <p class="muted">Audio is off. Choose an input above.</p>
-        {/if}
-      </SettingsSection>
-      {#if running && liveOpen}
-        <div class="live-readout" transition:slide={{ duration: 125 }}>
-          <div class="live">
-            <div class="levels">
-              <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width={260} />
-              <p class="muted num">{`Level ${audio.levelDb.toFixed(0)} dBFS`}</p>
-            </div>
-            <dl class="num">
-              <dt>Last note detected</dt>
-              <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
-              <dt>Detector delay (pick → note)</dt>
-              <dd>{`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`}</dd>
-              <dt>{ai('Delivery to page')}</dt>
-              <dd>{`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`}</dd>
-              <dt>{ai('Input')}</dt>
-              <dd>
-                {audio.info!.label} · {audio.info!.sampleRate} Hz{audio.info!.blockFrames ? ` · ${audio.info!.blockFrames} samples` : ''}
-                {audio.info!.inputLatencyMs != null ? ` · input latency ${audio.info!.inputLatencyMs.toFixed(1)} ms` : ''}
-              </dd>
-              {#if audio.info!.kind === 'helper'}<dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd>{/if}
-            </dl>
-          </div>
-          {#if defaults}
+    <SettingsSection id="group_detection" title={title('group_detection')}>
+      <!-- One box for the live view and the settings, so the live view can stay
+           on screen while the settings scroll under it. -->
+      <div>
+        {#if running && defaults}
+          <div class="live" transition:slide={{ duration: 125 }}>
             <Scope
               sampleRate={audio.info?.sampleRate ?? 0}
               gateDb={value(gateMeta)}
               onsetDb={value(onsetMeta)}
               onGate={(v) => change(gateMeta, v)}
               onOnset={(v) => change(onsetMeta, v)}
-            />
+            >
+              <div class="level num">
+                <Meter levelDb={audio.levelDb} gateDb={value(gateMeta)} width="100%" />
+                <span>{`Level ${audio.levelDb.toFixed(0)} dBFS`}</span>
+              </div>
+              <dl class="num">
+                <div>
+                  <dt>Last note detected</dt>
+                  <dd>{audio.lastNote ? `${midiName(audio.lastNote.midi)} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
+                </div>
+                <div>
+                  <dt>Detector delay (pick → note)</dt>
+                  <dd>{`${median(audio.recentDetectMs)?.toFixed(1) ?? '–'} ms median`}</dd>
+                </div>
+                <div>
+                  <dt>{ai('Delivery to page')}</dt>
+                  <dd>{`${median(audio.recentDeliveryMs)?.toFixed(1) ?? '–'} ms median`}</dd>
+                </div>
+                {#if audio.info!.kind === 'helper'}<div><dt>{ai('Dropouts')}</dt><dd>{audio.dropouts}</dd></div>{/if}
+                <div class="stacked">
+                  <dt>{ai('Input')}</dt>
+                  <dd>
+                    {audio.info!.label} · {audio.info!.sampleRate} Hz{audio.info!.blockFrames ? ` · ${audio.info!.blockFrames} samples` : ''}
+                    {audio.info!.inputLatencyMs != null ? ` · input latency ${audio.info!.inputLatencyMs.toFixed(1)} ms` : ''}
+                  </dd>
+                </div>
+              </dl>
+            </Scope>
+          </div>
+        {:else if audio.status === 'error'}
+          <p class="error off-note">{audio.error}</p>
+        {:else if !running}
+          <p class="muted off-note">Audio is off. Choose an input above.</p>
+        {/if}
+
+        <div class="rows">
+          <SettingRow title="Reset to defaults">
+            {#snippet description()}
+              Locally saved settings for {current ? (current.kind === 'browser' ? current.label : current.device) : '[no input]'}
+            {/snippet}
+            {#snippet inputs()}
+              <button onclick={() => { resetParams(current); void applyParams(); }}>Reset to defaults</button>
+            {/snippet}
+          </SettingRow>
+          {#if defaults}
+            {#each groups as [g, label]}
+              {#if label}<h4 class="subgroup">{label}</h4>{/if}
+              {#each PARAM_META.filter((m) => m.group === g) as m}
+                <SettingRow title={m.label} description={m.help}>
+                  {#snippet badge()}{@render changedTag(m)}{/snippet}
+                  {#snippet inputs()}
+                    {#if m.toggle}
+                      {@const on = value(m) >= 0.5}
+                      <div class="opts">
+                        <button aria-pressed={!on} onclick={() => change(m, 0)}>Off</button>
+                        <button aria-pressed={on} onclick={() => change(m, 1)}>On</button>
+                      </div>
+                    {:else}
+                      {@render slider(m)}
+                    {/if}
+                  {/snippet}
+                </SettingRow>
+              {/each}
+            {/each}
+          {:else}
+            <p class="muted">Loading detector…</p>
           {/if}
         </div>
-      {/if}
-
-      <SettingsSection id="group_detection" title={title('group_detection')}>
-        <SettingRow title="Reset to defaults">
-          {#snippet description()}
-            Locally saved settings for {current ? (current.kind === 'browser' ? current.label : current.device) : '[no input]'}
-          {/snippet}
-          {#snippet inputs()}
-            <button onclick={() => { resetParams(current); void applyParams(); }}>Reset to defaults</button>
-          {/snippet}
-        </SettingRow>
-        {#if defaults}
-          {#each groups as [g, label]}
-            <h4 class="subgroup">{label}</h4>
-            {#each PARAM_META.filter((m) => m.group === g) as m}
-              <SettingRow title={m.label} description={m.help}>
-                {#snippet badge()}{@render changedTag(m)}{/snippet}
-                {#snippet inputs()}
-                  {#if m.toggle}
-                    {@const on = value(m) >= 0.5}
-                    <div class="opts">
-                      <button aria-pressed={!on} onclick={() => change(m, 0)}>Off</button>
-                      <button aria-pressed={on} onclick={() => change(m, 1)}>On</button>
-                    </div>
-                  {:else}
-                    {@render slider(m)}
-                  {/if}
-                {/snippet}
-              </SettingRow>
-            {/each}
-          {/each}
-        {:else}
-          <p class="muted">Loading detector…</p>
-        {/if}
-      </SettingsSection>
-    </div>
+      </div>
+    </SettingsSection>
 
     <SettingsSection id="group_practice" title={title('group_practice')}>
       <SettingRow title="Tuning">
@@ -752,42 +748,51 @@
     margin: 0 0 0.5rem;
   }
 
-  /* Stays at the top of the screen while the detection settings scroll under
-     it, when the screen is tall enough to leave room for them. Margins: the
-     gap between settings above, a section's end space below. */
-  .live-readout {
-    margin-block: 2rem 6rem;
+  .rows {
+    display: grid;
+    gap: 2rem;
+  }
+  .off-note {
+    margin-bottom: 2rem;
+  }
+  /* Stays at the top of the screen while the settings scroll under it, when
+     the screen is tall enough to leave room for them. */
+  .live {
+    margin-bottom: 2rem;
     background: var(--bg-color);
   }
   @media (min-height: 760px) {
-    .live-readout {
+    .live {
       position: sticky;
       top: 0;
       z-index: 1;
       padding-block: 1rem;
-      margin-block: 1rem 5rem;
+      margin-block: -1rem 1rem;
     }
   }
-  .live {
+  .level {
     display: grid;
-    grid-template-columns: minmax(300px, 420px) 1fr;
-    gap: 2rem;
-    margin-bottom: 1rem;
-  }
-  .levels {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-  .levels p {
-    margin: 0;
-    font-size: 0.85rem;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+    align-items: center;
+    color: var(--sub-color);
   }
   dl {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.3rem 1rem;
+    gap: 0.15rem;
     margin: 0;
+  }
+  /* Each row shares out its own width, so a long value never wraps. */
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
+  /* The input's name and format go under their label, on as many lines as they need. */
+  dl .stacked {
+    display: block;
+    white-space: normal;
   }
   dt {
     color: var(--sub-color);
