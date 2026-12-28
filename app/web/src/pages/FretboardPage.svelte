@@ -20,12 +20,13 @@
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
-  import { COLOR_LABEL, SHAPE_LABEL } from '../lib/labels';
+  import NoteTab from '../components/NoteTab.svelte';
+  import { COLOR_LABEL, OCTAVE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import RoundResults from '../components/RoundResults.svelte';
   import RoundPicker from '../components/RoundPicker.svelte';
   import RoundTimer from '../components/RoundTimer.svelte';
   import GuestNote from '../components/GuestNote.svelte';
-  import { BOX_SHAPES, FRET_COUNTS, boxSize, SPELLINGS, type BoxShape, type Spelling } from '../../../shared/fretboard';
+  import { BOX_SHAPES, FRET_COUNTS, boxSize, isAllBox, SPELLINGS, type BoxShape, type Spelling } from '../../../shared/fretboard';
   import {
     COLOR_BY,
     boxShape,
@@ -90,6 +91,10 @@
   });
 </script>
 
+{#snippet allPrompt()}
+  <NoteTab tuning={INSTRUMENTS[inst].tuning} queue={boardView.queue} missed={boardView.missed} />
+{/snippet}
+
 <div class="page">
   <DrillStage
     view={boardView}
@@ -100,11 +105,18 @@
     {startLabel}
     startDisabled={fret.phase !== 'running' && !startable}
     wide={fret.phase === 'done' && fret.summary != null}
+    prompt={shape === 'all' ? allPrompt : undefined}
   >
     {#snippet intro()}
       {#if fret.phase === 'done' && fret.summary}
         {#key fret.summary}
-          <RoundResults result={fret.summary} details={details(fret.summary)} outsideWord="outside the box" countsTitle="right / wrong note / right note outside the box" />
+          {@const all = isAllBox(fret.summary.box, INSTRUMENTS[fret.summary.instrument].tuning)}
+          <RoundResults
+            result={fret.summary}
+            details={details(fret.summary)}
+            outsideWord={all ? OCTAVE_LABEL.count : 'outside the box'}
+            countsTitle={all ? OCTAVE_LABEL.counts : 'right / wrong note / right note outside the box'}
+          />
         {/key}
       {:else if !startable}
         <p class="intro warn" role="status">Box contains no notes that match your settings.</p>

@@ -81,6 +81,17 @@ async function tune() {
 }
 
 const board = (patch: Partial<SyncedSettings['fretboard']>) => ({ fretboard: { ...DEFAULT_FRETBOARD, ...patch } });
+/** A session in the All box, its first note Bb on the D string. */
+async function allSession() {
+  await listen();
+  const { fret, board: b, startOrResume } = await fretboard();
+  startOrResume();
+  for (let i = 0; i < 50 && fret.phase !== 'running'; i++) await wait(20);
+  b.engine.queue[0] = { ...b.engine.queue[0], root: 'Bb', square: { string: 4, fret: 8, midi: 58 } };
+  b.refresh();
+  return b;
+}
+const ALL = board({ shape: 'all', box: { loString: 1, hiString: 6, loFret: 0, hiFret: 11 } });
 const VIEW = '.stats .pickers .seg';
 
 const picks = (patch: Partial<IntervalsConfig>) => ({ intervals: { ...DEFAULT_INTERVALS, ...patch } });
@@ -147,6 +158,19 @@ export const SCENES: Scene[] = [
       const { fret, board: b, startOrResume } = await fretboard();
       startOrResume();
       for (let i = 0; i < 50 && fret.phase !== 'running'; i++) await wait(20);
+      b.refresh();
+    },
+  },
+  { id: 'fretboard-all', label: 'Fretboard, All, session', page: 'fretboard', synced: ALL, act: async () => void (await allSession()) },
+  {
+    id: 'fretboard-all-missed',
+    label: 'Fretboard, All, missed',
+    page: 'fretboard',
+    synced: ALL,
+    act: async () => {
+      const b = await allSession();
+      const now = performance.now() + 100;
+      b.engine.onNote(57, now, now);
       b.refresh();
     },
   },

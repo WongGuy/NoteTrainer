@@ -5,23 +5,28 @@
 // included, is weighted by those stats as they stand when the bag is drawn,
 // toward the notes that are slow or missed (with no history yet, that is an
 // even bag). Ending from the pause screen shows the results so far.
+// The All box (12 frets, every string) asks each note on a string instead, from a
+// walk along the neck (shared/walk.ts).
 
-import { DrillEngine, arrangeNoRepeats, type Rng } from './drill';
+import { DrillEngine, arrangeNoRepeats, type QueueItem, type Rng } from './drill';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
 import { loadAnswers } from './answers';
 import { drillSettings, instrument, updateInstrument } from './settings.svelte';
 import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
+import { OCTAVE_LABEL } from './labels';
 import { clearGuestMode, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
+  boxKey,
   boxSize,
   cellForMidi,
   cellKey,
   cellTries,
   drillPitchClasses,
   fitBox,
+  isAllBox,
   latest,
   latestPerSize,
   shapeBox,
@@ -40,6 +45,7 @@ import {
   type RoundSummary,
   type Spelling,
 } from '../../../shared/fretboard';
+import { DebtWalk, fairStats, handShifts, moveHand, squareAsks, type Hand } from '../../../shared/walk';
 import { mod12, pitchClass } from '../../../shared/theory';
 import { boxShape, fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type RoundLimit } from '../../../shared/types';
 import type { Answer } from '../../../shared/answers';
@@ -143,16 +149,37 @@ export function canStart(cfg: FretboardConfig = fretConfig(), inst: InstrumentId
   return drillPitchClasses(cfg.box, cfg.spelling, INSTRUMENTS[inst].tuning).length > 0;
 }
 
+/** The tries from boxes of the round box's size. */
+function sameSize(): Map<string, FretTry[]> {
+  const size = boxSize(roundBox);
+  return new Map([...tries].map(([k, l]) => [k, l.filter((t) => t.size === size)]));
+}
+
+/** The All box's walk, and what it was made for: kept from one session to the next, so squares still owed a turn come up. */
+let walk: { key: string; walk: DebtWalk } | null = null;
+/** The hand after the session's last answer. */
+let hand: Hand = null;
+
+function currentWalk(): DebtWalk {
+  const key = `${boardInstrument}|${boxKey(roundBox)}|${roundSpelling}`;
+  if (walk?.key !== key) walk = { key, walk: new DebtWalk(squareAsks(roundBox, roundSpelling, boardTuning())) };
+  return walk.walk;
+}
+
+/** In the All box, the next note and its square; any other box draws from the bag. */
+function drawItem(): Omit<QueueItem, 'id'> | null {
+  if (!isAllBox(roundBox, boardTuning())) return null;
+  const { name, cell } = currentWalk().next(fairStats(sameSize()));
+  return { root: name, tones: ['1'], square: cell };
+}
+
 /**
  * PER_NOTE copies per note on average, weighted by the running stats of each
  * name in boxes of the round box's size (a slow B♭ comes up more as B♭),
  * ordered so the same note (under either spelling) never comes twice in a row.
  */
 function makeBag(roots: string[], lastPc: number | null, rng: Rng): string[] {
-  // Only answers from boxes of this size.
-  const size = boxSize(roundBox);
-  const sameSize = new Map([...tries].map(([k, l]) => [k, l.filter((t) => t.size === size)]));
-  const counts = spelledCounts(roots, statsBySpelling(roundBox, sameSize, boardTuning()), PER_NOTE, lastPc, rng);
+  const counts = spelledCounts(roots, statsBySpelling(roundBox, sameSize(), boardTuning()), PER_NOTE, lastPc, rng);
   const bag = [...counts].flatMap(([name, n]) => Array<string>(n).fill(name));
   return arrangeNoRepeats(bag, pitchClass, lastPc, rng);
 }
@@ -193,7 +220,7 @@ function addTry(t: FretTry) {
   fret.cells[cellKey(t.string, t.fret)] = cellStats(t.string, t.fret);
 }
 
-function toTry(a: Answer): FretTry {
+function toTry(a: Answer, shift: number | null): FretTry {
   return {
     string: a.string!,
     fret: a.fret!,
@@ -202,6 +229,7 @@ function toTry(a: Answer): FretTry {
     ms: a.responseMs,
     interrupted: a.interrupted,
     wrong: a.wrong.length,
+    shift,
     ...(a.box ? { size: boxSize(a.box) } : {}),
   };
 }
@@ -209,7 +237,10 @@ function toTry(a: Answer): FretTry {
 function onAttempt(a: AttemptRecord) {
   queueAttempt(a);
   if (a.string == null || a.fret == null) return;
-  addTry(toTry(a));
+  const moved = moveHand(hand, a.fret);
+  hand = moved.hand;
+  addTry(toTry(a, moved.shift));
+  if (isAllBox(roundBox, boardTuning())) currentWalk().answered();
   fret.flash = { key: cellKey(a.string, a.fret), seq: (fret.flash?.seq ?? 0) + 1 };
 }
 
@@ -220,9 +251,13 @@ export const board = new DrillSession(
       mode: 'fretboard',
       instrument: boardInstrument,
       makeBag,
+      drawItem,
       // The right note, in an octave the box holds: the octave says which square was played.
       // Each answer also keeps the box it was played in.
+      // In the All box, the very pitch asked for: the same pitch on another string can't be told apart.
       judge: (midi, target) => {
+        const { square } = target;
+        if (square) return midi === square.midi ? { string: square.string, fret: square.fret, box: { ...roundBox } } : null;
         if (mod12(midi) !== target.pc) return null;
         const c = cellForMidi(roundBox, midi, boardTuning());
         return c ? { string: c.string, fret: c.fret, box: { ...roundBox } } : null;
@@ -241,7 +276,7 @@ export const board = new DrillSession(
       }
       return true;
     },
-    wrongNote: (midi, target) => (mod12(midi) === target.pc ? 'outside target box' : undefined),
+    wrongNote: (midi, target) => (mod12(midi) !== target.pc ? undefined : target.square ? OCTAVE_LABEL.wrong : 'outside target box'),
     onOutcome: (out, ev) => {
       const t = board.engine.activeMs(ev.pluckMs);
       if (out.kind === 'correct') {
@@ -274,6 +309,8 @@ export function startOrResume() {
   roundBox = { ...fretConfig().box };
   roundSpelling = fretConfig().spelling;
   roundEvents = [];
+  hand = null;
+  if (isAllBox(roundBox, boardTuning())) currentWalk().restart();
   board.engine.setInstrument(boardInstrument);
   board.engine.setConfig(drillFor(roundBox, fretConfig(), boardTuning()), performance.now()); // fresh bag, queue and segment
   board.resetSession();
@@ -345,7 +382,8 @@ export async function loadHistory() {
     const answers = await loadAnswers('fretboard', inst);
     if (account.user !== who || instrument() !== inst) return;
     // Keep answers made while the request was out.
-    setTries([...answers.map(toTry), ...[...tries.values()].flat()]);
+    const shifts = handShifts(answers.map((a) => ({ segmentId: a.segmentId, fret: a.fret! })));
+    setTries([...answers.map((a, i) => toTry(a, shifts[i])), ...[...tries.values()].flat()]);
   } catch (e) {
     if (account.user === who && instrument() === inst) {
       loadedFor = undefined;
@@ -365,6 +403,7 @@ function clearBoard() {
   fret.summary = null;
   fret.flash = null;
   tries.clear();
+  walk = null;
   fret.cells = {};
   fret.spelled = {};
 }

@@ -69,12 +69,22 @@ export function inBox(box: FretBox, string: number, fret: number): boolean {
   return string >= box.loString && string <= box.hiString && fret >= box.loFret && fret <= box.hiFret;
 }
 
+/** Frets in the All box: every note once per string. */
+const ALL_FRETS = 12;
+
+/** The All box: 12 frets across every string. Its notes are asked on a string, so it may repeat pitches. */
+export function isAllBox(box: FretBox, tuning: readonly number[] = STANDARD_TUNING): boolean {
+  return box.loString === 1 && box.hiString === tuning.length && box.hiFret - box.loFret + 1 === ALL_FRETS;
+}
+
 /**
  * A box is valid when it lies on the neck and holds no pitch twice (same note
- * and octave), so every note played maps to exactly one square.
+ * and octave), so every note played maps to exactly one square. The All box is
+ * the exception (see isAllBox).
  */
 export function validBox(box: FretBox, tuning: readonly number[] = STANDARD_TUNING, frets = FRET_COUNT): boolean {
   if (!onNeck(box, tuning, frets)) return false;
+  if (isAllBox(box, tuning)) return true;
   const cells = boxCells(box, tuning);
   return new Set(cells.map((c) => c.midi)).size === cells.length;
 }
@@ -148,10 +158,10 @@ export function stepToward(from: FretBox, to: FretBox, tuning: readonly number[]
 }
 
 /** Box shapes to pick from: fixed sizes (frets x strings) that move but don't resize, or any box. */
-export const BOX_SHAPES = ['12x1', '4x3', 'custom'] as const;
+export const BOX_SHAPES = ['12x1', '4x3', 'all', 'custom'] as const;
 export type BoxShape = (typeof BOX_SHAPES)[number];
 export type PresetShape = Exclude<BoxShape, 'custom'>;
-const SHAPE_SIZE: Record<PresetShape, { frets: number; strings: number }> = {
+const SHAPE_SIZE: Record<Exclude<PresetShape, 'all'>, { frets: number; strings: number }> = {
   '12x1': { frets: 12, strings: 1 },
   '4x3': { frets: 4, strings: 3 },
 };
@@ -160,11 +170,11 @@ export function isBoxShape(v: unknown): v is BoxShape {
   return typeof v === 'string' && (BOX_SHAPES as readonly string[]).includes(v);
 }
 
-/** The preset whose size the box has, or custom. */
+/** The preset whose size the box has, or custom. Not for All, whose size is the instrument's: it is always saved by name. */
 export function shapeOf(box: FretBox): BoxShape {
   const frets = box.hiFret - box.loFret + 1;
   const strings = box.hiString - box.loString + 1;
-  const hit = (Object.keys(SHAPE_SIZE) as PresetShape[]).find((k) => SHAPE_SIZE[k].frets === frets && SHAPE_SIZE[k].strings === strings);
+  const hit = (Object.keys(SHAPE_SIZE) as (keyof typeof SHAPE_SIZE)[]).find((k) => SHAPE_SIZE[k].frets === frets && SHAPE_SIZE[k].strings === strings);
   return hit ?? 'custom';
 }
 
@@ -179,8 +189,8 @@ export function shapeBox(
   tuning: readonly number[] = STANDARD_TUNING,
   frets = FRET_COUNT,
 ): FretBox | null {
-  const { frets: w, strings: h } = SHAPE_SIZE[shape];
   const n = tuning.length;
+  const { frets: w, strings: h } = shape === 'all' ? { frets: ALL_FRETS, strings: n } : SHAPE_SIZE[shape];
   const at = (loString: number, loFret: number): FretBox => ({ loString, hiString: loString + h - 1, loFret, hiFret: loFret + w - 1 });
   const want = at(Math.min(n, Math.max(h, box.hiString)) - h + 1, Math.min(frets + 1 - w, Math.max(0, box.loFret)));
   if (validBox(want, tuning, frets)) return want;
@@ -333,6 +343,8 @@ export interface FretTry {
   wrong: number;
   /** Size of the box it was played in (see boxSize); missing for answers saved without a box. */
   size?: string;
+  /** Frets the hand moved for it (see walk.ts); null or missing: not known. */
+  shift?: number | null;
 }
 
 /** A box's size as frets x strings, e.g. 12x1: answers in boxes of one size share stats under Data: This Box Size. */

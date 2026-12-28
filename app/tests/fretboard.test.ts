@@ -19,6 +19,7 @@ import {
   pitchAt,
   pitchBlocks,
   repeatedPitches,
+  isAllBox,
   shapeBox,
   shapeOf,
   shiftBox,
@@ -41,6 +42,7 @@ import {
   type FretBox,
   type FretTry,
 } from '../shared/fretboard';
+import { INSTRUMENTS } from '../shared/instruments';
 import { boxShape, isFretboardConfig, isIntervalsConfig, DEFAULT_FRETBOARD, DEFAULT_INTERVALS, fretCount, roundLength, roundLimit } from '../shared/types';
 import { arrangeNoRepeats, minRepeats } from '../web/src/lib/drill';
 
@@ -530,6 +532,23 @@ describe('settings', () => {
     // Every 4x3 spot in standard tuning holds no pitch twice, nor does 12x1 on a 12-fret neck.
     for (let s = 1; s <= 4; s++) for (let f = 0; f <= 21; f++) expect(shapeBox(box(s, s + 2, f, f), '4x3')).toEqual(box(s, s + 2, f, f + 3));
     expect(shapeBox(box(6, 6, 5, 5), '12x1', STANDARD_TUNING, 12)).toEqual(box(6, 6, 1, 12));
+  });
+
+  it('lets only the All box repeat a pitch: 12 frets across every string, which slides along the neck', () => {
+    const all = shapeBox(box(6, 6, 5, 16), 'all')!;
+    expect(all).toEqual(box(1, 6, 5, 16));
+    expect(isAllBox(all)).toBe(true);
+    expect(validBox(all)).toBe(true);
+    expect(isFretboardConfig({ ...DEFAULT_FRETBOARD, shape: 'all', box: all })).toBe(true);
+    expect(validBox(box(1, 6, 5, 15))).toBe(false);
+    expect(validBox(box(1, 5, 5, 16))).toBe(false);
+    expect(validBox(box(1, 6, 13, 24), STANDARD_TUNING, 22)).toBe(false);
+    expect(shiftBox(all, 1, 20, STANDARD_TUNING, 22)).toEqual(box(1, 6, 11, 22));
+    expect(shapeBox(all, '12x1')).toEqual(box(6, 6, 5, 16));
+    const bass = INSTRUMENTS.bass.tuning;
+    expect(shapeBox(box(4, 4, 0, 11), 'all', bass)).toEqual(box(1, 4, 0, 11));
+    expect(validBox(box(1, 4, 0, 11), bass)).toBe(true);
+    expect(validBox(box(1, 4, 0, 11))).toBe(false); // the guitar's top four strings
   });
 
   it('keeps the newest tries of each box size', () => {

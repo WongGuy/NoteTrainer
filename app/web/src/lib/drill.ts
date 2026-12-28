@@ -33,6 +33,8 @@ export interface QueueItem {
   tones: string[];
   /** Intervals drill: the root's square and the one to play. */
   at?: { from: Cell; answer: Cell };
+  /** Fretboard drill, All box: the square to play. */
+  square?: Cell;
 }
 
 export interface Target {
@@ -41,6 +43,7 @@ export interface Target {
   pc: number;
   spelled: string;
   at?: QueueItem['at'];
+  square?: Cell;
 }
 
 export type NoteOutcome =
@@ -188,8 +191,8 @@ export interface EngineOptions {
   instrument?: InstrumentId;
   /** Default: every root twice, never the same pitch twice in a row (makeBag). */
   makeBag?: BagMaker;
-  /** Draws each item itself, instead of a root from the bag with every chosen tone (the intervals drill). */
-  drawItem?: () => Omit<QueueItem, 'id'>;
+  /** Draws each item itself, instead of a root from the bag with every chosen tone (null: from the bag after all). */
+  drawItem?: () => Omit<QueueItem, 'id'> | null;
   /** Default: any octave of the right pitch class. */
   judge?: Judge;
   /** The MIDI note to play before each answer (the intervals drill's root). Default: none. */
@@ -245,7 +248,7 @@ export class DrillEngine {
   get current(): Target {
     const item = this.queue[0];
     const interval = item.tones[this.toneIdx];
-    return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval), at: item.at };
+    return { root: item.root, interval, pc: targetPc(item.root, interval), spelled: spellInterval(item.root, interval), at: item.at, square: item.square };
   }
 
   /** The current target has been answered wrong at least once. */
@@ -316,7 +319,8 @@ export class DrillEngine {
   }
 
   private nextItem(): QueueItem {
-    if (this.opts.drawItem) return { id: this.nextId++, ...this.opts.drawItem() };
+    const drawn = this.opts.drawItem?.();
+    if (drawn) return { id: this.nextId++, ...drawn };
     if (this.bag.length === 0) this.bag = (this.opts.makeBag ?? makeBag)(this.config.roots, this.lastPc, this.rng);
     const root = this.bag.shift()!;
     this.lastPc = pitchClass(root);

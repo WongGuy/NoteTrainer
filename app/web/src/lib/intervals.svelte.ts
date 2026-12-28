@@ -11,6 +11,7 @@ import { account } from './account.svelte';
 import { loadAnswers } from './answers';
 import { GRACE_MS, noteGoal, roundMs } from './fretboard.svelte';
 import { instrument, intervalSettings, updateInstrument } from './settings.svelte';
+import { OCTAVE_LABEL } from './labels';
 import { queueAttempt, queueSegment } from './sync';
 import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
 import { summarizeRound, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
@@ -116,7 +117,7 @@ export const session = new DrillSession(
       }
       return true;
     },
-    wrongNote: (midi, { root, pc }, lead) => (mod12(midi) === (lead ? pitchClass(root) : pc) ? ai('wrong octave') : undefined),
+    wrongNote: (midi, { root, pc }, lead) => (mod12(midi) === (lead ? pitchClass(root) : pc) ? OCTAVE_LABEL.wrong : undefined),
     onOutcome: (out, ev) => {
       const t = session.engine.activeMs(ev.pluckMs);
       if (out.kind === 'correct') {

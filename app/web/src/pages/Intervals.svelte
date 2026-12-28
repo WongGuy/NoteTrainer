@@ -6,6 +6,7 @@
   import { instrument, intervalSettings } from '../lib/settings.svelte';
   import { drill, endSession, loadHistory, session, setIntervals, startOrResume, type IntervalsResult } from '../lib/intervals.svelte';
   import { INTERVAL_PRESET_LABEL, NOTE_PRESETS, intervalPreset, sameSet } from '../lib/noteChoices';
+  import { OCTAVE_LABEL } from '../lib/labels';
   import DrillStage from '../components/DrillStage.svelte';
   import RoundPicker from '../components/RoundPicker.svelte';
   import RoundTimer from '../components/RoundTimer.svelte';
@@ -81,8 +82,8 @@
           <RoundResults
             result={drill.summary}
             details={details(drill.summary)}
-            outsideWord={ai('in wrong octave')}
-            countsTitle={ai('right / wrong note / right note in wrong octave')}
+            outsideWord={OCTAVE_LABEL.count}
+            countsTitle={OCTAVE_LABEL.counts}
           >
             <IntervalBreakdown history={drill.summary.history} />
           </RoundResults>

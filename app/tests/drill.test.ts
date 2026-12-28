@@ -320,6 +320,18 @@ describe('DrillEngine with fretboard rules', () => {
   });
 });
 
+it('takes an item drawn for it, with its square, and the bag when none is', () => {
+  const square = { string: 4, fret: 8, midi: 58 };
+  let draws = 0;
+  const { e } = engine(['C', 'D'], ['1'], 1, undefined, {
+    drawItem: () => (draws++ % 2 ? null : { root: 'Bb', tones: ['1'], square }),
+    makeBag: () => ['C', 'D'],
+  });
+  expect(e.queue.map((q) => q.root)).toEqual(['Bb', 'C', 'Bb', 'D', 'Bb', 'C', 'Bb']);
+  expect(e.queue.map((q) => q.id)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  expect(e.current.square).toEqual(square);
+});
+
 it('stamps each record with the mode it was played in', () => {
   const { e, attempts, segments } = engine(['C'], ['1'], 1, undefined, { mode: 'intervals' });
   e.start(0);

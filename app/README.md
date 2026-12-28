@@ -26,7 +26,7 @@ Chrome on desktop only, for now.
 
 **Fretboard** (the first tab). Drag a box over part of the neck (drag inside it to
 move it, drag an edge or corner to resize it; arrow keys move it, Shift+arrows
-resize it). The box can never hold the same pitch twice, so every note you play
+resize it). Except for All (below), the box can never hold the same pitch twice, so every note you play
 maps to one square: in standard tuning that means at most 4 frets across all six
 strings, or 5 frets when the box leaves out the G-B pair (on bass, 5 frets across
 all four strings). Then play one-minute rounds:
@@ -50,6 +50,21 @@ all four strings). Then play one-minute rounds:
   needs work). Squares with fewer than 20 tries are drawn faintly. Accuracy =
   tries with no wrong note before the right one.
   Paused tries are left out of the time.
+- **All** is a box of 12 frets across every string, which slides along the neck.
+  Every note is there once per string, so prompts scroll in on a tab staff, each on
+  the string to play it on. The exact pitch counts, and a miss shows the fret. The
+  box repeats pitches (no other box may), and the same pitch played on another
+  string can't be told apart, so it counts.
+  Its queue is a walk, not a bag (`shared/walk.ts`). With every note asked, each
+  square's debt grows by its share of the notes, a quarter to twice the average by
+  its speed and errors; being asked pays off one. The next square is drawn at
+  random, favoring those with more debt and those that move the hand least: a hand
+  covers four frets, and open strings are free. Two fretted notes in a row are at
+  most four frets apart (fret 1 to 5), and each note further back allows only half a
+  fret more, so it crosses the neck gradually. The walk also leans toward the frets of the square most in need of a turn, by its debt and its
+  speed and errors, so weak squares seldom wait long. The last four pitches are left out.
+  Times are compared with the usual time for the same size of hand shift, so a
+  square isn't slow for being far from the last. Only answers in All count.
 - After the round: answered, wrong notes, accuracy, median time, the slowest
   notes, and the change since the previous round.
 - Stats → the heatmap, which on opening runs through the range from its first day

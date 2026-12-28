@@ -97,19 +97,25 @@
   /** A point per session for a day or a week, per day for longer. */
   let by = $derived<TallyBy>(range === 'today' || range === '7d' ? 'session' : 'day');
   let trend = $derived(fretTallies(answers ?? [], inst, by, range, tz));
-  const PRESETS = ['12x1', '4x3'] as const;
+  /** The preset box shapes, by size (All's is the instrument's). */
+  let presets = $derived([
+    { size: '12x1', label: SHAPE_LABEL['12x1'] },
+    { size: '4x3', label: SHAPE_LABEL['4x3'] },
+    { size: `12x${INSTRUMENTS[inst].tuning.length}`, label: SHAPE_LABEL.all },
+  ]);
+  const isPreset = (sz: string) => presets.some((p) => p.size === sz);
   let customOn = $derived(synced.settings.customBoxes ?? false);
   let size = $derived.by(() => {
     const sz = shown.size ?? boxSize(cfg.box);
-    return customOn || (PRESETS as readonly string[]).includes(sz) ? sz : boxSize(cfg.box);
+    return customOn || isPreset(sz) ? sz : boxSize(cfg.box);
   });
-  let isCustom = $derived(!(PRESETS as readonly string[]).includes(size));
+  let isCustom = $derived(!isPreset(size));
   /** Every other box size ever played, smallest first. */
   let customSizes = $derived.by(() => {
     const all = new Set((answers ?? []).flatMap((a) => (a.box ? [boxSize(a.box)] : [])));
     const dims = (s: string) => s.split('x').map(Number);
     return [...all]
-      .filter((s) => !(PRESETS as readonly string[]).includes(s))
+      .filter((s) => !isPreset(s))
       .sort((a, b) => {
         const [af, as] = dims(a);
         const [bf, bs] = dims(b);
@@ -301,8 +307,8 @@
         </span>
         {#if shown.view === 'fretboard'}
           <span class="seg" role="group" aria-label="Box shape">
-            {#each PRESETS as sh}
-              <button class:sel={size === sh} aria-pressed={size === sh} onclick={() => (shown.size = sh)}>{SHAPE_LABEL[sh]}</button>
+            {#each presets as p}
+              <button class:sel={size === p.size} aria-pressed={size === p.size} onclick={() => (shown.size = p.size)}>{p.label}</button>
             {/each}
             {#if customOn}
             <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
