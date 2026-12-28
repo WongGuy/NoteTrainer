@@ -177,6 +177,22 @@ npm run dev
 Open http://localhost:5173. `npm run dev` builds the WebAssembly, creates a
 local database and runs the Worker (port 8787) and Vite (port 5173).
 
+To see changes on real data, copy an account from production first (needs
+`npx wrangler login`):
+
+```powershell
+npm run dev:prod -- <username>
+```
+
+Sign in with the account's own password. Production is only read, and only that
+account's rows; nothing done locally goes back. The copy is a database of its own,
+`.wrangler/prod` (not in git), next to the one `npm run dev` uses.
+
+- `npm run dev:prod` copies the same account again and keeps you signed in.
+  Anything changed in the last copy is replaced.
+- `npm run dev:prod -- --keep` starts on the last copy as it is.
+- Migrations not yet in production run on the copied data, as they will when deployed.
+
 Tests:
 
 ```powershell
