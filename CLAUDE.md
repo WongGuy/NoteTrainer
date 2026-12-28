@@ -1,5 +1,9 @@
 # Turtlepick
 
+## Deploys
+
+Pushing `app/**` changes to `main` deploys to production by itself (GitHub Actions, `.github/workflows/ci.yml`): tests, then database migrations and the Cloudflare deploy. If the tests fail, nothing deploys. Never suggest `npm run deploy` after a push.
+
 ## UI writing style
 
 Drawn from the user's answers on the first review sheet, where they deleted or cut down most of the text Claude had written. The default is less text: when unsure, leave it out.
