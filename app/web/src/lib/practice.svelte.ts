@@ -21,6 +21,22 @@ export const chords = new DrillSession(
 /** What the Chord Tones page shows. */
 export const practice = chords.view;
 
+/** Start a session, or resume one cut short by lost audio. */
+export function startOrResume() {
+  if (practice.started) {
+    if (practice.paused) chords.togglePause();
+    return;
+  }
+  chords.engine.setConfig(drillSettings().drill, performance.now()); // fresh queue and segment
+  chords.resetSession();
+  chords.start();
+}
+
+/** End the session (from the pause screen). Its numbers stay up until the next one starts. */
+export function endSession() {
+  chords.end();
+}
+
 export function setDrill(drill: DrillConfig) {
   updateInstrument({ drill });
   chords.engine.setConfig(drill, performance.now());

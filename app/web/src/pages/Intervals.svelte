@@ -29,7 +29,7 @@
   let inRound = $derived(drill.phase === 'running');
   let now = $derived(view.queue[0]);
 
-  let startLabel = $derived(drill.phase === 'running' ? 'Resume' : drill.phase === 'done' ? 'Again' : 'Start');
+  let startLabel = $derived(drill.phase === 'done' ? 'Again' : 'Start');
 
   function noteDetail(roots: string[]): string {
     if (roots.length === 1) return ai(`note ${roots[0]}`);

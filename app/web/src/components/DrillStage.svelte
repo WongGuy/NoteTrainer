@@ -5,7 +5,6 @@
   // on the start or paused screen does too, so you need not reach for the keyboard.
   // While the tuner is open only the buttons do: neither tuning nor Space may start a drill.
   import type { Snippet } from 'svelte';
-  import { ai } from '../../../shared/ai';
   import { audio, drillsHear, onDetector, startAudio } from '../lib/audio/engine.svelte';
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
   import { blurAfterMouse } from '../lib/focus';
@@ -21,7 +20,6 @@
     onStart,
     onTogglePause,
     onEnd,
-    endLabel = 'End session',
     startLabel = 'Start',
     startDisabled = false,
     wide = false,
@@ -35,9 +33,9 @@
     /** Called once the audio input is running. */
     onStart: () => void;
     onTogglePause: () => void;
-    /** Shown as a button above Resume on the pause screen (e.g. end the round early). */
-    onEnd?: () => void;
-    endLabel?: string;
+    /** End session, on the pause screen. Required, so every drill has it. */
+    onEnd: () => void;
+    /** The start button before a session; one under way always says Resume. */
     startLabel?: string;
     /** Nothing to drill yet: the start button is greyed out (onStart must still refuse). */
     startDisabled?: boolean;
@@ -126,6 +124,12 @@
   >
 {/snippet}
 
+<!-- What Start and Resume both show: the action, and below it the ways to do it. -->
+{#snippet action(label: string)}
+  <span class="start-label">{label}</span>
+  <span class="start-help" class:blank={audio.tunerMode}>Click, ⎵, or {@render arpNotes()}</span>
+{/snippet}
+
 <div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
   {#if !live}
     <div class="start" class:wide>
@@ -141,8 +145,7 @@
           aria-disabled={audio.status === 'starting'}
         >
           {#if audio.status === 'running'}
-            <span class="start-label">{startLabel}</span>
-            <span class="start-help" class:blank={audio.tunerMode}>Click, ⎵, or {@render arpNotes()}</span>
+            {@render action(started ? 'Resume' : startLabel)}
           {:else}
             <span class="start-label">{AUDIO_LABEL.start}</span>
             <!-- Always there, so the button is as tall as Start. -->
@@ -154,13 +157,9 @@
     </div>
   {:else if view.paused}
     <div class="paused">
-      <span class="big-word">Paused</span>
-      {#if view.autoPaused}<span class="muted">Auto-Paused</span>{/if}
-      <span class="muted" class:tuning={audio.tunerMode}>{ai('Pick')} {@render arpNotes()} {ai('or ⎵ to continue')}</span>
-      <div class="pause-actions">
-        {#if onEnd}<button onclick={onEnd}>{endLabel}</button>{/if}
-        <button class="primary" onclick={onTogglePause}>Resume</button>
-      </div>
+      <h2>{view.autoPaused ? 'Auto-Paused' : 'Paused'}</h2>
+      <button class="primary big" onclick={onTogglePause}>{@render action('Resume')}</button>
+      <button class="end" onclick={onEnd}>End session</button>
     </div>
   {:else if prompt}
     {@render prompt()}
@@ -227,26 +226,18 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.6rem;
-    background: none;
-    border: none;
-    padding: 1.5rem;
+    gap: 0.75rem;
   }
-  .tuning {
-    visibility: hidden;
+  .paused h2 {
+    font-size: 1.5rem;
+    line-height: 1.25;
   }
-  .pause-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
-    margin-top: 0.4rem;
-    min-width: 11rem;
+  .paused .big {
+    margin: 0;
   }
-  .big-word {
-    font-size: clamp(2.5rem, 7vw, 4.5rem);
-    font-weight: 400;
-    color: var(--ink-2);
+  /* As wide as Resume. */
+  .paused .end {
+    min-width: 17.5rem;
   }
   .bottom {
     display: flex;

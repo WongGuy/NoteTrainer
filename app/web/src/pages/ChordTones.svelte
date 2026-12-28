@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { drillsHear } from '../lib/audio/engine.svelte';
   import { drillSettings } from '../lib/settings.svelte';
-  import { chords, practice, setDrill, syncDrillFromSettings } from '../lib/practice.svelte';
+  import { chords, endSession, practice, setDrill, startOrResume, syncDrillFromSettings } from '../lib/practice.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import RootsPicker from '../components/RootsPicker.svelte';
   import TonesPicker from '../components/TonesPicker.svelte';
@@ -30,8 +30,9 @@
   <DrillStage
     view={practice}
     started={practice.started}
-    onStart={() => chords.start()}
+    onStart={startOrResume}
     onTogglePause={() => chords.togglePause()}
+    onEnd={endSession}
   />
 
   <div class="session">

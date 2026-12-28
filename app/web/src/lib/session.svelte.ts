@@ -155,6 +155,13 @@ export class DrillSession {
     }
   }
 
+  /** Stop the drill: back to the start screen, its counts kept. */
+  end() {
+    this.suspend();
+    this.view.started = false;
+    this.view.feedback = null;
+  }
+
   resetSession() {
     this.engine.resetSession();
     this.view.feedback = null;

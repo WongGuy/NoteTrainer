@@ -122,10 +122,10 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await page.keyboard.press('Space');
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 
-    // End session (above Resume on the pause screen) ends the round early and shows its results.
+    // End session (below Resume on the pause screen) ends the round early and shows its results.
     const end = page.getByRole('button', { name: 'End session' });
     const resume = page.getByRole('button', { name: /^Resume/ });
-    expect((await end.boundingBox())!.y).toBeLessThan((await resume.boundingBox())!.y);
+    expect((await end.boundingBox())!.y).toBeGreaterThan((await resume.boundingBox())!.y);
     await end.click();
     await expect(page.locator('.results').getByText('ended early')).toBeVisible();
     await expect(stat(page, 'time')).toHaveText(/^\d+s$/);

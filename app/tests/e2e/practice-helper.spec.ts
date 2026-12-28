@@ -49,16 +49,16 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
     expect(await currentTarget(page)).toEqual(before);
 
     // Three quiet seconds (set above) pause the drill.
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible({ timeout: 6000 });
-    await expect(page.getByText('Auto-Paused')).toBeVisible();
+    const autoPaused = page.getByRole('heading', { name: 'Auto-Paused' });
+    await expect(autoPaused).toBeVisible({ timeout: 6000 });
 
     // A single pick leaves it paused; C E G C resumes, without counting as answers.
     await g.pluck(40);
     await page.waitForTimeout(300);
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(autoPaused).toBeVisible();
     for (const n of [48, 52, 55]) await g.pluck(n);
     await expect(page.locator('.arp-notes .done')).toHaveCount(3);
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(autoPaused).toBeVisible();
     await g.pluck(60);
     await expect(page.locator('.item.current .root')).toBeVisible();
     await page.waitForTimeout(300);
@@ -75,6 +75,16 @@ test('chord tones with the ASIO helper (fake device): answers, wrong notes, auto
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
     await page.keyboard.press('Space');
     await expect(page.locator('.item.current .root')).toBeVisible();
+
+    // End session goes back to the start screen, its numbers still up; the next one starts from 0.
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'End session' }).click();
+    const start = page.getByRole('button', { name: /^Start(?! Audio)\b/ });
+    await expect(start).toBeVisible();
+    await expect(tile(page, 'Correct')).toHaveText('10');
+    await start.click();
+    await expect(page.locator('.item.current .root')).toBeVisible();
+    await expect(tile(page, 'Correct')).toHaveText('0');
   } finally {
     g.close();
   }

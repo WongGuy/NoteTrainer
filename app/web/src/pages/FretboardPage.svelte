@@ -74,7 +74,7 @@
     return [SPELLING_WORDS[spelling], `frets ${span(box.loFret, box.hiFret)} · strings ${strings}`];
   }
 
-  let startLabel = $derived(fret.phase === 'running' ? 'Resume' : fret.phase === 'done' ? 'Again' : 'Start');
+  let startLabel = $derived(fret.phase === 'done' ? 'Again' : 'Start');
   onMount(() => {
     board.attach();
     return () => board.detach();
