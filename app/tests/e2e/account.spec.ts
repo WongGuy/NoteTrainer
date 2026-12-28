@@ -52,3 +52,27 @@ test('user menu: stats, update password, sign out and back in, reset account', a
   await expect(page.locator('header .username')).toHaveText(u.username);
   expect((await (await page.request.get('/api/settings')).json()).settings).toBeNull();
 });
+
+test('stats open on the drill last used, or the fretboard', async ({ page }) => {
+  const shows = (name: string) =>
+    expect(page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+
+  // No drill opened yet: the fretboard's heatmap.
+  await page.goto('/#/account');
+  await shows('Fretboard');
+  await expect(page.getByRole('region', { name: 'Fretboard' })).toBeVisible();
+
+  await register(page);
+  for (const drill of ['Intervals', 'Chord Tones', 'Fretboard', 'Intervals']) {
+    await page.locator('nav').getByRole('link', { name: drill }).click();
+    await userMenu(page, 'User Stats');
+    await shows(drill);
+  }
+
+  // Settings is no drill, and a reload keeps it.
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
+  await userMenu(page, 'User Stats');
+  await shows('Intervals');
+  await page.reload();
+  await shows('Intervals');
+});

@@ -49,6 +49,15 @@ function loadInputs(): Record<InstrumentId, InputSelection | null> {
     : { guitar: load<InputSelection | null>('nt.input', null), bass: null };
 }
 
+/** The drills' pages, in the header's order. */
+export const DRILLS = ['fretboard', 'intervals', 'chord-tones'] as const;
+export type Drill = (typeof DRILLS)[number];
+
+function loadStatsDrill(): Drill {
+  const saved = load<Drill>('nt.statsDrill', 'fretboard');
+  return DRILLS.includes(saved) ? saved : 'fretboard';
+}
+
 export const local = $state({
   inputs: loadInputs(),
   helperPort: load<number>('nt.helperPort', DEFAULT_HELPER_PORT),
@@ -56,6 +65,8 @@ export const local = $state({
   params: load<Record<string, Partial<DetectorParams>>>('nt.params', {}),
   /** Which sliders the custom theme's color picker shows. */
   colorModel: load<ColorModel>('nt.colorModel', 'hsl'),
+  /** The drill the Stats page shows: the one last opened, or picked there since. */
+  statsDrill: loadStatsDrill(),
 });
 
 export type ColorModel = 'hsl' | 'rgb';
@@ -63,6 +74,11 @@ export type ColorModel = 'hsl' | 'rgb';
 export function setColorModel(m: ColorModel) {
   local.colorModel = m;
   save('nt.colorModel', m);
+}
+
+export function setStatsDrill(d: Drill) {
+  local.statsDrill = d;
+  save('nt.statsDrill', d);
 }
 
 /**

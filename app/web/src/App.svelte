@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account, lastUser, OFFLINE, rememberUser } from './lib/account.svelte';
-  import { clearSyncedCache, instrument, loadSynced, synced } from './lib/settings.svelte';
+  import { clearSyncedCache, DRILLS, instrument, loadSynced, setStatsDrill, synced } from './lib/settings.svelte';
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
@@ -22,9 +22,8 @@
   import TunerToggle from './components/TunerToggle.svelte';
   import { PAGE_LABEL } from './lib/labels';
 
-  /** The drills, listed in the header; settings has its own icon there. */
-  const NAV = ['fretboard', 'intervals', 'chord-tones'] as const;
-  const ROUTES = [...NAV, 'settings'] as const;
+  /** The header lists the drills; settings has its own icon there. */
+  const ROUTES = [...DRILLS, 'settings'] as const;
   /** Pages reached from the user menu: stats, account settings, and sign in. */
   const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
   type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
@@ -40,6 +39,12 @@
   let returnTo = $state<Route>('fretboard');
 
   $effect(() => applyTheme(activeTheme(synced.settings)));
+
+  // Stats opens on the drill last used.
+  $effect(() => {
+    const drill = DRILLS.find((d) => d === route);
+    if (drill) setStatsDrill(drill);
+  });
 
   // Switching instrument (here, on another device, or by turning one off) moves
   // the drills and the audio input over to it.
@@ -238,7 +243,7 @@
       <span class="logo-text">turtlepick</span>
     </a>
     <nav>
-      {#each NAV as r}
+      {#each DRILLS as r}
         <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{PAGE_LABEL[r]}</a>
       {/each}
     </nav>

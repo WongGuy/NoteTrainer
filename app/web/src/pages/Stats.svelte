@@ -1,9 +1,6 @@
 <script module lang="ts">
-  /**
-   * Which drill's stats, and the box size whose fretboard answers show (null:
-   * the Fretboard tab's box size); kept while the app is open.
-   */
-  const shown = $state({ view: 'fretboard' as 'fretboard' | 'intervals' | 'chords', size: null as string | null });
+  /** The box size whose fretboard answers show (null: the Fretboard tab's box size); kept while the app is open. */
+  const shown = $state({ size: null as string | null });
 </script>
 
 <script lang="ts">
@@ -22,7 +19,7 @@
   import BoxTip from '../components/BoxTip.svelte';
   import { latestBoxStats } from '../lib/fretTrend';
   import { Replay } from '../lib/replay.svelte';
-  import { drillSettings, instrument, synced } from '../lib/settings.svelte';
+  import { DRILLS, drillSettings, instrument, local, setStatsDrill, synced } from '../lib/settings.svelte';
   import { setFretboard } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
@@ -74,12 +71,8 @@
     }
   }
 
-  const VIEWS = [
-    { id: 'fretboard', label: PAGE_LABEL.fretboard },
-    { id: 'intervals', label: PAGE_LABEL.intervals },
-    { id: 'chords', label: PAGE_LABEL['chord-tones'] },
-  ] as const;
-
+  /** Which drill's stats show. */
+  let view = $derived(local.statsDrill);
   let cfg = $derived(drillSettings().fretboard);
   let inst = $derived(instrument());
 
@@ -87,7 +80,7 @@
     void range;
     void account.user;
     void instrument();
-    if (shown.view === 'chords' && !account.checking && !account.offline) void loadChords();
+    if (view === 'chord-tones' && !account.checking && !account.offline) void loadChords();
   });
 
   /** Every fretboard answer on this instrument: all the view's stats come from these. Null while loading. */
@@ -228,7 +221,7 @@
 
   $effect(() => {
     void account.user;
-    if (shown.view !== 'fretboard' || account.checking || account.offline) return;
+    if (view !== 'fretboard' || account.checking || account.offline) return;
     let live = true;
     const i = inst;
     untrack(() => void load(i, () => live));
@@ -277,10 +270,8 @@
   <div class="pickers">
     <span class="filters">
       <span class="seg" role="group" aria-label="Stats for">
-        {#each VIEWS as v}
-          <button class:sel={shown.view === v.id} aria-pressed={shown.view === v.id} onclick={() => (shown.view = v.id)}
-            >{v.label}</button
-          >
+        {#each DRILLS as d}
+          <button class:sel={view === d} aria-pressed={view === d} onclick={() => setStatsDrill(d)}>{PAGE_LABEL[d]}</button>
         {/each}
       </span>
       <span class="seg" role="group" aria-label="Time range">
@@ -289,7 +280,7 @@
         {/each}
       </span>
     </span>
-    {#if shown.view === 'chords'}
+    {#if view === 'chord-tones'}
       {#if loading || (error && !account.offline)}
         <span class="filters">
           {#if loading}<span class="muted">Loading…</span>{/if}
@@ -305,7 +296,7 @@
             >
           {/each}
         </span>
-        {#if shown.view === 'fretboard'}
+        {#if view === 'fretboard'}
           <span class="seg" role="group" aria-label="Box shape">
             {#each presets as p}
               <button class:sel={size === p.size} aria-pressed={size === p.size} onclick={() => (shown.size = p.size)}>{p.label}</button>
@@ -333,7 +324,7 @@
     {/if}
   </div>
 
-  {#if shown.view === 'fretboard'}
+  {#if view === 'fretboard'}
     <section class="panel board" aria-label={PAGE_LABEL.fretboard}>
       {#if replayDay}<span class="day num" aria-hidden="true">{replayDay}</span>{/if}
       <Fretboard
@@ -377,7 +368,7 @@
         <OverallChart tallies={sizedTallies} before={sizedBefore} {by} />
       </section>
     {/if}
-  {:else if shown.view === 'intervals'}
+  {:else if view === 'intervals'}
     <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} bind:pinned={pinnedShape} />
   {:else if data}
     <div class="tiles">

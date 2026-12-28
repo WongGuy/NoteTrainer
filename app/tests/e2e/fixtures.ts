@@ -44,7 +44,7 @@ export async function enableCustomBoxes(page: Page) {
     .click();
 }
 
-/** On the Stats page: show the chord-tone stats (it opens on the fretboard's). */
+/** On the Stats page: show the chord-tone stats (it opens on the drill last used). */
 export async function chordStats(page: Page) {
   await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Chord Tones' }).click();
 }

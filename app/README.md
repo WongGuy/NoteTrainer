@@ -115,6 +115,8 @@ play from it, on the string to play it on.
 Stats → by root, by interval, daily trend (chord tones only; the fretboard
 and intervals have their own stats views).
 
+Stats opens on the drill last used (the fretboard if none).
+
 The pages share the stage (the note queue, pause and auto-pause, the detected
 note), `web/src/components/DrillStage.svelte`, and the engine,
 `web/src/lib/drill.ts`; a drill plugs in its own bag and its own rule for what
