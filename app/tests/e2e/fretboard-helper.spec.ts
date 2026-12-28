@@ -161,7 +161,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
   await userMenu(page, 'User Stats');
   await expect(page.locator('[data-cell] .time').first()).toBeVisible();
   // ...with the box played charted under it...
-  await expect(page.locator('.chart .box .mean-dot').first()).toBeVisible();
+  await expect(page.locator('.chart .line .mean-dot').first()).toBeVisible();
   // ...and its chord-tone stats leave fretboard answers out.
   await chordStats(page);
   await expect(tile(page, 'Answered')).toHaveText('0');

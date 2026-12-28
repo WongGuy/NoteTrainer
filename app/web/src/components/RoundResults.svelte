@@ -165,15 +165,18 @@
             {#if p.wrong}<span class="num"><span class="x">✕</span>{p.wrong} wrong</span>{/if}
           </div>
         {/if}
-        <table class="sr">
-          <caption>Speed over the session</caption>
-          <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th></tr></thead>
-          <tbody>
-            {#each pts as p}
-              <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td></tr>
-            {/each}
-          </tbody>
-        </table>
+        <!-- Hidden by a div: a table never gets shorter than its rows, so it would stretch the page. -->
+        <div class="sr">
+          <table>
+            <caption>Speed over the session</caption>
+            <thead><tr><th>Seconds</th><th>Average per minute</th><th>Recent per minute (about the last {result.window} s)</th><th>Wrong</th></tr></thead>
+            <tbody>
+              {#each pts as p}
+                <tr><td>{p.t}</td><td>{Math.round(p.avg)}</td><td>{Math.round(p.recent)}</td><td>{p.wrong}</td></tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       {/if}
     </div>
   </div>

@@ -10,7 +10,7 @@
 
   let { tallies, before, by }: { tallies: FretTally[]; before: FretTally[]; by: TallyBy } = $props();
 
-  let slots = $derived(trendSlots(tallies));
+  let slots = $derived(trendSlots(tallies.filter((d) => d.box)));
   /** A point per slot, in the same order. */
   let points = $derived(overallTrend(tallies, before, by === 'session'));
   let scale = $derived(scales(slots.length, Math.max(0, ...points.flatMap((p) => [p.v, p.hi, p.played ?? 0]))));

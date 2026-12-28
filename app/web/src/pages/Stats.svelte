@@ -169,11 +169,17 @@
   /** The square under the pointer on the board, and the box selected (clicked here or in the chart). */
   let hoverCell = $state<{ string: number; fret: number } | null>(null);
   let pinned = $state<FretBox | null>(null);
+  /** The Intervals view's selected shape (see IntervalStats). */
+  let pinnedShape = $state<string | null>(null);
+  function letGo() {
+    pinned = null;
+    pinnedShape = null;
+  }
   $effect(() => {
     void size;
     void range;
     void inst;
-    pinned = null;
+    letGo();
   });
 
   /** The played box holding a square whose middle is nearest (null: none holds it). */
@@ -268,14 +274,14 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => e.key === 'Escape' && (pinned = null)}
+  onkeydown={(e) => e.key === 'Escape' && letGo()}
   onclick={(e) => {
-    // A click anywhere else on the page lets the box go: the board and chart
+    // A click anywhere else on the page lets the box or shape go: the board and chart
     // handle their own clicks, and controls keep it. The path is the one taken
     // when clicked: selecting a line in the chart can take the clicked element
     // off the page before this runs.
     const keep = '[data-picks], button, a, input, select, label, [role="button"]';
-    if (pinned && !e.composedPath().some((el) => el instanceof Element && el.matches(keep))) pinned = null;
+    if (!e.composedPath().some((el) => el instanceof Element && el.matches(keep))) letGo();
   }}
 />
 
@@ -400,7 +406,7 @@
       </section>
     {/if}
   {:else if shown.view === 'intervals'}
-    <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} />
+    <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} bind:pinned={pinnedShape} />
   {:else if data}
     <div class="tiles">
       <div class="tile"><span class="v num">{data.totals.n}</span><span class="k">{ai('Answered')}</span></div>

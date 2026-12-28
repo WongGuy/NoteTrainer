@@ -1,5 +1,5 @@
-// Where things go in the Stats page's two fretboard charts, one above the other:
-// the same size, scales and dates, so a session is at the same place in both.
+// Where things go in the Stats page's fretboard and interval charts: the same
+// size, scales and dates, so a session is at the same place in charts one above the other.
 // Sessions (or days played) are evenly spaced, dated where each day (week,
 // month) starts, with a line between days.
 
@@ -21,18 +21,20 @@ export interface Slot {
   day: number;
 }
 
-/** A tally's local date, as whole days since 1970. */
-function dayOf(d: FretTally): number {
+/** What places tries in time: a square's tally, or an interval shape's step. */
+type Dated = Pick<FretTally, 'day' | 'session' | 'at'>;
+
+/** Its local date, as whole days since 1970. */
+function dayOf(d: Dated): number {
   if (!d.session) return Math.round(Date.parse(d.day) / DAY);
   const t = new Date(d.at);
   return Math.round(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / DAY);
 }
 
-/** Every session (or day) a box was played in, oldest first. */
-export function trendSlots(tallies: readonly FretTally[]): Slot[] {
-  const first = new Map<string, FretTally>();
+/** Every session (or day) with tries, oldest first. */
+export function trendSlots(tallies: readonly Dated[]): Slot[] {
+  const first = new Map<string, Dated>();
   for (const d of tallies) {
-    if (!d.box) continue;
     const f = first.get(bucketOf(d));
     if (!f || d.at < f.at) first.set(bucketOf(d), d);
   }

@@ -110,6 +110,14 @@ async function pointAtBoard() {
   await hover(square, square.closest('svg')!);
 }
 
+/** The Stats page's Intervals view, a shape under the pointer or (`keep`) selected. */
+async function pointAtShape(keep = false) {
+  await click(`${VIEW} button`, 1);
+  const square = await find('.stats [data-shape].played');
+  if (keep) square.click();
+  await hover(square);
+}
+
 async function register(verify: string) {
   await fill('form input', 'turtle');
   await fill('form input', 'password1', 1);
@@ -353,9 +361,16 @@ export const SCENES: Scene[] = [
     label: 'Stats, Intervals',
     page: 'account',
     user: true,
+    act: () => pointAtShape(),
+  },
+  {
+    id: 'stats-intervals-days',
+    label: 'Stats, Intervals by day',
+    page: 'account',
+    user: true,
     act: async () => {
-      await click(`${VIEW} button`, 1);
-      await find('.stats .detail');
+      await click(`${VIEW} button`, 5);
+      await pointAtShape();
     },
   },
   {
@@ -364,10 +379,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     synced: board({ colorBy: 'accuracy' }),
-    act: async () => {
-      await click(`${VIEW} button`, 1);
-      await find('.stats .detail');
-    },
+    act: () => pointAtShape(true),
   },
   {
     id: 'stats-intervals-split',
@@ -375,10 +387,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     synced: board({ splitSpellings: true }),
-    act: async () => {
-      await click(`${VIEW} button`, 1);
-      await find('.stats .detail');
-    },
+    act: () => pointAtShape(),
   },
   {
     id: 'stats-intervals-empty',

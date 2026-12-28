@@ -11,11 +11,11 @@ import type { ColorBy, FretTally } from '../../../shared/types';
 export const tallyValue = (d: FretTally, colorBy: ColorBy) =>
   colorBy === 'speed' ? (d.avgMs ? 60_000 / d.avgMs : null) : 1 - d.errorRate;
 
-/** The session or day a tally belongs to. */
-export const bucketOf = (d: FretTally) => d.session ?? d.day;
+/** The session or day a tally (or an interval shape's step) belongs to. */
+export const bucketOf = (d: Pick<FretTally, 'session' | 'day'>) => d.session ?? d.day;
 
 /** The day, or the session's date and time. */
-export const tallyWhen = (d: FretTally, sessions: boolean) =>
+export const tallyWhen = (d: Pick<FretTally, 'at' | 'day'>, sessions: boolean) =>
   sessions ? new Date(d.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.day;
 
 export const fmtValue = (v: number, colorBy: ColorBy) => (colorBy === 'speed' ? `${Math.round(v)}` : `${Math.round(v * 100)}%`);

@@ -19,18 +19,23 @@
     names,
     colorBy,
     selected,
-    onSelect,
+    kept,
     onHover,
+    onClick,
   }: {
     /** Each played shape's stats, by shapeKey, or by askKey for a shape in `names`. */
     stats: ReadonlyMap<string, CellStats>;
     /** The intervals with stats of their own, for each shape that has them, by shapeKey. */
     names: ReadonlyMap<string, readonly string[]>;
     colorBy: ColorBy;
-    /** The outlined shape's key in `stats`. */
+    /** The outlined shape's key (as in `stats`). */
     selected: string | null;
-    onSelect: (key: string) => void;
+    /** It is selected, and outlined strongly; otherwise the outline is a faint preview, as on the Fretboard. */
+    kept: boolean;
+    /** The shape under the pointer (null: none). */
     onHover: (key: string | null) => void;
+    /** The shape clicked (null: a click off every shape). */
+    onClick: (key: string | null) => void;
   } = $props();
 
   const SPAN = 2; // strings either side of the root
@@ -76,6 +81,18 @@
       err: line(err),
     };
   }
+
+  /** The shape at the pointer: its square reaches to the next one, so there is none to lose in the gaps. */
+  function keyAt(e: MouseEvent): string | null {
+    const hit = (e.target as Element).closest<HTMLElement>('[data-shape]');
+    if (hit) return hit.dataset.shape!;
+    const r = (e.currentTarget as Element).getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * COLUMNS;
+    const frets = Math.floor(x) - REACH;
+    const strings = SPAN - Math.floor(((e.clientY - r.top) / r.height) * ROWS);
+    const parts = cells.find((c) => c.strings === strings && c.frets === frets)?.parts;
+    return parts?.[Math.floor((x % 1) * parts.length)]?.key ?? null;
+  }
 </script>
 
 {#snippet square(c: Part, i: number, n: number)}
@@ -86,19 +103,17 @@
     class:played={c.st}
     class:dark={c.dark}
     class:selected={c.key === selected}
+    class:kept
     style:grid-column={at ? undefined : c.frets + REACH + 1}
     style:grid-row={at ? undefined : SPAN - c.strings + 1}
     style:--cut={at ? `polygon(${at.points.map(([x, y]) => `${x}% ${y}%`).join(', ')})` : undefined}
     style:--row={at ? i : undefined}
     style:--rows={at ? n : undefined}
-    aria-pressed={c.key === selected}
+    aria-pressed={kept && c.key === selected}
     aria-label={ai(
       `${c.name}, string ${signed(c.strings)}, fret ${signed(c.frets)}: ${c.st ? `${npm(c.st.meanMs)} notes/min, ${acc(c.st.errorRate)}` : NO_TRIES}`,
     )}
     data-shape={c.key}
-    onclick={() => onSelect(c.key)}
-    onpointerenter={() => onHover(c.key)}
-    onpointerleave={() => onHover(null)}
   >
     {#if c.fill}<span class="fill" style:background-color={c.fill} style:opacity={c.faint ? FAINT_OPACITY : 1}></span>{/if}
     {#if at}
@@ -118,7 +133,17 @@
       {#each offsets.slice(1) as _, i}<line x1={i + 1} x2={i + 1} y1="0" y2={ROWS} class="wire" />{/each}
       {#each { length: ROWS } as _, i}<line x1="0" x2={COLUMNS} y1={i + 0.5} y2={i + 0.5} class="string" />{/each}
     </svg>
-    <div class="grid" style:grid-template-columns="repeat({COLUMNS}, minmax(0, 1fr))" style:grid-template-rows="repeat({ROWS}, 1fr)">
+    <!-- The squares are buttons: this hears their clicks, from the keyboard too, and those between them. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="grid"
+      data-picks
+      onpointermove={(e) => onHover(keyAt(e))}
+      onpointerleave={() => onHover(null)}
+      onclick={(e) => onClick(keyAt(e))}
+      style:grid-template-columns="repeat({COLUMNS}, minmax(0, 1fr))"
+      style:grid-template-rows="repeat({ROWS}, 1fr)"
+    >
       {#each cells as c (c.place)}
         {#if c.parts.length > 1}
           <div class="split" style:--n={c.parts.length} style:grid-column={c.frets + REACH + 1} style:grid-row={SPAN - c.strings + 1}>
@@ -169,6 +194,12 @@
     aspect-ratio: 9 / 4.4;
     min-height: 22.5rem;
     width: 100%;
+    cursor: pointer;
+    /* The selected shape's outline: faint until it is kept, as on the Fretboard. */
+    --pick: color-mix(in oklab, var(--accent) 55%, var(--bg-color));
+  }
+  .cell.kept {
+    --pick: var(--accent);
   }
   .cell,
   .cell:hover,
@@ -196,15 +227,9 @@
   .cell.played.dark {
     color: var(--bg-color);
   }
-  .cell:not(.played) {
-    cursor: default;
-  }
-  .cell.played:hover {
-    outline: 2px solid var(--sub-color);
-  }
   .cell.selected,
   .cell.selected:hover {
-    outline: 3px solid var(--text-color);
+    outline: 3px solid var(--pick);
   }
   .fill {
     position: absolute;
@@ -277,14 +302,12 @@
     stroke: var(--surface-2);
     stroke-width: 2;
   }
-  .part.played:hover .ring polygon {
-    stroke: var(--sub-color);
-    stroke-width: 4;
-  }
-  .part.selected .ring polygon,
-  .part.selected:hover .ring polygon,
   .part:focus-visible .ring polygon {
     stroke: var(--text-color);
+    stroke-width: 6;
+  }
+  .part.selected .ring polygon {
+    stroke: var(--pick);
     stroke-width: 6;
   }
   .root {
@@ -331,14 +354,12 @@
     .ring {
       display: none;
     }
-    .split .cell.part.played:hover {
-      outline: 2px solid var(--sub-color);
-      outline-offset: -2px;
-    }
-    .split .cell.part.selected,
-    .split .cell.part.selected:hover,
     .split .cell.part:focus-visible {
       outline: 3px solid var(--text-color);
+      outline-offset: -3px;
+    }
+    .split .cell.part.selected {
+      outline: 3px solid var(--pick);
       outline-offset: -3px;
     }
   }

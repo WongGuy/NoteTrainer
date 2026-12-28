@@ -161,6 +161,23 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Intervals' }).click();
     await expect(page.locator('[data-shape]')).toHaveCount(36);
     await expect(page.locator('[data-shape].played')).toHaveCount(steps.length);
+    // Selected and let go as on the Fretboard view: nothing at first, then by clicks on the map or away, or Escape.
+    const played = page.locator('[data-shape].played').first();
+    const pressed = page.locator('[data-shape][aria-pressed=true]');
+    await expect(pressed).toHaveCount(0);
+    await played.click();
+    await expect(pressed).toHaveCount(1);
+    await played.click();
+    await expect(pressed).toHaveCount(0);
+    await played.click();
+    await page.keyboard.press('Escape');
+    await expect(pressed).toHaveCount(0);
+    await played.click();
+    await page.locator('[data-shape]:not(.played)').first().click();
+    await expect(pressed).toHaveCount(0);
+    await played.click();
+    await page.locator('.stats').click({ position: { x: 5, y: 5 } });
+    await expect(pressed).toHaveCount(0);
     await page.locator('nav').getByRole('link', { name: 'Intervals' }).click();
 
     await page.waitForTimeout(1200);
