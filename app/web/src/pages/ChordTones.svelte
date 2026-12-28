@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { audio } from '../lib/audio/engine.svelte';
+  import { drillsHear } from '../lib/audio/engine.svelte';
   import { drillSettings } from '../lib/settings.svelte';
   import { chords, practice, setDrill, syncDrillFromSettings } from '../lib/practice.svelte';
   import DrillStage from '../components/DrillStage.svelte';
@@ -22,7 +22,7 @@
   });
 
   $effect(() => {
-    if (audio.status !== 'running') chords.suspend();
+    if (!drillsHear()) chords.suspend();
   });
 </script>
 

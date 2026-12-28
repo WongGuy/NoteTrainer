@@ -39,7 +39,7 @@ export interface ParamMeta {
   unit?: string;
 }
 
-/** Knobs shown in Settings (a4Hz is a synced setting; tunerMode is set by the Tuner page). */
+/** Knobs shown in Settings (a4Hz is a synced setting; tunerMode is on while the tuner is open). */
 export const PARAM_META: ParamMeta[] = [
   { key: 'inputGainDb', group: 'Input', label: 'Input gain', unit: 'dB', min: -24, max: 36, step: 0.5,
     help: ai('Boosts or cuts the signal before detection (the level meter and the noise gate are after it). If the input clips, turn down the gain on your audio interface instead: clipping happens before this.') },

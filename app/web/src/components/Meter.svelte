@@ -1,11 +1,11 @@
 <script lang="ts">
   /** Horizontal level meter, -80..0 dBFS, with an optional gate marker. */
-  let { levelDb, gateDb = null, width = 160 }: { levelDb: number; gateDb?: number | null; width?: number } =
+  let { levelDb, gateDb = null, width = 160 }: { levelDb: number; gateDb?: number | null; /** Pixels, or any CSS width. */ width?: number | string } =
     $props();
   const pos = (db: number) => Math.max(0, Math.min(1, (db + 80) / 80));
 </script>
 
-<div class="meter" style:width={`${width}px`} role="meter" aria-label="Input level" aria-valuemin={-80}
+<div class="meter" style:width={typeof width === 'number' ? `${width}px` : width} role="meter" aria-label="Input level" aria-valuemin={-80}
   aria-valuemax={0} aria-valuenow={Math.round(levelDb)}>
   <div class="fill" class:hot={levelDb > -3} class:closed={gateDb != null && levelDb < gateDb} style:width={`${pos(levelDb) * 100}%`}></div>
   {#if gateDb != null}

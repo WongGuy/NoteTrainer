@@ -12,6 +12,8 @@ import { capLog } from '../debug/capture';
 export const audio = $state({
   status: 'off' as 'off' | 'starting' | 'running' | 'error',
   error: '',
+  /** Starting is taking long enough for the header to say so (see SLOW_START_MS). */
+  slowStart: false,
   info: null as InputInfo | null,
   levelDb: -120,
   /** Noise gate the running detector uses, dBFS. */
@@ -26,18 +28,27 @@ export const audio = $state({
   recentDeliveryMs: [] as number[],
   /** Latest tuner reading. */
   pitch: null as DetectorEvent | null,
+  /** The tuner is open: what is played is for it, not for the drills. */
   tunerMode: false,
   /** The user let go of the device; don't start it again until they ask. */
   released: false,
 });
+
+/** Most starts are quicker than this; the header's one label changing for those would only flicker. */
+const SLOW_START_MS = 300;
 
 let current: AudioInput | null = null;
 /** The input `current` was started on. */
 let currentSel: InputSelection | null = null;
 let defaults: DetectorParams | null = null;
 const listeners = new Set<(e: DetectorEvent) => void>();
+/** When the tuner last closed: notes picked before then were for it. */
+let tunerClosedMs = -Infinity;
 
-/** Subscribe to detector events. Returns an unsubscribe function. */
+/** The drills can hear what is played: audio is running, and the tuner is closed. */
+export const drillsHear = () => audio.status === 'running' && !audio.tunerMode;
+
+/** Subscribe to what is played for the drills (nothing while tuning). Returns an unsubscribe function. */
 export function onDetector(fn: (e: DetectorEvent) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -85,6 +96,9 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
       : new HelperInput(local.helperPort, sel.device, sel.channel, sel.bufferSize);
   current = input;
   currentSel = sel;
+  setTimeout(() => {
+    if (current === input && audio.status === 'starting') audio.slowStart = true;
+  }, SLOW_START_MS);
   resetScope();
   input.onScope = addScopeChunk;
   input.onEvent = (e) => {
@@ -94,9 +108,10 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
       audio.lastNote = e;
       push(audio.recentDetectMs, e.detectMs);
       push(audio.recentDeliveryMs, e.receivedMs - e.emitMs);
-    } else if (e.kind === 'pitch') {
+    } else if (e.kind === 'pitch' && audio.tunerMode) {
       audio.pitch = e;
     }
+    if (audio.tunerMode || e.pluckMs < tunerClosedMs) return;
     listeners.forEach((fn) => fn(e));
   };
   input.onMeter = (m) => {
@@ -118,10 +133,12 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
     audio.gateDb = params.gateDb;
     audio.info = info;
     audio.status = 'running';
+    audio.slowStart = false;
   } catch (e) {
     if (current !== input) return;
     input.stop();
     current = null;
+    audio.slowStart = false;
     audio.status = 'error';
     audio.error = explain(e);
   }
@@ -135,6 +152,7 @@ function explain(e: unknown): string {
 }
 
 export function stopAudio(resetStatus = true) {
+  audio.slowStart = false;
   current?.stop();
   current = null;
   currentSel = null;
@@ -179,9 +197,12 @@ export async function instrumentChanged() {
   if (wasOn && sel && !audio.released) await startAudio(sel);
 }
 
+/** Open or close the tuner. Open, it takes the drills' notes and pauses them (see drillsHear). */
 export async function setTunerMode(on: boolean) {
+  if (on === audio.tunerMode) return;
   audio.tunerMode = on;
-  if (!on) audio.pitch = null;
+  audio.pitch = null;
+  if (!on) tunerClosedMs = performance.now();
   await applyParams();
 }
 

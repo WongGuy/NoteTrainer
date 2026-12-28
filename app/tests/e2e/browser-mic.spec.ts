@@ -8,7 +8,7 @@ test('guest with the browser microphone: detection, practice, session-only stats
   await expect(page.locator('header').getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByText('Sign in to save stats')).toBeVisible();
 
-  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Use this input' }).click();
   await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
 
@@ -20,9 +20,11 @@ test('guest with the browser microphone: detection, practice, session-only stats
   expect(ms).toBeLessThan(40);
 
   // The tuner reads the same string.
-  await page.locator('nav').getByRole('link', { name: 'Tuner' }).click();
+  await page.locator('header').getByRole('button', { name: 'Tuner' }).click();
   await expect(page.locator('.pitch-name')).toContainText('A', { timeout: 10_000 });
   await expect(page.locator('.pitch-octave')).toHaveText('2');
+  await page.locator('header').getByRole('button', { name: 'Tuner' }).click();
+  await expect(page.locator('.pitch-name')).toHaveCount(0);
 
   // Chord tones on A only, root only: every pluck from the microphone is a right answer.
   await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();

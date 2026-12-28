@@ -3,10 +3,13 @@
   // notes to play (a scrolling lane, see NoteLane.svelte) and the detected-note bar.
   // Space starts, pauses and resumes. Playing a C arpeggio (C E G C, in any order)
   // on the start or paused screen does too, so you need not reach for the keyboard.
+  // While the tuner is open only the buttons do: neither tuning nor Space may start a drill.
   import type { Snippet } from 'svelte';
   import { ai } from '../../../shared/ai';
-  import { audio, onDetector, startAudio } from '../lib/audio/engine.svelte';
+  import { audio, drillsHear, onDetector, startAudio } from '../lib/audio/engine.svelte';
   import { ArpeggioMatcher, arpeggio } from '../lib/arpeggio';
+  import { blurAfterMouse } from '../lib/focus';
+  import { AUDIO_LABEL } from '../lib/labels';
   import NoteLane from './NoteLane.svelte';
   import { laneRootPx } from '../lib/lane';
   import { currentInput } from '../lib/settings.svelte';
@@ -57,21 +60,29 @@
 
   /**
    * With audio off, the button (and Space) only starts audio; the drill starts
-   * from the Start button that replaces it once audio is running.
+   * from Start, which the button becomes once audio is running.
    */
   async function begin() {
     // The click may already be starting audio (see below): wait for it.
+    const waits = audio.status === 'starting';
     for (let i = 0; audio.status === 'starting' && i < 250; i++) await new Promise((r) => setTimeout(r, 20));
+    if (waits && audio.tunerMode) return; // opened meanwhile
     if (audio.status !== 'running') await startAudio();
     else onStart();
+  }
+
+  /** Clicks do nothing while audio starts; the button isn't disabled for it, so it stays lit under the pointer. */
+  function press(e: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    blurAfterMouse(e);
+    if (audio.status !== 'starting') void begin();
   }
 
   // Start or resume by arpeggio: always C E G C.
   const arp = arpeggio('C');
   let arpPlayed = $state<boolean[]>([]);
-  /** What the arpeggio does now; null while drilling or without audio. */
+  /** What the arpeggio does now; null while drilling, tuning or without audio. */
   let arpAction = $derived.by(() => {
-    if (!currentInput() || audio.status !== 'running') return null;
+    if (!currentInput() || !drillsHear()) return null;
     if (!live) return 'start';
     return view.paused ? 'resume' : null;
   });
@@ -99,6 +110,7 @@
     const t = e.target as HTMLElement;
     if (t.closest('input, select, textarea, button')) return;
     e.preventDefault();
+    if (audio.tunerMode) return;
     if (!live) void begin();
     else onTogglePause();
   }
@@ -118,25 +130,25 @@
   {#if !live}
     <div class="start" class:wide>
       {#if !currentInput()}
-        <p>Audio not set up.</p>
-        <a class="button primary" href="#/settings">Configure Audio</a>
+        <p>{AUDIO_LABEL.notSetUp}</p>
+        <a class="button primary" href="#/settings">{AUDIO_LABEL.configure}</a>
       {:else}
         {@render intro?.()}
-        {#if audio.status === 'running'}
-          <button class="primary big" onclick={begin} disabled={startDisabled}>
+        <button
+          class="primary big"
+          onclick={press}
+          disabled={audio.status === 'running' && startDisabled}
+          aria-disabled={audio.status === 'starting'}
+        >
+          {#if audio.status === 'running'}
             <span class="start-label">{startLabel}</span>
-            <span class="start-help">Click, ⎵, or {@render arpNotes()}</span>
-          </button>
-        {:else}
-          <button class="primary big" onclick={begin} disabled={audio.status === 'starting'}>
-            <span class="start-label swap"
-            ><span class:off={audio.status === 'starting'}>Start Audio</span
-            ><span class:off={audio.status !== 'starting'}>Starting audio...</span></span
-          >
-            <!-- Keeps the button as tall as Start. -->
-            <span class="start-help blank" aria-hidden="true">&nbsp;</span>
-          </button>
-        {/if}
+            <span class="start-help" class:blank={audio.tunerMode}>Click, ⎵, or {@render arpNotes()}</span>
+          {:else}
+            <span class="start-label">{AUDIO_LABEL.start}</span>
+            <!-- Always there, so the button is as tall as Start. -->
+            <span class="start-help">{#if audio.status === 'starting'}{AUDIO_LABEL.starting}{:else}&nbsp;{/if}</span>
+          {/if}
+        </button>
         {#if audio.status === 'error'}<p class="error" role="alert">{audio.error}</p>{/if}
       {/if}
     </div>
@@ -144,7 +156,7 @@
     <div class="paused">
       <span class="big-word">Paused</span>
       {#if view.autoPaused}<span class="muted">Auto-Paused</span>{/if}
-      <span class="muted">{ai('Pick')} {@render arpNotes()} {ai('or ⎵ to continue')}</span>
+      <span class="muted" class:tuning={audio.tunerMode}>{ai('Pick')} {@render arpNotes()} {ai('or ⎵ to continue')}</span>
       <div class="pause-actions">
         {#if onEnd}<button onclick={onEnd}>{endLabel}</button>{/if}
         <button class="primary" onclick={onTogglePause}>Resume</button>
@@ -219,6 +231,9 @@
     background: none;
     border: none;
     padding: 1.5rem;
+  }
+  .tuning {
+    visibility: hidden;
   }
   .pause-actions {
     display: flex;

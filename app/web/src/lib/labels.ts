@@ -7,8 +7,16 @@ export const PAGE_LABEL = {
   fretboard: 'Fretboard',
   intervals: 'Intervals',
   'chord-tones': 'Chord Tones',
-  tuner: 'Tuner',
   settings: 'Settings',
+} as const;
+
+export const TUNER_LABEL = 'Tuner';
+
+export const AUDIO_LABEL = {
+  notSetUp: 'Audio not set up.',
+  configure: 'Configure Audio',
+  start: 'Start Audio',
+  starting: 'Starting audio...',
 } as const;
 
 export const SHAPE_LABEL: Record<BoxShape, string> = { '12x1': '12x1', '4x3': '4x3', custom: 'Custom' };

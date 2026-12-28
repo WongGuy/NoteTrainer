@@ -1,125 +1,80 @@
 <script lang="ts">
-  import { audio, releaseAudio } from '../lib/audio/engine.svelte';
+  // The audio input in the header, always one button: configure it, start it, or
+  // (its live level showing) release it. Starting and releasing are one element, never
+  // disabled, so it stays lit under the pointer while audio starts.
+  import { audio, releaseAudio, startAudio } from '../lib/audio/engine.svelte';
+  import { blurAfterMouse } from '../lib/focus';
+  import { AUDIO_LABEL } from '../lib/labels';
+  import { currentInput } from '../lib/settings.svelte';
   import Meter from './Meter.svelte';
-  import { midiName } from '../../../shared/theory';
-  import { ai } from '../../../shared/ai';
 
-  const MAX_LABEL = 20;
-  const shorten = (t: string) => (t.length > MAX_LABEL ? `${t.slice(0, MAX_LABEL).trimEnd()}…` : t);
+  let live = $derived(audio.status === 'running' ? audio.info : null);
 
-  /** The last detected note stays this long, then fades. */
-  const NOTE_HOLD_MS = 2000;
-  let noteShown = $state(false);
-  $effect(() => {
-    if (!audio.lastNote) return;
-    noteShown = true;
-    const t = setTimeout(() => (noteShown = false), NOTE_HOLD_MS);
-    return () => clearTimeout(t);
-  });
+  function press(e: MouseEvent & { currentTarget: HTMLButtonElement }) {
+    blurAfterMouse(e);
+    if (live) releaseAudio();
+    else if (audio.status !== 'starting') void startAudio();
+  }
 </script>
 
-<div class="status" title={audio.error || ''}>
-  {#if audio.status === 'running' && audio.info}
-    <button
-      class="dot on"
-      title="Release input device"
-      aria-label="Release input device"
-      onclick={releaseAudio}
-    ></button>
-    <span class="label" title={audio.info.label.length > MAX_LABEL ? audio.info.label : undefined}
-      >{shorten(audio.info.label)}</span
-    >
-    {#if audio.dropouts}<span class="muted num detail">{audio.dropouts} dropouts</span>{/if}
-    <Meter levelDb={audio.levelDb} gateDb={audio.gateDb} width={70} />
-    <span class="last-note num" class:shown={noteShown} aria-label={ai('detected note')} aria-live="off"
-      >{audio.lastNote ? midiName(audio.lastNote.midi) : ''}</span
-    >
-  {:else if audio.status === 'starting'}
-    <span class="dot" aria-hidden="true"></span><span class="muted">Starting audio…</span>
-  {:else if audio.status === 'error'}
-    <span class="dot err" aria-hidden="true"></span><span class="error">Audio error</span>
-  {:else if audio.released}
-    <span class="dot" aria-hidden="true"></span><span class="muted">Device released</span>
-  {:else}
-    <a class="button configure" href="#/settings">Configure Audio</a>
-  {/if}
-</div>
+{#if audio.status === 'error'}
+  <span class="audio-status failed error" title={audio.error}><span class="dot err" aria-hidden="true"></span>Audio error</span>
+{:else if !live && !currentInput()}
+  <a class="button audio-status" href="#/settings">{AUDIO_LABEL.configure}</a>
+{:else}
+  <button
+    class="audio-status"
+    class:live
+    title={live?.label}
+    aria-label={live ? 'Release input device' : undefined}
+    aria-disabled={audio.status === 'starting'}
+    onclick={press}
+  >
+    {#if live}
+      <span class="dot on" aria-hidden="true"></span>
+      <span class="level"><Meter levelDb={audio.levelDb} gateDb={audio.gateDb} width="100%" /></span>
+    {:else}
+      {audio.slowStart ? AUDIO_LABEL.starting : AUDIO_LABEL.start}
+    {/if}
+  </button>
+{/if}
 
 <style>
-  .status {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.85rem;
-    min-width: 0;
-    flex: 0 1 auto;
-    overflow: hidden;
-    /* Room for the release dot's hover ring, which overflow would clip. */
-    padding: 4px 0 4px 4px;
-  }
-  /* A lone button doesn't shrink (it would be cut off); the header wraps instead. */
-  .status:has(.configure) {
+  /* Sits beside the Guitar | Bass switch, and looks like it. */
+  .audio-status {
     flex: none;
-  }
-  .configure {
+    /* The same in every state: room for the longest label (Starting audio...). */
+    width: calc(17ch + 1.4rem);
     font-size: 0.85rem;
     padding: 0.3rem 0.7rem;
     white-space: nowrap;
   }
-  .label,
-  .detail {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
+  .live {
+    /* As tall as the buttons with text. */
+    min-height: calc(1.25em + 0.6rem);
+    /* The meter's empty part, which would otherwise be the button's own color. */
+    --surface-3: var(--bg-color);
   }
-  .label {
-    flex: 0 1 auto;
+  .level {
+    flex: 1;
   }
-  .last-note {
-    flex: none;
-    /* Room for the longest name (C#/Db4), so the meter stays put. */
-    width: 6ch;
-    font-weight: 600;
-    color: var(--text-color);
-    opacity: 0;
-    transition: opacity 0.8s;
-  }
-  .last-note.shown {
-    opacity: 1;
-    transition: none;
-  }
-  .detail {
-    flex: 0 2 auto;
+  .failed {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+    line-height: 1.25;
+    background: var(--sub-alt-color);
+    border-radius: var(--roundness);
   }
   .dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--ink-3);
     flex: none;
   }
   .dot.on {
     background: var(--good);
-  }
-  button.dot {
-    padding: 0;
-    border: none;
-    cursor: pointer;
-    position: relative;
-    outline-offset: 2px;
-    box-shadow: 0 0 0 4px transparent;
-    transition: box-shadow 0.12s;
-  }
-  /* Bigger hit area than the 8px dot itself. */
-  button.dot::before {
-    content: '';
-    position: absolute;
-    inset: -6px;
-  }
-  button.dot:hover,
-  button.dot:focus-visible {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 30%, transparent);
   }
   .dot.err {
     background: var(--bad);

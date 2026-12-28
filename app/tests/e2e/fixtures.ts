@@ -35,7 +35,7 @@ export async function userMenu(page: Page, item: string) {
 
 /** Settings, Practice: turn on the Custom box shape. */
 export async function enableCustomBoxes(page: Page) {
-  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
   await page
     .locator('.setting')
     .filter({ has: page.getByRole('heading', { name: 'Enable Custom Fretboard Box' }) })
@@ -99,7 +99,7 @@ export async function guitar() {
 
 /** Connect the helper's fake device and choose it as the input. */
 export async function useHelper(page: Page) {
-  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: /ASIO helper/ }).click();
   await page.getByLabel('Helper port').fill(String(HELPER_PORT));
   await page.getByRole('button', { name: /^(Connect|Reconnect)$/ }).click();

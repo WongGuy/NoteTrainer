@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { audio } from '../lib/audio/engine.svelte';
+  import { drillsHear } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { instrument, intervalSettings } from '../lib/settings.svelte';
   import { drill, endSession, loadHistory, session, setIntervals, startOrResume, type IntervalsResult } from '../lib/intervals.svelte';
@@ -56,7 +56,7 @@
   });
 
   $effect(() => {
-    if (audio.status !== 'running') session.suspend();
+    if (!drillsHear()) session.suspend();
   });
 
   $effect(() => {

@@ -21,7 +21,7 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
   await expect(page.getByText('Audio not set up.')).toBeVisible();
 
   // Bass gets its own input, under its own headings.
-  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(section(page, 'Bass Input')).toBeVisible();
   await useHelper(page);
   await expect(section(page, 'Bass Detection')).toBeVisible();
@@ -81,6 +81,6 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await expect(instrumentSwitch(page)).toHaveCount(0);
   await expect(box(page)).toHaveAccessibleName(/strings 1 to 4/);
-  await page.locator('nav').getByRole('link', { name: 'Settings' }).click();
+  await page.locator('header').getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(section(page, 'Input')).toBeVisible();
 });

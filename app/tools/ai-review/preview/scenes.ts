@@ -74,6 +74,12 @@ async function listen() {
   for (let i = 0; i < 100 && audio.status !== 'running'; i++) await wait(20);
 }
 
+const openTuner = () => engine().then((e) => e.setTunerMode(true));
+async function tune() {
+  await openTuner();
+  await listen();
+}
+
 const board = (patch: Partial<SyncedSettings['fretboard']>) => ({ fretboard: { ...DEFAULT_FRETBOARD, ...patch } });
 const VIEW = '.stats .pickers .seg';
 
@@ -226,10 +232,10 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
-  { id: 'tuner', label: 'Tuner', page: 'tuner', tuner: 12, act: listen },
-  { id: 'tuner-in-tune', label: 'Tuner, in tune', page: 'tuner', tuner: 1, act: listen },
-  { id: 'tuner-quiet', label: 'Tuner, no note', page: 'tuner', notes: false, act: listen },
-  { id: 'tuner-no-input', label: 'Tuner, no input', page: 'tuner', input: null },
+  { id: 'tuner', label: 'Tuner', page: 'fretboard', tuner: 12, act: tune },
+  { id: 'tuner-in-tune', label: 'Tuner, in tune', page: 'fretboard', tuner: 1, act: tune },
+  { id: 'tuner-quiet', label: 'Tuner, no note', page: 'fretboard', notes: false, act: tune },
+  { id: 'tuner-no-input', label: 'Tuner, no input', page: 'fretboard', input: null, act: openTuner },
 
   { id: 'settings', label: 'Settings', page: 'settings', input: 'browser' },
   { id: 'settings-live', label: 'Settings, audio on', page: 'settings', changed: true, act: listen },

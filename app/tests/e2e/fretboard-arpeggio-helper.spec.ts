@@ -67,7 +67,7 @@ test('on a freshly loaded page, audio waits for Start Audio, then stays on acros
   // Load the Fretboard page anew: audio stays off until the user starts it.
   await page.goto('/#/fretboard');
   await page.reload();
-  const startAudio = page.getByRole('button', { name: 'Start Audio' });
+  const startAudio = page.locator('main').getByRole('button', { name: 'Start Audio' });
   await expect(startAudio).toBeVisible();
   await page.waitForTimeout(500);
   await expect(startAudio).toBeVisible();

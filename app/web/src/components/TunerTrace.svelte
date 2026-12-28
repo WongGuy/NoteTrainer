@@ -11,7 +11,7 @@
 
   let { samples }: { samples: TraceSample[] } = $props();
 
-  const H = 180;
+  const H = 120;
   const PAD_L = 34;
   const PAD_R = 6;
   const PAD_Y = 8;

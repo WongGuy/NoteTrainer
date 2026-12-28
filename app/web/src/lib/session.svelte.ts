@@ -4,7 +4,7 @@
 // page is open, so playing on one page never answers the other's drill.
 
 import type { DrillEngine, NoteOutcome, QueueItem, Target } from './drill';
-import { audio, onDetector } from './audio/engine.svelte';
+import { audio, onDetector, setTunerMode } from './audio/engine.svelte';
 import type { DetectorEvent } from './audio/types';
 import { synced } from './settings.svelte';
 import { median } from '../../../shared/stats';
@@ -128,7 +128,9 @@ export class DrillSession {
     this.open = false;
   }
 
+  /** Starting or resuming a drill closes the tuner, which would keep its notes. */
   start() {
+    void setTunerMode(false);
     const e = this.engine;
     e.setSource(audio.info?.kind ?? 'browser');
     e.start(performance.now());
@@ -139,11 +141,12 @@ export class DrillSession {
 
   togglePause() {
     if (!this.view.started) return this.start();
+    if (this.engine.paused) void setTunerMode(false);
     this.engine.toggle(performance.now());
     this.refresh();
   }
 
-  /** Stop the clock (leaving the page, losing audio, end of a round). */
+  /** Stop the clock (leaving the page, losing audio, opening the tuner, end of a round). */
   suspend() {
     const e = this.engineRef;
     if (e && this.view.started && !e.paused) {

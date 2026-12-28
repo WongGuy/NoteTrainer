@@ -14,21 +14,25 @@
   import FretboardPage from './pages/FretboardPage.svelte';
   import Intervals from './pages/Intervals.svelte';
   import ChordTones from './pages/ChordTones.svelte';
-  import Tuner from './pages/Tuner.svelte';
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
   import InstrumentSwitch from './components/InstrumentSwitch.svelte';
+  import TunerToggle from './components/TunerToggle.svelte';
   import { PAGE_LABEL } from './lib/labels';
 
-  const ROUTES = ['fretboard', 'intervals', 'chord-tones', 'tuner', 'settings'] as const;
+  /** The drills, listed in the header; settings has its own icon there. */
+  const NAV = ['fretboard', 'intervals', 'chord-tones'] as const;
+  const ROUTES = [...NAV, 'settings'] as const;
   /** Pages reached from the user menu: stats, account settings, and sign in. */
   const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
   type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
-  const LABELS: Record<(typeof ROUTES)[number], string> = PAGE_LABEL;
   /** Old addresses that still work. */
   const ALIASES: Record<string, Route> = { practice: 'chord-tones', stats: 'account' };
   const isUserRoute = (r: Route) => (USER_ROUTES as readonly string[]).includes(r);
+
+  const GEAR =
+    'M13.9 2l.5 2.6a8 8 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a8 8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a8 8 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a8 8 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a8 8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a8 8 0 0 1 1.9-1.1l.5-2.6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 
   let route = $state<Route>(readRoute());
   /** Where to go back to after signing in. */
@@ -155,12 +159,24 @@
       <span class="logo-text">turtlepick</span>
     </a>
     <nav>
-      {#each ROUTES as r}
-        <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{LABELS[r]}</a>
+      {#each NAV as r}
+        <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{PAGE_LABEL[r]}</a>
       {/each}
     </nav>
-    <div class="audio"><AudioStatus /></div>
+    <AudioStatus />
     <InstrumentSwitch />
+    <a
+      class="icon-button"
+      class:active={route === 'settings'}
+      href="#/settings"
+      title={PAGE_LABEL.settings}
+      aria-label={PAGE_LABEL.settings}
+      aria-current={route === 'settings' ? 'page' : undefined}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={GEAR} /></svg>
+    </a>
+    <!-- Out here its window leaves the Start and Resume buttons in view. -->
+    <TunerToggle />
     {#if !account.checking}
       <div class="user-wrap" class:open={menuOpen} bind:this={menuEl}>
         <a
@@ -185,7 +201,7 @@
                 User Stats
               </a>
               <a class="menu-item" href="#/account-settings" class:active={route === 'account-settings'}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.9 2l.5 2.6a8 8 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a8 8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a8 8 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a8 8 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a8 8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a8 8 0 0 1 1.9-1.1l.5-2.6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={GEAR} /></svg>
                 Account Settings
               </a>
               <button class="menu-item" onclick={logout}>
@@ -217,8 +233,6 @@
           <Intervals />
         {:else if route === 'chord-tones'}
           <ChordTones />
-        {:else if route === 'tuner'}
-          <Tuner />
         {:else}
           <Settings />
         {/if}
@@ -237,7 +251,7 @@
   header {
     display: flex;
     align-items: center;
-    gap: 0.5rem 1.5rem;
+    gap: 0.5rem 0.75rem;
     white-space: nowrap;
     min-width: 0;
   }
@@ -266,11 +280,7 @@
   nav {
     display: flex;
     gap: 0.25rem;
-  }
-  /* The audio bar follows the nav; the switch and user button sit at the right. */
-  .audio {
-    display: flex;
-    min-width: 0;
+    /* The tools and the user button sit at the right. */
     margin-right: auto;
   }
   nav a,
@@ -373,6 +383,7 @@
   }
   @media (max-width: 900px) {
     header {
+      position: relative; /* the tuner's window hangs from it */
       flex-wrap: wrap;
     }
   }

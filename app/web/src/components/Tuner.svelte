@@ -1,9 +1,11 @@
 <script lang="ts">
+  // What the tuner's window shows (see TunerToggle.svelte, which opens it).
   import { onMount, untrack } from 'svelte';
-  import { audio, setTunerMode, startAudio } from '../lib/audio/engine.svelte';
+  import { audio, startAudio } from '../lib/audio/engine.svelte';
+  import { AUDIO_LABEL } from '../lib/labels';
   import { currentInput, synced } from '../lib/settings.svelte';
   import { pcName } from '../../../shared/theory';
-  import TunerTrace, { IN_TUNE_CENTS, type TraceSample } from '../components/TunerTrace.svelte';
+  import TunerTrace, { IN_TUNE_CENTS, type TraceSample } from './TunerTrace.svelte';
 
   // Smooth the cents needle a little; snap when the note changes.
   let shownCents = $state(0);
@@ -32,91 +34,89 @@
 
   let stale = $state(false);
   onMount(() => {
-    void setTunerMode(true);
     const t = setInterval(() => (stale = performance.now() - lastHeard > 1200), 200);
-    return () => {
-      clearInterval(t);
-      void setTunerMode(false);
-    };
+    return () => clearInterval(t);
   });
 
   let inTune = $derived(Math.abs(shownCents) < IN_TUNE_CENTS);
 </script>
 
-<div class="tuner panel">
+<div class="tuner">
   {#if audio.status !== 'running'}
     <div class="center">
       {#if currentInput()}
-        <button class="primary big" onclick={() => startAudio()} disabled={audio.status === 'starting'}>
-          <span class="start-label swap"
-            ><span class:off={audio.status === 'starting'}>Start Audio</span
-            ><span class:off={audio.status !== 'starting'}>Starting audio...</span></span
+        <button class="primary" onclick={() => audio.status !== 'starting' && startAudio()} aria-disabled={audio.status === 'starting'}>
+          <span class="swap"
+            ><span class:off={audio.status === 'starting'}>{AUDIO_LABEL.start}</span
+            ><span class:off={audio.status !== 'starting'}>{AUDIO_LABEL.starting}</span></span
           >
-          <span class="start-help blank" aria-hidden="true">&nbsp;</span>
         </button>
         {#if audio.status === 'error'}<p class="error">{audio.error}</p>{/if}
       {:else}
-        <p>Configure audio input in <a href="#/settings">Settings</a> first.</p>
+        <p>{AUDIO_LABEL.notSetUp}</p>
+        <a class="button primary" href="#/settings">{AUDIO_LABEL.configure}</a>
       {/if}
     </div>
   {:else}
     <div class="stack">
-    <div class="readout" class:stale>
-      <div class="pitch-name">
-        {shownNote == null ? '–' : pcName(shownNote)}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
+      <div class="readout" class:stale>
+        <div class="pitch-name">
+          {shownNote == null ? '–' : pcName(shownNote)}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
+        </div>
+        <div class="scale" aria-hidden="true">
+          {#each [-50, -25, 0, 25, 50] as c}
+            <span class="tick" class:zero={c === 0} style:left={`${50 + c}%`}><span>{c > 0 ? `+${c}` : c}</span></span>
+          {/each}
+          {#each [-IN_TUNE_CENTS, IN_TUNE_CENTS] as c}
+            <span class="tick in-tune" style:left={`${50 + c}%`}></span>
+          {/each}
+          <span class="needle" class:good={inTune} style:left={`${50 + Math.max(-50, Math.min(50, shownCents))}%`}></span>
+        </div>
+        <div class="cents num" role="status">
+          {#if shownNote != null}
+            {inTune ? '✓ In tune' : `${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`}
+            <span class="muted">· {audio.pitch && audio.pitch.freqHz > 0 ? audio.pitch.freqHz.toFixed(1) : '–'} Hz</span>
+          {:else}
+            <span class="muted">No note detected.</span>
+          {/if}
+        </div>
+        <p class="muted">{`A4 = ${synced.settings.a4Hz} Hz`}</p>
       </div>
-      <div class="scale" aria-hidden="true">
-        {#each [-50, -25, 0, 25, 50] as c}
-          <span class="tick" class:zero={c === 0} style:left={`${50 + c}%`}><span>{c > 0 ? `+${c}` : c}</span></span>
-        {/each}
-        {#each [-IN_TUNE_CENTS, IN_TUNE_CENTS] as c}
-          <span class="tick in-tune" style:left={`${50 + c}%`}></span>
-        {/each}
-        <span class="needle" class:good={inTune} style:left={`${50 + Math.max(-50, Math.min(50, shownCents))}%`}></span>
-      </div>
-      <div class="cents num" role="status">
-        {#if shownNote != null}
-          {inTune ? '✓ In tune' : `${shownCents > 0 ? '+' : ''}${shownCents.toFixed(0)} cents`}
-          <span class="muted">· {audio.pitch && audio.pitch.freqHz > 0 ? audio.pitch.freqHz.toFixed(1) : '–'} Hz</span>
-        {:else}
-          <span class="muted">No note detected.</span>
-        {/if}
-      </div>
-      <p class="muted">{`A4 = ${synced.settings.a4Hz} Hz`}</p>
-    </div>
-    <TunerTrace samples={trace} />
+      <TunerTrace samples={trace} />
     </div>
   {/if}
 </div>
 
 <style>
   .tuner {
-    min-height: 420px;
     display: grid;
     place-items: center;
   }
   .center {
+    display: grid;
+    justify-items: center;
+    gap: 0.8rem;
     text-align: center;
   }
   .stack {
-    width: min(640px, 100%);
+    width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 1rem;
   }
   .readout {
     width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1.5rem;
+    gap: 1rem;
     transition: opacity 0.3s;
   }
   .readout.stale {
     opacity: 0.45;
   }
   .pitch-name {
-    font-size: clamp(5rem, 14vw, 9rem);
+    font-size: 4.5rem;
     font-weight: 400;
     line-height: 1;
     letter-spacing: -0.04em;
@@ -170,7 +170,7 @@
     background: var(--good);
   }
   .cents {
-    font-size: 1.3rem;
+    font-size: 1rem;
     font-weight: 400;
     margin-top: 0.6rem;
   }

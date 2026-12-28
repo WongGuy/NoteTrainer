@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { audio } from '../lib/audio/engine.svelte';
+  import { drillsHear } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { drillSettings, instrument, synced } from '../lib/settings.svelte';
   import { INSTRUMENTS, stringNames } from '../../../shared/instruments';
@@ -81,7 +81,7 @@
   });
 
   $effect(() => {
-    if (audio.status !== 'running') board.suspend();
+    if (!drillsHear()) board.suspend();
   });
 
   $effect(() => {
