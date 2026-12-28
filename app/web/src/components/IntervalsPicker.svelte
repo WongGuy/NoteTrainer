@@ -7,7 +7,7 @@
   let { title, intervals, onChange }: { title: string; intervals: string[]; onChange: (intervals: string[]) => void } = $props();
 
   const PRESETS = Object.keys(INTERVAL_PRESETS) as IntervalPreset[];
-  const DEGREES = ['2', '3', '4', '5', '6', '7', '9', '11', '13'];
+  const DEGREES = ['2', '3', '4', '5', '6', '7', '8', '9', '11', '13'];
   const ROWS = ['#', '', 'b'];
   const cells = DRILL_INTERVALS.map((name) => {
     const degree = name.replace(/[#b]/, '');
@@ -39,7 +39,7 @@
 
 <style>
   .intervals {
-    grid-template-columns: repeat(9, 1fr);
+    grid-template-columns: repeat(10, 1fr);
     row-gap: 0.35rem;
   }
 </style>

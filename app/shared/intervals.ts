@@ -25,7 +25,7 @@ export type Shape = readonly [strings: number, frets: number];
 
 const THIRD_MINOR: readonly Shape[] = [[0, 3], [1, -2], [-1, -4], [-2, 1]];
 const SECOND: readonly Shape[] = [[0, 2], [1, -3], [-2, 0]];
-const FLAT_SECOND: readonly Shape[] = [[0, 1], [1, -4], [-2, -1]];
+const FLAT_SECOND: readonly Shape[] = [[0, 1], [1, -4], [2, 3], [-2, -1]];
 const FOURTH: readonly Shape[] = [[1, 0], [-1, -2], [-2, 3]];
 const TRITONE: readonly Shape[] = [[1, 1], [-1, -1]];
 const SIXTH: readonly Shape[] = [[1, 4], [2, -1], [0, -3], [-1, 2]];
@@ -46,7 +46,8 @@ export const SHAPES: Readonly<Record<string, readonly Shape[]>> = {
   b6: FLAT_SIXTH,
   '6': SIXTH,
   b7: [[2, 0], [0, -2], [-1, 3]],
-  '7': [[2, 1], [0, -1], [-1, 4]],
+  '7': [[2, 1], [0, -1], [-1, 4], [-2, -3]],
+  '8': [[2, 2], [-2, -2]],
   b9: FLAT_SECOND,
   '9': SECOND,
   '#9': THIRD_MINOR,
@@ -58,7 +59,7 @@ export const SHAPES: Readonly<Record<string, readonly Shape[]>> = {
 
 /** Every shape once, however many intervals are played as it (2 and 9), under its interval's plainest name. */
 export const ALL_SHAPES: readonly { strings: number; frets: number; name: string }[] = [
-  'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', 'b7', '7',
+  'b2', '2', 'b3', '3', '4', 'b5', '5', 'b6', '6', 'b7', '7', '8',
 ].flatMap((name) => SHAPES[name].map(([strings, frets]) => ({ strings, frets, name })));
 
 export const shapeKey = (strings: number, frets: number) => `${strings}:${frets}`;
@@ -81,9 +82,9 @@ export function intervalShape(
 
 /** The intervals the drill can ask. */
 export const DRILL_INTERVALS: readonly string[] = [
-  'b2', '2', '#2', 'b3', '3', '4', '#4', 'b5', '5', '#5', 'b6', '6', 'b7', '7', 'b9', '9', '#9', '11', '#11', 'b13', '13',
+  'b2', '2', '#2', 'b3', '3', '4', '#4', 'b5', '5', '#5', 'b6', '6', 'b7', '7', '8', 'b9', '9', '#9', '11', '#11', 'b13', '13',
 ];
-const FOUNDATIONAL = ['3', '5', '7', 'b3', 'b5', 'b7'];
+const FOUNDATIONAL = ['3', '5', '7', '8', 'b3', 'b5', 'b7'];
 const CORE = [...FOUNDATIONAL, '2', '9', '4', '11', '6', '13'];
 const inOrder = (list: readonly string[]) => DRILL_INTERVALS.filter((i) => list.includes(i));
 export const INTERVAL_PRESETS = {

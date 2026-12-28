@@ -112,8 +112,8 @@ describe('interval shapes over time', () => {
   }
 
   it('knows each shape once, at its own place around the root', () => {
-    expect(ALL_SHAPES).toHaveLength(36);
-    expect(new Set(ALL_SHAPES.map((x) => shapeKey(x.strings, x.frets))).size).toBe(36);
+    expect(ALL_SHAPES).toHaveLength(40);
+    expect(new Set(ALL_SHAPES.map((x) => shapeKey(x.strings, x.frets))).size).toBe(40);
     // Every shape an answer can have is one of them, across the G-B pair too.
     const known = new Map(ALL_SHAPES.map((x) => [shapeKey(x.strings, x.frets), x.name]));
     for (const { tuning } of Object.values(INSTRUMENTS))

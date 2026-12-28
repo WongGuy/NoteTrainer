@@ -91,7 +91,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     for (let i = 2; i <= 8; i++) {
       const t = await answer(page, g, i);
       expect([t.fret, t.label]).toEqual([5, '5']);
-      expect(['3', '5', '7', 'b3', 'b5', 'b7']).toContain(t.name);
+      expect(['3', '5', '7', '8', 'b3', 'b5', 'b7']).toContain(t.name);
     }
     await endSession(page);
     expect(await noteCounts(page)).toEqual({ right: 8, wrong: 0, outside: 1 });
@@ -142,7 +142,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     const steps = shapeSteps(answers, 'guitar', false, 'day', 'all', 0);
     await page.goto('/#/account');
     await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Intervals' }).click();
-    await expect(page.locator('[data-shape]')).toHaveCount(36);
+    await expect(page.locator('[data-shape]')).toHaveCount(40);
     await expect(page.locator('[data-shape].played')).toHaveCount(steps.length);
     // Selected and let go as on the Fretboard view: nothing at first, then by clicks on the map or away, or Escape.
     const played = page.locator('[data-shape].played').first();

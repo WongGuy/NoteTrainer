@@ -60,6 +60,10 @@ describe('shapes', () => {
   it('land where the diagrams show them', () => {
     // A 3 from D string, fret 7: same string 11, G 6, A 4, low E 9.
     expect(answers('3', { string: 4, fret: 7 }, STANDARD_TUNING).map((a) => [a.string, a.fret])).toEqual([[4, 11], [3, 6], [5, 4], [6, 9]]);
+    // Its octaves, and the b9 and 7 a fret past them.
+    expect(answers('8', { string: 4, fret: 7 }, STANDARD_TUNING).map((a) => [a.string, a.fret, a.midi - 57])).toEqual([[2, 10, 12], [6, 5, -12]]);
+    expect(answers('b9', { string: 4, fret: 7 }, STANDARD_TUNING)).toContainEqual({ string: 2, fret: 11, midi: 57 + 13 });
+    expect(answers('7', { string: 4, fret: 7 }, STANDARD_TUNING)).toContainEqual({ string: 6, fret: 4, midi: 57 - 13 });
     expect(answers('9', { string: 4, fret: 7 }, STANDARD_TUNING)).toEqual(answers('2', { string: 4, fret: 7 }, STANDARD_TUNING));
   });
 
@@ -102,9 +106,9 @@ describe('shapes', () => {
 
 describe('presets', () => {
   it('hold what was asked for', () => {
-    expect([...INTERVAL_PRESETS.foundational].sort()).toEqual(['3', '5', '7', 'b3', 'b5', 'b7'].sort());
-    expect([...INTERVAL_PRESETS.core].sort()).toEqual(['3', '5', '7', 'b3', 'b5', 'b7', '2', '9', '4', '11', '6', '13'].sort());
-    expect(INTERVAL_PRESETS.all).toHaveLength(21);
+    expect([...INTERVAL_PRESETS.foundational].sort()).toEqual(['3', '5', '7', '8', 'b3', 'b5', 'b7'].sort());
+    expect([...INTERVAL_PRESETS.core].sort()).toEqual(['3', '5', '7', '8', 'b3', 'b5', 'b7', '2', '9', '4', '11', '6', '13'].sort());
+    expect(INTERVAL_PRESETS.all).toHaveLength(22);
   });
 });
 
@@ -205,8 +209,8 @@ describe('the bag', () => {
     for (const tuning of [STANDARD_TUNING, BASS_TUNING])
       for (let seed = 1; seed < 50; seed++) {
         const counts = tally(shapeBag(askable(DRILL_INTERVALS, ANYWHERE, tuning), [], seeded(seed)).map(keyOf));
-        expect(counts.size).toBe(36);
-        for (const n of counts.values()) expect(n).toBe(perShape(36));
+        expect(counts.size).toBe(40);
+        for (const n of counts.values()) expect(n).toBe(perShape(40));
       }
   });
 

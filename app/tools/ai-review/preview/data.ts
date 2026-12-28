@@ -71,7 +71,7 @@ export function history(days = 8): AttemptRecord[] {
     // Mostly the first intervals, so later shapes have few tries or none.
     for (let i = 0; i < 90; i++) {
       const roots: RootChoice = { by: 'fret', frets: [5, 6, 7, 8] };
-      const asks = askable([DRILL_INTERVALS[Math.floor(r() ** 2 * 14)]], roots, STANDARD_TUNING);
+      const asks = askable([DRILL_INTERVALS[Math.floor(r() ** 2 * 15)]], roots, STANDARD_TUNING);
       const p = drawPrompt(asks[Math.floor(r() * asks.length)], roots, STANDARD_TUNING, null, r);
       add(
         {
