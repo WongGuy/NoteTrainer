@@ -5,17 +5,18 @@
   // map and in the chart. On opening (and on changing the range or instrument) the
   // map runs quickly through the range, day by day or session by session, up to now.
   // With `split` on, a shape asked as several intervals (#4, b5 and #11) has stats for each.
+  import { untrack } from 'svelte';
   import { ai } from '../../../shared/ai';
   import { ALL_SHAPES, DRILL_INTERVALS, askKey, shapeKey } from '../../../shared/intervals';
-  import { shapeStepsFromRecords } from '../../../shared/stats';
-  import type { ColorBy, ShapeStep, ShapeStepsResponse, StatsRange, TallyBy } from '../../../shared/types';
+  import { shapeSteps } from '../../../shared/stats';
+  import type { Answer } from '../../../shared/answers';
+  import type { ColorBy, ShapeStep, StatsRange, TallyBy } from '../../../shared/types';
   import { account } from '../lib/account.svelte';
-  import { api } from '../lib/api';
+  import { loadAnswers } from '../lib/answers';
   import { acc, npm } from '../lib/heat';
   import { bucketOf, tallyWhen } from '../lib/fretTrend';
   import { PAGE_LABEL } from '../lib/labels';
   import { instrument } from '../lib/settings.svelte';
-  import { flush, guestAttempts } from '../lib/sync';
   import { Replay } from '../lib/replay.svelte';
   import { trendSlots } from '../lib/trendPlot';
   import HeatLegend from './HeatLegend.svelte';
@@ -43,7 +44,10 @@
     accuracy: ai('Accuracy (last 30 per shape)'),
   };
 
-  let steps = $state.raw<ShapeStep[]>([]);
+  /** Every intervals answer on this instrument: all the view's stats come from these. */
+  let answers = $state.raw<Answer[]>([]);
+  let inst = $derived(instrument());
+  let steps = $derived(shapeSteps(answers, inst, split, by, range, new Date().getTimezoneOffset()));
   let error = $state('');
 
   /** Each day or session with answers, oldest first, and its place in that order. */
@@ -89,28 +93,26 @@
   /** The day being shown, for the run through. */
   let day = $derived(steps.filter((s) => order.get(bucketOf(s))! <= at).at(-1)?.day);
 
-  async function load(who: string | null, inst: ReturnType<typeof instrument>, apart: boolean, r: StatsRange, b: TallyBy, current: () => boolean) {
-    const tz = new Date().getTimezoneOffset();
+  async function load(i: typeof inst, current: () => boolean) {
     error = '';
     try {
-      let got: ShapeStep[];
-      if (who) {
-        await flush(); // include this session's answers
-        const q = `instrument=${inst}&range=${r}&by=${b}&tz=${tz}${apart ? '&names=1' : ''}`;
-        got = (await api<ShapeStepsResponse>('GET', `/api/intervals/steps?${q}`)).steps;
-      } else got = shapeStepsFromRecords(guestAttempts(), inst, apart, b, r, tz);
-      if (!current()) return;
-      steps = got;
-      replay.start(slots.length);
+      const got = await loadAnswers('intervals', i);
+      if (current()) answers = got;
     } catch (e) {
       if (current()) error = (e as Error).message;
     }
   }
   $effect(() => {
-    if (account.checking) return;
+    void account.user;
+    if (account.checking || account.offline) return;
     let live = true;
-    void load(account.user, instrument(), split, range, by, () => live);
+    const i = inst;
+    untrack(() => void load(i, () => live));
     return () => (live = false);
+  });
+  $effect(() => {
+    void steps;
+    untrack(() => replay.start(slots.length));
   });
 
   /** The shape under the pointer on the map, and the one whose line is under it in the chart. */
@@ -188,7 +190,7 @@
     </TrendLines>
   </section>
 {/if}
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if error && !account.offline}<p class="error" role="alert">{error}</p>{/if}
 
 <style>
   .intervals {

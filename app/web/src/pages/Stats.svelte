@@ -11,8 +11,9 @@
   import { ai } from '../../../shared/ai';
   import { api } from '../lib/api';
   import { flush, guestAttempts } from '../lib/sync';
-  import { fretStepsFromRecords, fretTalliesFromRecords, rangeStart, statsFromRecords } from '../../../shared/stats';
+  import { fretSteps, fretTallies, statsFromRecords } from '../../../shared/stats';
   import { account } from '../lib/account.svelte';
+  import { loadAnswers } from '../lib/answers';
   import TrendChart from '../components/TrendChart.svelte';
   import Fretboard from '../components/Fretboard.svelte';
   import FretTrendChart from '../components/FretTrendChart.svelte';
@@ -22,15 +23,14 @@
   import { latestBoxStats } from '../lib/fretTrend';
   import { Replay } from '../lib/replay.svelte';
   import { drillSettings, instrument, synced } from '../lib/settings.svelte';
-  import { fret, loadHistory, setFretboard, sizesPlayed, statsForSize } from '../lib/fretboard.svelte';
+  import { setFretboard } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
-  import { INSTRUMENTS } from '../../../shared/instruments';
+  import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
   import { COLOR_BY } from '../../../shared/types';
   import { boxKey, boxSize, cellKey, fretsToShow, inBox, spelledKey, type CellStats, type FretBox } from '../../../shared/fretboard';
+  import type { Answer } from '../../../shared/answers';
   import type {
     FretStep,
-    FretStepsResponse,
-    FretTalliesResponse,
     StatsGroup,
     StatsRange,
     StatsResponse,
@@ -54,7 +54,7 @@
   let error = $state('');
   let loading = $state(false);
 
-  async function load() {
+  async function loadChords() {
     const inst = instrument();
     if (!account.user) {
       // Guest: this browser session's answers, same math as the server.
@@ -87,12 +87,16 @@
     void range;
     void account.user;
     void instrument();
-    if (shown.view === 'chords' && !account.checking) void load();
+    if (shown.view === 'chords' && !account.checking && !account.offline) void loadChords();
   });
 
-  let trend = $state.raw<FretTalliesResponse>({ tallies: [], before: [] });
+  /** Every fretboard answer on this instrument: all the view's stats come from these. Null while loading. */
+  let answers = $state.raw<Answer[] | null>(null);
+  let answersError = $state('');
+  const tz = new Date().getTimezoneOffset();
   /** A point per session for a day or a week, per day for longer. */
   let by = $derived<TallyBy>(range === 'today' || range === '7d' ? 'session' : 'day');
+  let trend = $derived(fretTallies(answers ?? [], inst, by, range, tz));
   const PRESETS = ['12x1', '4x3'] as const;
   let customOn = $derived(synced.settings.customBoxes ?? false);
   let size = $derived.by(() => {
@@ -102,8 +106,7 @@
   let isCustom = $derived(!(PRESETS as readonly string[]).includes(size));
   /** Every other box size ever played, smallest first. */
   let customSizes = $derived.by(() => {
-    void fret.version;
-    const all = new Set([...sizesPlayed(), ...trend.tallies.flatMap((d) => (d.size ? [d.size] : []))]);
+    const all = new Set((answers ?? []).flatMap((a) => (a.box ? [boxSize(a.box)] : [])));
     const dims = (s: string) => s.split('x').map(Number);
     return [...all]
       .filter((s) => !(PRESETS as readonly string[]).includes(s))
@@ -113,56 +116,42 @@
         return af * as - bf * bs || af - bf;
       });
   });
-  let heat = $derived.by(() => {
-    void fret.version;
-    return statsForSize(size, rangeStart(range, Date.now(), new Date().getTimezoneOffset()));
-  });
   let sizedTallies = $derived(trend.tallies.filter((d) => d.size === size));
   let sizedBefore = $derived(trend.before.filter((d) => d.size === size));
 
   // The board, on opening (and on changing the range, box shape or instrument),
   // runs through the range up to now, as the Intervals view does.
-  /** Null while loading; empty if there are none (or they couldn't be loaded): the board shows `heat` then. */
-  let steps = $state.raw<FretStep[] | null>(null);
+  /** Each square at the end of each day or session, under each name it was asked as too. Null while loading. */
+  let steps = $derived(answers && fretSteps(answers, inst, size, true, by, range, tz));
   const stepBucket = (s: FretStep) => s.session ?? s.day;
   /** Each day or session with answers, oldest first, as its place in that order. */
   let stepOrder = $derived(new Map([...new Set((steps ?? []).map(stepBucket))].map((b, i) => [b, i])));
   const replay = new Replay();
   $effect(() => () => replay.stop());
   let stepsShown = $derived((steps ?? []).filter((s) => stepOrder.get(stepBucket(s))! <= replay.at));
-  let board = $derived.by((): typeof heat => {
-    if (steps && !steps.length) return heat;
+  /** Every square as steps left it, and each of its names. */
+  function squares(list: FretStep[]) {
     const cells: Record<string, CellStats> = {};
     const spelled: Record<string, CellStats> = {};
     // Oldest first, so each square is left as it stood last.
-    for (const s of stepsShown) {
+    for (const s of list) {
       if (s.name == null) cells[cellKey(s.string, s.fret)] = s;
       else spelled[spelledKey(s.string, s.fret, s.name)] = s;
     }
     return { cells, spelled };
-  });
+  }
+  let board = $derived(squares(stepsShown));
   let replayDay = $derived(replay.running ? stepsShown.at(-1)?.day.split('-').slice(1).map(Number).join('/') : undefined);
 
-  async function loadSteps(who: string | null, inst: string, sz: string, names: boolean, r: StatsRange, b: TallyBy, current: () => boolean) {
-    const tz = new Date().getTimezoneOffset();
-    replay.stop();
-    steps = null;
-    let got: FretStep[] = [];
-    try {
-      if (who) {
-        await flush(); // include this session's answers
-        const q = `instrument=${inst}&size=${sz}&range=${r}&by=${b}&tz=${tz}${names ? '&names=1' : ''}`;
-        got = (await api<FretStepsResponse>('GET', `/api/fretboard/steps?${q}`)).steps;
-      } else got = fretStepsFromRecords(guestAttempts(), inst, sz, names, b, r, tz);
-    } catch {
-      // The board shows as it stands now, without the run up to it.
-    }
-    if (!current()) return;
-    steps = got;
-    replay.start(stepOrder.size);
-  }
+  $effect(() => {
+    void steps;
+    untrack(() => {
+      replay.stop();
+      if (steps) replay.start(stepOrder.size);
+    });
+  });
 
-  let boardFrets = $derived(fretsToShow(heat.cells));
+  let boardFrets = $derived(fretsToShow(squares(steps ?? []).cells));
   /** Every box of the shown size played in the range: a line each in the chart. */
   let playedBoxes = $derived([...new Map(sizedTallies.flatMap((d) => (d.box ? [[boxKey(d.box), d.box]] : []))).values()]);
 
@@ -220,45 +209,23 @@
     (e.currentTarget as HTMLElement).blur();
   }
 
-  let talliesError = $state('');
-
-  /** Each square's tries per day or session in the range, for the charts under the board. */
-  async function loadTallies() {
-    const inst = instrument();
-    const tz = new Date().getTimezoneOffset();
-    const [r, b] = [range, by];
-    if (!account.user) {
-      trend = fretTalliesFromRecords(guestAttempts(), inst, b, r, tz);
-      return;
-    }
-    talliesError = '';
+  async function load(inst: InstrumentId, current: () => boolean) {
+    answers = null;
+    answersError = '';
     try {
-      await flush(); // include this session's answers
-      const res = await api<FretTalliesResponse>('GET', `/api/fretboard/tallies?instrument=${inst}&range=${r}&by=${b}&tz=${tz}`);
-      if (range === r && instrument() === inst) trend = res;
+      const got = await loadAnswers('fretboard', inst);
+      if (current()) answers = got;
     } catch (e) {
-      talliesError = (e as Error).message;
+      if (current()) answersError = (e as Error).message;
     }
   }
 
   $effect(() => {
     void account.user;
-    void instrument();
-    if (shown.view === 'fretboard' && !account.checking) void loadHistory();
-  });
-
-  $effect(() => {
-    void account.user;
-    void instrument();
-    void range;
-    if (shown.view === 'fretboard' && !account.checking) void loadTallies();
-  });
-
-  $effect(() => {
-    if (shown.view !== 'fretboard' || account.checking) return;
+    if (shown.view !== 'fretboard' || account.checking || account.offline) return;
     let live = true;
-    const [who, i, sz, names, r, b] = [account.user, instrument(), size, cfg.splitSpellings ?? false, range, by] as const;
-    untrack(() => void loadSteps(who, i, sz, names, r, b, () => live));
+    const i = inst;
+    untrack(() => void load(i, () => live));
     return () => (live = false);
   });
 
@@ -317,10 +284,10 @@
       </span>
     </span>
     {#if shown.view === 'chords'}
-      {#if loading || error}
+      {#if loading || (error && !account.offline)}
         <span class="filters">
           {#if loading}<span class="muted">Loading…</span>{/if}
-          {#if error}<span class="error">{error}</span>{/if}
+          {#if error && !account.offline}<span class="error">{error}</span>{/if}
         </span>
       {/if}
     {:else}
@@ -380,9 +347,8 @@
         {boxTip}
         boxHovered={!pinned && !hoverCell && !!chartHover}
       />
-      {#if fret.loadError}<p class="error" role="alert">{fret.loadError}</p>{/if}
     </section>
-    {#if sizedTallies.length || talliesError}
+    {#if sizedTallies.length || (answersError && !account.offline)}
       <section class="panel">
         <FretTrendChart
           tallies={sizedTallies}
@@ -396,7 +362,7 @@
           onHover={(b) => (chartHover = b)}
           onHoverSquare={(c) => (chartSquare = c)}
         />
-        {#if talliesError}<p class="error" role="alert">{talliesError}</p>{/if}
+        {#if answersError && !account.offline}<p class="error" role="alert">{answersError}</p>{/if}
       </section>
     {/if}
     {#if sizedTallies.length}

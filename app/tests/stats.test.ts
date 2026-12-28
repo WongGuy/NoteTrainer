@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { INSTRUMENTS, type InstrumentId } from '../shared/instruments';
 import {
@@ -11,14 +9,13 @@ import {
   drawPrompt,
   intervalGroup,
   intervalShape,
-  latestPerAsk,
   shapeKey,
   type Prompt,
   type RootChoice,
 } from '../shared/intervals';
-import { computeStats, rangeStart, rowFromRecord, shapeStepsFromRecords, shapeTry, statsFromRecords } from '../shared/stats';
-import type { AttemptRecord, ShapeStep } from '../shared/types';
-import { shapeStepsSql, shapeTriesSql } from '../worker/shapeSteps';
+import { computeStats, rowFromRecord, shapeSteps, shapeTry, statsFromRecords } from '../shared/stats';
+import type { AttemptRecord } from '../shared/types';
+import { stored } from './db';
 
 const NOW = Date.UTC(2026, 11, 13, 18, 0, 0);
 const HOUR = 3_600_000;
@@ -131,12 +128,12 @@ describe('interval shapes over time', () => {
 
   it('counts the newest 30 tries of a shape as of each day, and leaves Learn out', () => {
     const records = answered('guitar');
-    const steps = shapeStepsFromRecords(records, 'guitar', false, 'day', 'all', tz, NOW);
+    const steps = shapeSteps(records, 'guitar', false, 'day', 'all', tz, NOW);
     expect(steps.map((x) => x.at)).toEqual([...steps.map((x) => x.at)].sort((a, b) => a - b));
     const newest = new Map(steps.map((x) => [shapeKey(x.strings, x.frets), x]));
     expect([...newest.values()].reduce((n, x) => n + x.total, 0)).toBe(records.filter((a) => a.mode === 'intervals').length);
     for (const x of steps) expect(x.n).toBe(Math.min(30, x.total));
-    expect(shapeStepsFromRecords(records, 'bass', false, 'day', 'all', tz, NOW)).toEqual([]);
+    expect(shapeSteps(records, 'bass', false, 'day', 'all', tz, NOW)).toEqual([]);
   });
 
   it('counts each name a shape was asked as apart when asked to', () => {
@@ -147,44 +144,22 @@ describe('interval shapes over time', () => {
       rec(NOW - 1 * HOUR, 'D', '#4', 2000, at),
     ];
     const steps = (names: boolean) =>
-      shapeStepsFromRecords(records, 'guitar', names, 'day', 'all', 0, NOW).map((x) => [x.name, x.strings, x.frets, x.total, x.meanMs, x.errorRate]);
+      shapeSteps(records, 'guitar', names, 'day', 'all', 0, NOW).map((x) => [x.name, x.strings, x.frets, x.total, x.meanMs, x.errorRate]);
     expect(steps(false)).toEqual([[null, 1, 1, 3, 2000, 1 / 3]]);
     expect(steps(true)).toEqual([['b5', 1, 1, 1, 3000, 1], ['#4', 1, 1, 2, 1500, 0]]);
   });
 
-  it("matches the Worker's query", () => {
-    const migrations = new URL('../worker/migrations/', import.meta.url);
+  it('is the same from answers read back from the database, without those from Learn', () => {
     for (const instrument of ['guitar', 'bass'] as const) {
-      const db = new DatabaseSync(':memory:');
-      for (const f of readdirSync(migrations).sort()) db.exec(readFileSync(new URL(f, migrations), 'utf8'));
-      db.exec('PRAGMA foreign_keys = OFF');
       const records = answered(instrument);
-      const add = db.prepare(
-        `INSERT INTO attempts (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count,
-           source, mode, midi, string_no, fret, root_string, root_fret, instrument)
-         VALUES (1, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, 'helper', ?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const a of records)
-        add.run(a.id, a.segmentId, a.at, a.root, a.interval, a.responseMs, +a.interrupted, JSON.stringify(a.wrong), a.wrong.length, a.mode!, a.midi!, a.string!, a.fret!, a.rootString!, a.rootFret!, instrument);
-      const tries = db.prepare(shapeTriesSql(instrument)).all(1, instrument).map((r) => ({
-        interval: r.interval, strings: r.strings, frets: r.frets, at: r.at, ms: r.response_ms, interrupted: !!r.interrupted, wrong: r.wrong_count,
-      }));
-      const newest = latestPerAsk(records.filter((a) => a.mode === 'intervals').map((a) => shapeTry(a)!));
-      expect(tries.length).toBeGreaterThan(200);
-      expect(tries.sort((a, b) => Number(b.at) - Number(a.at))).toEqual(newest);
+      const answers = stored(records, 'intervals', instrument);
+      expect(answers).toHaveLength(records.filter((a) => a.mode === 'intervals').length);
+      expect(answers.map(shapeTry)).toEqual(records.filter((a) => a.mode === 'intervals').map(shapeTry));
       for (const [by, names] of [['day', false], ['session', false], ['day', true], ['session', true]] as const)
         for (const range of ['7d', 'all'] as const) {
-          const rows = db.prepare(shapeStepsSql(instrument, names, by, tz)).all(1, instrument, rangeStart(range, NOW, tz)) as unknown as ShapeStep[];
-          const page = shapeStepsFromRecords(records, instrument, names, by, range, tz, NOW);
-          expect(rows.length).toBeGreaterThan(20);
-          expect(rows).toHaveLength(page.length);
-          rows.forEach((row, i) => {
-            const { meanMs, errorRate, ...rest } = page[i];
-            expect({ ...row, meanMs: 0, errorRate: 0 }).toEqual({ ...rest, meanMs: 0, errorRate: 0 });
-            if (meanMs == null) expect(row.meanMs).toBeNull();
-            else expect(row.meanMs).toBeCloseTo(meanMs, 6);
-            expect(row.errorRate).toBeCloseTo(errorRate, 9);
-          });
+          const steps = shapeSteps(answers, instrument, names, by, range, tz, NOW);
+          expect(steps.length).toBeGreaterThan(20);
+          expect(steps).toEqual(shapeSteps(records, instrument, names, by, range, tz, NOW));
         }
     }
   });

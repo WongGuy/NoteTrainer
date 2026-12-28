@@ -1,7 +1,8 @@
 // Outbox for practice records: saved locally first, then sent to the server in
 // batches. Records have client-made ids, so re-sending after a failure is harmless.
 
-import { api, ApiError } from './api';
+import { account } from './account.svelte';
+import { api, ApiError, noAnswer } from './api';
 import type { AttemptRecord, DrillMode, SegmentRecord } from '../../../shared/types';
 import type { InstrumentId } from '../../../shared/instruments';
 
@@ -13,7 +14,7 @@ interface Outbox {
 const BATCH = 150;
 let user = '';
 let timer: ReturnType<typeof setInterval> | null = null;
-let flushing = false;
+let flushing: Promise<void> | null = null;
 
 const key = () => `nt.outbox.${user}`;
 
@@ -51,13 +52,21 @@ export function pendingCount(): number {
   return o.segments.length + o.attempts.length;
 }
 
-export async function flush(keepalive = false): Promise<void> {
-  if (flushing || !user) return;
-  flushing = true;
+/**
+ * Send what is waiting (a call while it is being sent waits for that). If the
+ * server doesn't answer, `account.offline` holds everything back until `retry`
+ * (see App.svelte) gets through.
+ */
+export function flush({ keepalive = false, retry = false } = {}): Promise<void> {
+  if (!user || (account.offline && !retry)) return Promise.resolve();
+  return (flushing ??= send(keepalive).finally(() => (flushing = null)));
+}
+
+async function send(keepalive: boolean): Promise<void> {
   try {
     for (;;) {
       const o = read();
-      if (!o.segments.length && !o.attempts.length) return;
+      if (!o.segments.length && !o.attempts.length) break;
       const segments = o.segments.slice(0, BATCH);
       const attempts = o.attempts.slice(0, BATCH - segments.length);
       await api('POST', '/api/sync', { segments, attempts }, keepalive);
@@ -69,13 +78,13 @@ export async function flush(keepalive = false): Promise<void> {
         segments: now.segments.filter((s) => !sentS.has(s.id)),
         attempts: now.attempts.filter((a) => !sentA.has(a.id)),
       });
-      if (keepalive) return;
+      if (keepalive) break;
     }
+    account.offline = false;
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
     // Offline or signed out: keep the records and try again later.
-  } finally {
-    flushing = false;
+    account.offline = noAnswer(e);
   }
 }
 
@@ -84,8 +93,7 @@ export function startSync(username: string) {
   user = username;
   if (!timer) {
     timer = setInterval(() => void flush(), 5000);
-    addEventListener('pagehide', () => void flush(true));
-    addEventListener('online', () => void flush());
+    addEventListener('pagehide', () => void flush({ keepalive: true }));
   }
   void flush();
 }

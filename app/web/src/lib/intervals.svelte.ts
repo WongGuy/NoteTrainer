@@ -8,10 +8,10 @@ import { DrillEngine, arrangeNoRepeats, type QueueItem } from './drill';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
-import { api } from './api';
+import { loadAnswers } from './answers';
 import { GRACE_MS, noteGoal, roundMs } from './fretboard.svelte';
 import { instrument, intervalSettings, updateInstrument } from './settings.svelte';
-import { flush, guestAttempts, queueAttempt, queueSegment } from './sync';
+import { queueAttempt, queueSegment } from './sync';
 import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
 import { summarizeRound, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import {
@@ -28,7 +28,8 @@ import {
 } from '../../../shared/intervals';
 import { shapeTry } from '../../../shared/stats';
 import { ROOTS, mod12, pitchClass } from '../../../shared/theory';
-import { askedFrets, askedRoots, isOpenEnded, roundLimit, type AttemptRecord, type DrillConfig, type IntervalsConfig, type IntervalsHistory, type RoundLimit } from '../../../shared/types';
+import { askedFrets, askedRoots, isOpenEnded, roundLimit, type DrillConfig, type IntervalsConfig, type RoundLimit } from '../../../shared/types';
+import type { Answer } from '../../../shared/answers';
 
 export type IntervalsResult = RoundSummary & {
   limit: RoundLimit;
@@ -83,7 +84,7 @@ function drawItem(): Omit<QueueItem, 'id'> {
   return { root: last.root, tones: [last.interval], at: { from: last.from, answer: last.answer } };
 }
 
-const toTries = (list: readonly AttemptRecord[]): ShapeTry[] => list.flatMap((a) => shapeTry(a) ?? []);
+const toTries = (list: readonly Answer[]): ShapeTry[] => list.flatMap((a) => shapeTry(a) ?? []);
 
 export const session = new DrillSession(
   () =>
@@ -210,17 +211,12 @@ export async function loadHistory() {
   }
   loadedFor = key;
   drill.loadError = '';
-  if (!who) {
-    tries = latestPerAsk(toTries(guestAttempts().filter((a) => a.mode === 'intervals' && (a.instrument ?? 'guitar') === inst)));
-    return;
-  }
   try {
-    await flush(); // include answers still waiting to be sent
-    const res = await api<IntervalsHistory>('GET', `/api/intervals?instrument=${inst}`);
+    const got = toTries(await loadAnswers('intervals', inst));
     if (account.user !== who || instrument() !== inst) return;
     // Keep answers made while the request was out.
-    const seen = new Set(res.tries.map((t) => t.at));
-    tries = latestPerAsk([...res.tries, ...tries.filter((t) => !seen.has(t.at))]);
+    const seen = new Set(got.map((t) => t.at));
+    tries = latestPerAsk([...got, ...tries.filter((t) => !seen.has(t.at))]);
   } catch (e) {
     if (account.user === who && instrument() === inst) {
       loadedFor = undefined;
@@ -242,8 +238,7 @@ function clear() {
 /** Signed in or out: the stats and rounds belong to the new account (or to no one). */
 export function intervalsAccountChanged() {
   clear();
-  loadedFor = undefined;
-  void loadHistory();
+  loadedFor = undefined; // the drill's page loads the new account's
 }
 
 /** The instrument changed: its own stats and rounds. */

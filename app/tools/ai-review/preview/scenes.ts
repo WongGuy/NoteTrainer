@@ -441,6 +441,7 @@ export const SCENES: Scene[] = [
 
   { id: 'login', label: 'Sign in', page: 'login' },
   { id: 'login-mismatch', label: "Sign in, passwords don't match", page: 'login', act: () => register('password2') },
+  { id: 'offline', label: 'Fretboard, server not answering', page: 'fretboard', user: true, api: { 'GET /api/me': { status: 500, body: {} } } },
   { id: 'account-settings', label: 'Account Settings', page: 'account-settings', user: true },
   { id: 'account-one-instrument', label: 'Account Settings, one instrument', page: 'account-settings', user: true, synced: { instruments: ['guitar'] } },
   {
@@ -498,16 +499,16 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
   { id: 'error-register', label: 'Register, refused', page: 'login', at: 'POST /api/register', act: () => register('password1') },
   { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
   { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 2) },
-  { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/intervals' },
+  { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/answers' },
   {
     id: 'error-interval-steps',
     label: 'Stats, Intervals failed',
     page: 'account',
     user: true,
-    at: 'GET /api/intervals/steps',
+    at: 'GET /api/answers',
     act: () => click(`${VIEW} button`, 1),
   },
-  { id: 'error-tallies', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/fretboard/tallies' },
+  { id: 'error-tallies', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/answers' },
 ];
 
 /** The error scene for a text no other scene has, by the code it comes from. */

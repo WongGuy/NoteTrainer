@@ -1,0 +1,45 @@
+// An account's answers in one drill, as GET /api/answers sends them. The page works
+// out every stat from these itself (stats.ts), as it does for a guest: the same in
+// SQL reads each answer many times over, and D1 counts every row read.
+
+import type { InstrumentId } from './instruments';
+import type { AttemptRecord } from './types';
+
+/** The drills whose stats the page works out itself. */
+export const ANSWER_MODES = ['fretboard', 'intervals'] as const;
+export type AnswerMode = (typeof ANSWER_MODES)[number];
+
+/** What an answer's stats are worked out from. */
+export type Answer = Pick<
+  AttemptRecord,
+  | 'segmentId' | 'at' | 'root' | 'interval' | 'responseMs' | 'interrupted' | 'wrong'
+  | 'mode' | 'instrument' | 'string' | 'fret' | 'box' | 'rootString' | 'rootFret'
+>;
+
+/** One answer: at, session, response ms, interrupted, wrong notes, then its box (null: saved without one), or its interval and root's square. */
+type Common = [at: number, session: string, ms: number, interrupted: number, wrong: number[]];
+type FretRow = [...Common, loString: number | null, hiString: number, loFret: number, hiFret: number];
+type IntervalRow = [...Common, interval: string, rootString: number | null, rootFret: number | null];
+
+export interface AnswersResponse {
+  /** By the square played and the root's name. */
+  groups: [string: number, fret: number, root: string, rows: (FretRow | IntervalRow)[]][];
+}
+
+/** The answers in a response, oldest first. */
+export function readAnswers({ groups }: AnswersResponse, mode: AnswerMode, instrument: InstrumentId): Answer[] {
+  return groups
+    .flatMap(([string, fret, root, rows]) =>
+      rows.map((row): Answer => {
+        const [at, segmentId, responseMs, interrupted, wrong] = row;
+        const answer = { at, segmentId, responseMs, interrupted: !!interrupted, wrong, mode, instrument, root, string, fret };
+        if (mode === 'fretboard') {
+          const [, , , , , loString, hiString, loFret, hiFret] = row as FretRow;
+          return { ...answer, interval: '1', ...(loString != null && { box: { loString, hiString, loFret, hiFret } }) };
+        }
+        const [, , , , , interval, rootString, rootFret] = row as IntervalRow;
+        return { ...answer, interval, ...(rootString != null && rootFret != null && { rootString, rootFret }) };
+      }),
+    )
+    .sort((a, b) => a.at - b.at);
+}

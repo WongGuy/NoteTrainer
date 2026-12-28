@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { REACH } from '../../shared/intervals';
 import { INSTRUMENTS, type InstrumentId } from '../../shared/instruments';
 import { interval, mod12 } from '../../shared/theory';
-import { guitar, noteCounts, register, stat, useHelper } from './fixtures';
+import { shapeSteps } from '../../shared/stats';
+import { guitar, noteCounts, register, savedAnswers, stat, useHelper } from './fixtures';
 
 type Guitar = Awaited<ReturnType<typeof guitar>>;
 
@@ -106,16 +107,8 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     await expect(stat(page, 'notes')).toHaveText('6/0/0');
 
     // The answers and choices are on the server.
-    const saved = await page.evaluate(async () => {
-      for (let i = 0; i < 40; i++) {
-        const { tries } = (await (await fetch('/api/intervals?instrument=guitar')).json()) as { tries: { wrong: number }[] };
-        if (tries.length >= 14) return tries.map((t) => t.wrong);
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      return null;
-    });
-    expect(saved).toHaveLength(14);
-    expect(saved!.reduce((s, n) => s + n, 0)).toBe(1);
+    await expect.poll(async () => (await savedAnswers(page, 'intervals')).length, { timeout: 15_000 }).toBe(14);
+    expect((await savedAnswers(page, 'intervals')).reduce((n, a) => n + a.wrong.length, 0)).toBe(1);
 
     // Learn: on the neck, one prompt at a time, its answer showing from the start. It is saved, but apart from the rest.
     await page.getByRole('group', { name: 'Session ends by' }).getByRole('button').first().click();
@@ -142,21 +135,11 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     await expect(page.locator('.results .sub').first()).toHaveText('learn');
     await expect.poll(() => accepted, { timeout: 15_000 }).toBe(3);
     expect(sent.map((a) => a.mode)).toEqual(Array(3).fill('intervals-learn'));
-    expect(
-      await page.evaluate(async () => ((await (await fetch('/api/intervals?instrument=guitar')).json()) as { tries: unknown[] }).tries.length),
-    ).toBe(14);
+    const answers = await savedAnswers(page, 'intervals');
+    expect(answers).toHaveLength(14);
 
     // Stats: each shape around the root, without Learn's answers.
-    const steps = await page.evaluate(
-      async () => ((await (await fetch('/api/intervals/steps?instrument=guitar&range=all&by=day')).json()) as { steps: { total: number }[] }).steps,
-    );
-    expect(steps.reduce((n, s) => n + s.total, 0)).toBe(14);
-    const named = await page.evaluate(
-      async () =>
-        ((await (await fetch('/api/intervals/steps?instrument=guitar&range=all&by=day&names=1')).json()) as { steps: { name: string; total: number }[] }).steps,
-    );
-    expect(named.every((s) => s.name)).toBe(true);
-    expect(named.reduce((n, s) => n + s.total, 0)).toBe(14);
+    const steps = shapeSteps(answers, 'guitar', false, 'day', 'all', 0);
     await page.goto('/#/account');
     await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Intervals' }).click();
     await expect(page.locator('[data-shape]')).toHaveCount(36);

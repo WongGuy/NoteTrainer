@@ -10,10 +10,10 @@ import { DrillEngine, arrangeNoRepeats, type Rng } from './drill';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { account } from './account.svelte';
-import { api } from './api';
+import { loadAnswers } from './answers';
 import { drillSettings, instrument, updateInstrument } from './settings.svelte';
 import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
-import { clearGuestMode, flush, guestAttempts, queueAttempt, queueSegment } from './sync';
+import { clearGuestMode, queueAttempt, queueSegment } from './sync';
 import {
   PER_NOTE,
   boxSize,
@@ -41,7 +41,8 @@ import {
   type Spelling,
 } from '../../../shared/fretboard';
 import { mod12, pitchClass } from '../../../shared/theory';
-import { boxShape, fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type FretboardHistory, type RoundLimit } from '../../../shared/types';
+import { boxShape, fretCount, roundLimit, type AttemptRecord, type DrillConfig, type FretboardConfig, type RoundLimit } from '../../../shared/types';
+import type { Answer } from '../../../shared/answers';
 
 /** A round's time limit, or null for a notes or endless session. */
 export function roundMs(limit: RoundLimit): number | null {
@@ -83,8 +84,6 @@ export const fret = $state({
   cells: {} as Record<string, CellStats>,
   /** Rolling stats per square and name asked (A# and Bb apart), keyed by spelledKey(string, fret, name). */
   spelled: {} as Record<string, CellStats>,
-  /** Goes up whenever the tries kept change, so the Stats page can recount (see statsForSize). */
-  version: 0,
   /** The square just answered, so the board can flash it. */
   flash: null as { key: string; seq: number } | null,
   loadError: '',
@@ -172,45 +171,17 @@ export function refreshStats() {
   fret.spelled = Object.fromEntries([...tries].map(([k, l]) => [k, summarize(shown(l))]));
   const squares = new Map([...tries.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
   fret.cells = Object.fromEntries([...squares].map(([k, t]) => [k, cellStats(t.string, t.fret)]));
-  fret.version++;
-}
-
-/**
- * Every square's stats from tries in boxes of one size since `since`, for the
- * Stats page. The tries kept are each square's newest,
- * so those since a time are its newest in that time. Read fret.version to stay current.
- */
-export function statsForSize(
-  size: string,
-  since = 0,
-): { cells: Record<string, CellStats>; spelled: Record<string, CellStats> } {
-  const sized = new Map(
-    [...tries]
-      .map(([k, l]) => [k, l.filter((t) => t.size === size && t.at >= since)] as [string, FretTry[]])
-      .filter(([, l]) => l.length > 0),
-  );
-  const squares = new Map([...sized.values()].flat().map((t) => [cellKey(t.string, t.fret), t]));
-  return {
-    spelled: Object.fromEntries([...sized].map(([k, l]) => [k, summarize(l)])),
-    cells: Object.fromEntries(
-      [...squares].map(([k, t]) => [k, summarize(cellTries(t.string, t.fret, sized, boardTuning()))]),
-    ),
-  };
-}
-
-/** Every box size with tries kept. Read fret.version to stay current. */
-export function sizesPlayed(): string[] {
-  return [...new Set([...tries.values()].flat().flatMap((t) => (t.size ? [t.size] : [])))];
 }
 
 function setTries(list: readonly FretTry[]) {
-  tries.clear();
+  const all = new Map<string, Map<number, FretTry>>();
   for (const t of list) {
     const k = spelledKey(t.string, t.fret, t.name);
-    const seen = tries.get(k) ?? [];
-    if (!seen.some((s) => s.at === t.at)) tries.set(k, [...seen, t]);
+    const seen = all.get(k) ?? new Map<number, FretTry>();
+    all.set(k, seen.set(t.at, t));
   }
-  for (const [k, l] of tries) tries.set(k, latestPerSize(l));
+  tries.clear();
+  for (const [k, seen] of all) tries.set(k, latestPerSize([...seen.values()]));
   refreshStats();
 }
 
@@ -220,10 +191,9 @@ function addTry(t: FretTry) {
   tries.set(k, list);
   fret.spelled[k] = summarize(shown(list));
   fret.cells[cellKey(t.string, t.fret)] = cellStats(t.string, t.fret);
-  fret.version++;
 }
 
-function toTry(a: AttemptRecord): FretTry {
+function toTry(a: Answer): FretTry {
   return {
     string: a.string!,
     fret: a.fret!,
@@ -371,18 +341,11 @@ export async function loadHistory() {
   }
   loadedFor = key;
   fret.loadError = '';
-  const local = [...tries.values()].flat();
-  if (!who) {
-    const mine = (a: AttemptRecord) => a.mode === 'fretboard' && a.string != null && (a.instrument ?? 'guitar') === inst;
-    setTries([...guestAttempts().filter(mine).map(toTry), ...local]);
-    return;
-  }
   try {
-    await flush(); // include answers still waiting to be sent
-    const res = await api<FretboardHistory>('GET', `/api/fretboard?instrument=${inst}`);
+    const answers = await loadAnswers('fretboard', inst);
     if (account.user !== who || instrument() !== inst) return;
     // Keep answers made while the request was out.
-    setTries([...res.tries, ...[...tries.values()].flat()]);
+    setTries([...answers.map(toTry), ...[...tries.values()].flat()]);
   } catch (e) {
     if (account.user === who && instrument() === inst) {
       loadedFor = undefined;
@@ -404,14 +367,12 @@ function clearBoard() {
   tries.clear();
   fret.cells = {};
   fret.spelled = {};
-  fret.version++;
 }
 
 /** Signed in or out: the stats and rounds shown belong to the new account (or to no one). */
 export function fretboardAccountChanged() {
   clearBoard();
-  loadedFor = undefined;
-  void loadHistory();
+  loadedFor = undefined; // the drill's page loads the new account's
 }
 
 /** The instrument changed: its own board, stats and rounds. */

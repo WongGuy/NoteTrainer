@@ -11,11 +11,10 @@ import {
   type CellStats,
   type BoxShape,
   type FretBox,
-  type FretTry,
   type Spelling,
 } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret, type ShapeTry } from './intervals';
+import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret } from './intervals';
 import { ROOTS, isRoot } from './theory';
 
 /**
@@ -439,16 +438,6 @@ export interface StatsDay {
   accuracy: number | null;
 }
 
-/** The fretboard's history: the newest tries of each square under each name it was asked as (GET /api/fretboard). */
-export interface FretboardHistory {
-  tries: FretTry[];
-}
-
-/** The intervals drill's history: the newest tries of each shape under each name it was asked as (GET /api/intervals). */
-export interface IntervalsHistory {
-  tries: ShapeTry[];
-}
-
 /** How the Stats page's fretboard chart groups tries: a point per day, or per session. */
 export type TallyBy = 'day' | 'session';
 
@@ -483,7 +472,7 @@ export interface FretTally {
   errorRate: number;
 }
 
-export interface FretTalliesResponse {
+export interface FretTallies {
   tallies: FretTally[];
   /** How each square stood in each box when the range began: one tally for all its tries before it (`session` null). */
   before: FretTally[];
@@ -507,10 +496,6 @@ export interface FretStep extends CellStats {
   at: number;
 }
 
-export interface FretStepsResponse {
-  steps: FretStep[];
-}
-
 /**
  * One interval shape as it stood at the end of a day or session it was played
  * in: its stats over its newest tries by then, all since the range began.
@@ -529,10 +514,6 @@ export interface ShapeStep extends CellStats {
   at: number;
   /** All its tries by then, not just those its stats count. */
   total: number;
-}
-
-export interface ShapeStepsResponse {
-  steps: ShapeStep[];
 }
 
 export interface StatsResponse {

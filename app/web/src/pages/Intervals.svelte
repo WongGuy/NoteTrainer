@@ -61,7 +61,7 @@
 
   $effect(() => {
     void account.user;
-    if (!account.checking) void loadHistory();
+    if (!account.checking && !account.offline) void loadHistory();
   });
 </script>
 

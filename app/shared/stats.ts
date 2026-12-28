@@ -1,13 +1,16 @@
-// Statistics over attempt rows. Used by the Worker for accounts and by the page for guests.
+// Statistics over answers. The page works out the fretboard's and the intervals'
+// itself, from an account's answers (answers.ts) or a guest's; the chord tones' come
+// from the Worker for an account.
 
 import { INTERVAL_NAMES, ROOTS } from './theory';
 import { STATS_WINDOW, boxSize, summarize, type Tried } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
 import { askKey, intervalShape, shapeKey, type ShapeTry } from './intervals';
+import type { Answer } from './answers';
 import type {
   AttemptRecord,
   FretStep,
-  FretTalliesResponse,
+  FretTallies,
   FretTally,
   ShapeStep,
   TallyBy,
@@ -123,10 +126,21 @@ export function rowFromRecord(a: AttemptRecord): AttemptRow {
 }
 
 /** An answer as summarize() reads it. */
-const tried = (a: AttemptRecord): Tried => ({ at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length });
+const tried = (a: Answer): Tried => ({ at: a.at, ms: a.responseMs, interrupted: a.interrupted, wrong: a.wrong.length });
+
+/** Stats over the newest tries (oldest first) as of the first `count` of them. */
+const statsAsOf = (tries: Tried[], count: number) => summarize(tries.slice(Math.max(0, count - STATS_WINDOW), count));
+
+/** Adds to a key's list, and gives the list back. */
+function push<T>(map: Map<string, T[]>, key: string, value: T): T[] {
+  const list = map.get(key) ?? [];
+  if (!list.length) map.set(key, list);
+  list.push(value);
+  return list;
+}
 
 /** One instrument's fretboard answers, oldest first. */
-const fretboardAnswers = (records: AttemptRecord[], instrument: string) =>
+const fretboardAnswers = (records: readonly Answer[], instrument: string) =>
   records
     .filter((a) => a.mode === 'fretboard' && a.string != null && a.fret != null && (a.instrument ?? 'guitar') === instrument)
     .sort((x, y) => x.at - y.at);
@@ -134,21 +148,22 @@ const fretboardAnswers = (records: AttemptRecord[], instrument: string) =>
 /**
  * Each fretboard square's tries per box and local day (or session) in the
  * range, its averages over its newest tries in that box by then, and how it
- * stood when the range began, from records held in the page (guest mode): the
- * same as the Worker's query (fretStats.ts). Sorted by first try.
+ * stood when the range began. Sorted by first try.
  */
-export function fretTalliesFromRecords(
-  records: AttemptRecord[],
+export function fretTallies(
+  records: readonly Answer[],
   instrument: string,
   by: TallyBy,
   range: StatsRange,
   tzOffsetMin: number,
   now = Date.now(),
-): FretTalliesResponse {
+): FretTallies {
   const since = rangeStart(range, now, tzOffsetMin);
   const map = new Map<string, FretTally>();
   const before = new Map<string, FretTally>();
-  const newest = new Map<string, Tried[]>();
+  const squares = new Map<string, Tried[]>();
+  /** Each tally's square, and how many tries it had by the tally's last. */
+  const ends = new Map<FretTally, [Tried[], number]>();
   for (const a of fretboardAnswers(records, instrument)) {
     const inRange = a.at >= since;
     const day = localDay(a.at, tzOffsetMin);
@@ -171,9 +186,11 @@ export function fretTalliesFromRecords(
       d.sumMs += a.responseMs;
     }
     if (a.wrong.length) d.missed++;
-    const tries = [...(newest.get(square) ?? []), tried(a)].slice(-STATS_WINDOW);
-    newest.set(square, tries);
-    const { meanMs, errorRate } = summarize(tries);
+    const tries = push(squares, square, tried(a));
+    ends.set(d, [tries, tries.length]);
+  }
+  for (const [d, end] of ends) {
+    const { meanMs, errorRate } = statsAsOf(...end);
     d.avgMs = meanMs;
     d.errorRate = errorRate;
   }
@@ -183,12 +200,11 @@ export function fretTalliesFromRecords(
 
 /**
  * Each fretboard square's rolling stats in boxes of one size at the end of every
- * local day (or session) it was played in, from records held in the page (guest
- * mode): the same as the Worker's query (fretStats.ts). Oldest first. With
- * `names`, also apart for each name it was asked as.
+ * local day (or session) it was played in. Oldest first. With `names`, also
+ * apart for each name it was asked as.
  */
-export function fretStepsFromRecords(
-  records: AttemptRecord[],
+export function fretSteps(
+  records: readonly Answer[],
   instrument: string,
   size: string,
   names: boolean,
@@ -198,24 +214,27 @@ export function fretStepsFromRecords(
   now = Date.now(),
 ): FretStep[] {
   const since = rangeStart(range, now, tzOffsetMin);
-  const newest = new Map<string, Tried[]>();
-  const steps = new Map<string, FretStep>();
+  const squares = new Map<string, Tried[]>();
+  const steps = new Map<string, () => FretStep>();
   for (const a of fretboardAnswers(records, instrument)) {
     if (a.at < since || !a.box || boxSize(a.box) !== size) continue;
     const day = localDay(a.at, tzOffsetMin);
     const session = by === 'session' ? a.segmentId : null;
     for (const name of names ? [null, a.root] : [null]) {
       const square = `${a.string}:${a.fret}/${name ?? ''}`;
-      const tries = [...(newest.get(square) ?? []), tried(a)].slice(-STATS_WINDOW);
-      newest.set(square, tries);
-      steps.set(`${square}/${session ?? day}`, { string: a.string!, fret: a.fret!, name, day, session, at: a.at, ...summarize(tries) });
+      const tries = push(squares, square, tried(a));
+      const count = tries.length;
+      // Worked out only for the last try of each day or session.
+      steps.set(`${square}/${session ?? day}`, () => ({
+        string: a.string!, fret: a.fret!, name, day, session, at: a.at, ...statsAsOf(tries, count),
+      }));
     }
   }
-  return [...steps.values()].sort((x, y) => x.at - y.at);
+  return [...steps.values()].map((step) => step()).sort((x, y) => x.at - y.at);
 }
 
 /** An intervals answer as the shape it was played as (null: a record without its squares). */
-export function shapeTry(a: AttemptRecord): ShapeTry | null {
+export function shapeTry(a: Answer): ShapeTry | null {
   if (a.string == null || a.fret == null || a.rootString == null || a.rootFret == null) return null;
   const [strings, frets] = intervalShape(
     { string: a.rootString, fret: a.rootFret },
@@ -227,12 +246,10 @@ export function shapeTry(a: AttemptRecord): ShapeTry | null {
 
 /**
  * Each interval shape's rolling stats at the end of every local day (or session)
- * it was played in, from records held in the page (guest mode): the same as the
- * Worker's query (shapeSteps.ts). Oldest first. Answers from Learn don't count.
- * With `names`, apart for each interval a shape was asked as (#4, b5 and #11).
+ * it was played in. Oldest first. Answers from Learn don't count. With `names`, apart for each interval a shape was asked as (#4, b5 and #11).
  */
-export function shapeStepsFromRecords(
-  records: AttemptRecord[],
+export function shapeSteps(
+  records: readonly Answer[],
   instrument: InstrumentId,
   names: boolean,
   by: TallyBy,
@@ -242,7 +259,7 @@ export function shapeStepsFromRecords(
 ): ShapeStep[] {
   const since = rangeStart(range, now, tzOffsetMin);
   const shapes = new Map<string, ShapeTry[]>();
-  const steps = new Map<string, ShapeStep>();
+  const steps = new Map<string, () => ShapeStep>();
   const mine = records
     .filter((a) => a.mode === 'intervals' && a.at >= since && (a.instrument ?? 'guitar') === instrument)
     .sort((x, y) => x.at - y.at);
@@ -252,14 +269,13 @@ export function shapeStepsFromRecords(
     const { strings, frets } = t;
     const name = names ? t.interval : null;
     const key = name ? askKey(name, [strings, frets]) : shapeKey(strings, frets);
-    const tries = shapes.get(key) ?? [];
-    shapes.set(key, tries);
-    tries.push(t);
+    const tries = push(shapes, key, t);
+    const total = tries.length;
     const day = localDay(a.at, tzOffsetMin);
     const session = by === 'session' ? a.segmentId : null;
-    steps.set(`${key}/${session ?? day}`, { strings, frets, name, day, session, at: a.at, total: tries.length, ...summarize(tries) });
+    steps.set(`${key}/${session ?? day}`, () => ({ strings, frets, name, day, session, at: a.at, total, ...statsAsOf(tries, total) }));
   }
-  return [...steps.values()].sort((x, y) => x.at - y.at);
+  return [...steps.values()].map((step) => step()).sort((x, y) => x.at - y.at);
 }
 
 /**

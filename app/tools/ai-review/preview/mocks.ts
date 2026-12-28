@@ -2,10 +2,9 @@
 // any computer: the API, saved settings, the ASIO helper, the microphone list
 // and the note detector.
 
-import { boxSize, latestPerSize, type FretTry } from '../../../shared/fretboard';
-import type { InstrumentId } from '../../../shared/instruments';
-import { fretStepsFromRecords, fretTalliesFromRecords, shapeStepsFromRecords, statsFromRecords } from '../../../shared/stats';
-import { DEFAULT_SYNCED, type AttemptRecord, type StatsRange, type TallyBy } from '../../../shared/types';
+import type { AnswersResponse } from '../../../shared/answers';
+import { statsFromRecords } from '../../../shared/stats';
+import { DEFAULT_SYNCED, type AttemptRecord, type StatsRange } from '../../../shared/types';
 import type { Scene } from './scenes';
 
 const real = { fetch: window.fetch.bind(window), WebSocket: window.WebSocket, setTimeout: window.setTimeout.bind(window) };
@@ -147,37 +146,20 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
       return { body: { settings: null, updatedAt: 0 } };
     case '/api/stats':
       return { body: statsFromRecords(records, range, tz) };
-    case '/api/fretboard': {
-      const tries = records
-        .filter((a) => a.mode === 'fretboard' && inst === 'guitar')
-        .map((a): FretTry => ({
-          string: a.string!,
-          fret: a.fret!,
-          name: a.root,
-          at: a.at,
-          ms: a.responseMs,
-          interrupted: a.interrupted,
-          wrong: a.wrong.length,
-          size: boxSize(a.box!),
-        }));
-      return { body: { tries: latestPerSize(tries, 200) } };
+    case '/api/answers': {
+      const mode = q.get('mode');
+      const groups = records
+        .filter((a) => a.mode === mode && inst === 'guitar')
+        .map((a): AnswersResponse['groups'][number] => [
+          a.string!, a.fret!, a.root,
+          [
+            mode === 'fretboard'
+              ? [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.box!.loString, a.box!.hiString, a.box!.loFret, a.box!.hiFret]
+              : [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.interval, a.rootString!, a.rootFret!],
+          ],
+        ]);
+      return { body: { groups } satisfies AnswersResponse };
     }
-    case '/api/intervals':
-      return { body: { tries: [] } };
-    case '/api/intervals/steps':
-      return {
-        body: {
-          steps: shapeStepsFromRecords(records, inst as InstrumentId, q.get('names') === '1', (q.get('by') ?? 'day') as TallyBy, range, tz),
-        },
-      };
-    case '/api/fretboard/tallies':
-      return { body: fretTalliesFromRecords(records, inst, (q.get('by') ?? 'day') as TallyBy, range, tz) };
-    case '/api/fretboard/steps':
-      return {
-        body: {
-          steps: fretStepsFromRecords(records, inst, q.get('size') ?? '', q.get('names') === '1', (q.get('by') ?? 'day') as TallyBy, range, tz),
-        },
-      };
     default:
       return { body: { ok: true } };
   }
@@ -196,6 +178,7 @@ export function install(scene: Scene, records: AttemptRecord[]) {
       'nt.inputs': { guitar: input, bass: null },
       'nt.synced': { ...DEFAULT_SYNCED, instruments: ['guitar', 'bass'], ...scene.synced },
       'nt.syncedAt': 1,
+      ...(scene.user ? { 'nt.user': 'turtle' } : {}),
       ...(scene.changed ? { 'nt.params': { [`helper:${HELPER_DEVICE}`]: { gateDb: -48, onsetDb: 10 } } } : {}),
       ...(scene.colorModel ? { 'nt.colorModel': scene.colorModel } : {}),
     }),

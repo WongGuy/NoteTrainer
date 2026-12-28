@@ -86,7 +86,7 @@
 
   $effect(() => {
     void account.user;
-    if (!account.checking) void loadHistory();
+    if (!account.checking && !account.offline) void loadHistory();
   });
 </script>
 
@@ -197,7 +197,7 @@
       flash={fret.flash}
       {frets}
     />
-    {#if fret.loadError}
+    {#if fret.loadError && !account.offline}
       <p class="error" role="alert">{fret.loadError}</p>
     {/if}
   </section>

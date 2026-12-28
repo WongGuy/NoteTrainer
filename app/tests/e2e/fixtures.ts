@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { HELPER_PORT } from '../../playwright.config';
+import { readAnswers, type AnswerMode } from '../../shared/answers';
 
 // Test-only account for the local dev server (local D1 database only).
 export const DEV_USER = { username: 'local_dev', password: 'local-dev-pass' };
@@ -106,4 +107,11 @@ export async function useHelper(page: Page) {
   await expect(page.getByText('Connected (fake test device)')).toBeVisible();
   await page.getByRole('button', { name: 'Use this input' }).click();
   await expect(page.locator('header').getByRole('button', { name: 'Release input device' })).toBeVisible();
+}
+
+/** The account's guitar answers saved on the server. */
+export async function savedAnswers(page: Page, mode: AnswerMode) {
+  const res = await page.request.get(`/api/answers?mode=${mode}&instrument=guitar`);
+  expect(res.ok()).toBe(true);
+  return readAnswers(await res.json(), mode, 'guitar');
 }

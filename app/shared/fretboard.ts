@@ -342,9 +342,12 @@ export function boxSize(box: FretBox): string {
 
 /** The newest STATS_WINDOW tries of each box size (and of those with none): enough for any size's stats, or all sizes'. */
 export function latestPerSize(tries: readonly FretTry[], n = STATS_WINDOW): FretTry[] {
-  const bySize = new Map<string | undefined, FretTry[]>();
-  for (const t of tries) bySize.set(t.size, [...(bySize.get(t.size) ?? []), t]);
-  return [...bySize.values()].flatMap((l) => latest(l, n));
+  const kept = new Map<string | undefined, number>();
+  return latest(tries, tries.length).filter((t) => {
+    const seen = kept.get(t.size) ?? 0;
+    kept.set(t.size, seen + 1);
+    return seen < n;
+  });
 }
 
 export interface CellStats {

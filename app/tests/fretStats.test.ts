@@ -1,10 +1,8 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { boxKey, boxSize, type FretBox } from '../shared/fretboard';
-import { fretStepsFromRecords, fretTalliesFromRecords, rangeStart } from '../shared/stats';
-import type { AttemptRecord, FretStep, FretTally } from '../shared/types';
-import { fretStepsSql, fretTalliesSql } from '../worker/fretStats';
+import { boxKey, type FretBox } from '../shared/fretboard';
+import { fretSteps, fretTallies } from '../shared/stats';
+import type { AttemptRecord } from '../shared/types';
+import { stored } from './db';
 import { boxTrends, latestBoxStats, overallTrend } from '../web/src/lib/fretTrend';
 import { under } from '../web/src/lib/trendPlot';
 
@@ -49,7 +47,7 @@ describe('fretboard squares per day or session', () => {
   ];
 
   it('sums each square by box size and local day, first try first, with its averages by then', () => {
-    expect(fretTalliesFromRecords(records, 'guitar', 'day', 'all', tz, NOW)).toEqual({
+    expect(fretTallies(records, 'guitar', 'day', 'all', tz, NOW)).toEqual({
       before: [],
       tallies: [
         { string: 3, fret: 2, day: '2026-12-12', session: null, at: at(14), box, size: '4x3', n: 1, timed: 1, sumMs: 2000, missed: 0, avgMs: 2000, errorRate: 0 },
@@ -61,7 +59,7 @@ describe('fretboard squares per day or session', () => {
   });
 
   it('or by session, within the range, the averages reaching back before it', () => {
-    expect(fretTalliesFromRecords(records, 'guitar', 'session', 'today', tz, NOW)).toEqual({
+    expect(fretTallies(records, 'guitar', 'session', 'today', tz, NOW)).toEqual({
       before: [
         { string: 3, fret: 2, day: '2026-12-12', session: null, at: at(14), box, size: '4x3', n: 1, timed: 1, sumMs: 2000, missed: 0, avgMs: 2000, errorRate: 0 },
       ],
@@ -76,14 +74,14 @@ describe('fretboard squares per day or session', () => {
 
   it('averages only the newest 30 tries', () => {
     const many = Array.from({ length: 40 }, (_, i) => fret(1 - i / 100, 3, 2, i < 10 ? 9000 : 1000, { wrong: i < 10 ? [60] : [] }));
-    const [d] = fretTalliesFromRecords(many, 'guitar', 'day', 'all', tz, NOW).tallies;
+    const [d] = fretTallies(many, 'guitar', 'day', 'all', tz, NOW).tallies;
     expect(d).toMatchObject({ n: 40, missed: 10, avgMs: 1000, errorRate: 0 });
   });
 });
 
 describe('the fretboard charts', () => {
   const trends = (records: AttemptRecord[], range: 'today' | 'all') => {
-    const { tallies, before } = fretTalliesFromRecords(records, 'guitar', 'session', range, tz, NOW);
+    const { tallies, before } = fretTallies(records, 'guitar', 'session', range, tz, NOW);
     return { tallies, before, boxes: boxTrends(tallies, before, 'speed', true), overall: overallTrend(tallies, before, true) };
   };
   const records = [
@@ -141,7 +139,7 @@ describe('the line under the pointer', () => {
   });
 });
 
-describe("the Worker's queries", () => {
+describe('answers read back from the database', () => {
   /** Seeded answers over 40 days, in sessions of one box each, some paused, missed or saved without a box. */
   function answered(): AttemptRecord[] {
     let s = 7;
@@ -162,47 +160,19 @@ describe("the Worker's queries", () => {
   }
 
   const records = answered();
-  const db = new DatabaseSync(':memory:');
-  const migrations = new URL('../worker/migrations/', import.meta.url);
-  for (const f of readdirSync(migrations).sort()) db.exec(readFileSync(new URL(f, migrations), 'utf8'));
-  db.exec('PRAGMA foreign_keys = OFF');
-  const add = db.prepare(
-    `INSERT INTO attempts (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count,
-       source, mode, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument)
-     VALUES (1, ?, ?, ?, ?, '1', 0, ?, ?, 0, '[]', ?, 'helper', 'fretboard', ?, ?, ?, ?, ?, ?, 'guitar')`,
-  );
-  for (const a of records)
-    add.run(
-      a.id, a.segmentId, a.at, a.root, a.responseMs, +a.interrupted, a.wrong.length, a.string!, a.fret!,
-      a.box?.loString ?? null, a.box?.hiString ?? null, a.box?.loFret ?? null, a.box?.hiFret ?? null,
-    );
-
-  /** Rows in one order, their averages rounded. */
-  const tidy = (list: object[]) =>
-    list.map((r) => JSON.stringify(Object.entries(r).sort(), (_, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v))).sort();
+  const answers = stored(records, 'fretboard', 'guitar');
 
   const cases = (['day', 'session'] as const).flatMap((by) => (['today', '7d', 'all'] as const).map((range) => [by, range] as const));
 
-  it.each(cases)('match the page for the charts, by %s, %s', (by, range) => {
-    const rows = db.prepare(fretTalliesSql(by, tz)).all(1, 'guitar', rangeStart(range, NOW, tz)) as Record<string, number>[];
-    const got: { tallies: FretTally[]; before: FretTally[] } = { tallies: [], before: [] };
-    for (const { inRange, loString, hiString, loFret, hiFret, ...t } of rows) {
-      const b = loString == null ? null : { loString, hiString, loFret, hiFret };
-      (inRange ? got.tallies : got.before).push({ ...t, box: b, size: b && boxSize(b) } as unknown as FretTally);
-    }
-    const page = fretTalliesFromRecords(records, 'guitar', by, range, tz, NOW);
-    expect(tidy(got.tallies)).toEqual(tidy(page.tallies));
-    expect(tidy(got.before)).toEqual(tidy(page.before));
-    expect(got.before.length > 0).toBe(range !== 'all');
-  });
-
-  it.each(cases)('match the page for the heatmap, by %s, %s', (by, range) => {
+  it.each(cases)('give the same charts and heatmap, by %s, %s', (by, range) => {
+    const tallies = fretTallies(answers, 'guitar', by, range, tz, NOW);
+    expect(tallies).toEqual(fretTallies(records, 'guitar', by, range, tz, NOW));
+    expect(tallies.before.length > 0).toBe(range !== 'all');
     for (const names of [false, true]) {
-      const rows = db.prepare(fretStepsSql(by, tz, names)).all(1, 'guitar', rangeStart(range, NOW, tz), 4, 3) as unknown as FretStep[];
-      const page = fretStepsFromRecords(records, 'guitar', '4x3', names, by, range, tz, NOW);
-      expect(tidy(rows)).toEqual(tidy(page));
-      expect(rows.length).toBeGreaterThan(5);
-      expect(rows.some((r) => r.name != null)).toBe(names);
+      const steps = fretSteps(answers, 'guitar', '4x3', names, by, range, tz, NOW);
+      expect(steps).toEqual(fretSteps(records, 'guitar', '4x3', names, by, range, tz, NOW));
+      expect(steps.length).toBeGreaterThan(5);
+      expect(steps.some((s) => s.name != null)).toBe(names);
     }
   });
 });

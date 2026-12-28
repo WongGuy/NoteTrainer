@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
-  import { account } from './lib/account.svelte';
+  import { account, lastUser, OFFLINE, rememberUser } from './lib/account.svelte';
   import { clearSyncedCache, instrument, loadSynced, synced } from './lib/settings.svelte';
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
@@ -9,6 +9,7 @@
   import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
   import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
+  import { instrumentLock } from './lib/lock';
   import Login from './pages/Login.svelte';
   import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
@@ -71,6 +72,8 @@
    */
   async function signedIn(username: string, fromGuest = false) {
     account.user = username;
+    account.offline = false;
+    rememberUser(username);
     clearGuestAttempts(); // a guest's answers never carry into an account
     startSync(username);
     try {
@@ -78,10 +81,98 @@
     } catch {
       // keep cached settings
     }
+    drillsAccountChanged();
+  }
+
+  function drillsAccountChanged() {
     accountChanged();
     fretboardAccountChanged();
     intervalsAccountChanged();
   }
+
+  function signedOut() {
+    stopSync();
+    rememberUser(null);
+    account.user = null;
+    account.offline = false;
+    drillsAccountChanged();
+  }
+
+  /** Who is signed in, or null for no one. Throws if the server can't say. */
+  async function whoAmI(): Promise<string | null> {
+    try {
+      return (await api<{ username: string }>('GET', '/api/me')).username;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return null;
+      throw e;
+    }
+  }
+
+  async function firstCheck() {
+    try {
+      const username = await whoAmI();
+      if (username) await signedIn(username);
+      else rememberUser(null);
+    } catch (e) {
+      console.warn(e);
+      // Not known to be signed out: carry on as whoever was here last.
+      const username = lastUser();
+      if (username) {
+        account.user = username;
+        account.offline = true;
+        startSync(username);
+        drillsAccountChanged();
+      }
+    } finally {
+      account.checking = false;
+      leaveLogin();
+    }
+  }
+
+  /** Offline: ask again, and once the server answers send what was kept. A session being played is never cut short. */
+  async function reconnect() {
+    let username: string | null;
+    try {
+      username = await whoAmI();
+    } catch {
+      return;
+    }
+    if (!account.offline) return; // signed out meanwhile
+    if (username === account.user) {
+      await flush({ retry: true });
+      if (!account.offline && !instrumentLock()) await loadSynced().catch(() => {});
+    } else if (!instrumentLock()) {
+      // Signed out, or in as someone else. What was kept waits for its own account.
+      if (username) {
+        account.checking = true;
+        await signedIn(username);
+        account.checking = false;
+      } else signedOut();
+    }
+  }
+
+  /** Between tries to reach the server: longer each time, up to a minute. */
+  const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
+  $effect(() => {
+    if (!account.offline) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let tries = 0;
+    const wait = () => {
+      timer = setTimeout(async () => {
+        await reconnect();
+        if (live) wait();
+      }, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
+    };
+    const now = () => void reconnect();
+    wait();
+    addEventListener('online', now);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      removeEventListener('online', now);
+    };
+  });
 
   async function loginDone(username: string) {
     await signedIn(username, true);
@@ -111,12 +202,8 @@
     if (route === 'account' || route === 'account-settings') go('fretboard');
     await flush();
     await api('POST', '/api/logout').catch(() => {});
-    stopSync();
     clearSyncedCache();
-    account.user = null;
-    accountChanged();
-    fretboardAccountChanged();
-    intervalsAccountChanged();
+    signedOut();
   }
 
   onMount(() => {
@@ -132,15 +219,7 @@
     };
     addEventListener('hashchange', onHash);
     addEventListener('pointerdown', onPointer);
-    api<{ username: string }>('GET', '/api/me')
-      .then((r) => signedIn(r.username))
-      .catch((e) => {
-        if (!(e instanceof ApiError) || e.status !== 401) console.warn(e);
-      })
-      .finally(() => {
-        account.checking = false;
-        leaveLogin();
-      });
+    void firstCheck();
     return () => {
       removeEventListener('hashchange', onHash);
       removeEventListener('pointerdown', onPointer);
@@ -215,6 +294,7 @@
     {/if}
   </header>
   <main>
+    {#if account.offline}<p class="offline error" role="status">{OFFLINE}</p>{/if}
     {#key route}
       <div class="page-fade">
         {#if route === 'login'}
@@ -373,7 +453,16 @@
     text-overflow: ellipsis;
   }
   main {
+    position: relative;
     min-width: 0;
+  }
+  /* In the gap under the header, so the page doesn't move. */
+  .offline {
+    position: absolute;
+    inset: -1.6rem 0 auto;
+    margin: 0;
+    text-align: center;
+    font-size: 0.85rem;
   }
   /* Room in the header for the audio bar and the Guitar | Bass switch. */
   @media (max-width: 1100px) {

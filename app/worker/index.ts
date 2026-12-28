@@ -13,10 +13,10 @@ import {
   verifyPassword,
   type SessionUser,
 } from './auth';
-import { fretStepsSql, fretTalliesSql } from './fretStats';
-import { shapeStepsSql, shapeTriesSql } from './shapeSteps';
+import { answersJson, answersSql, type AnswersRow } from './answers';
+import { ANSWER_MODES, type AnswerMode } from '../shared/answers';
 import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
-import { FRET_COUNT, STATS_WINDOW, boxSize, inBox, isFretBox, type FretTry } from '../shared/fretboard';
+import { FRET_COUNT, inBox, isFretBox } from '../shared/fretboard';
 import { validPlace } from '../shared/intervals';
 import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
 import { isInterval, isRoot, targetPc } from '../shared/theory';
@@ -35,18 +35,9 @@ import {
   isToneOrder,
   type AttemptRecord,
   type DrillConfig,
-  type FretboardHistory,
-  type IntervalsHistory,
-  type FretStep,
-  type FretStepsResponse,
-  type FretTally,
-  type FretTalliesResponse,
-  type ShapeStep,
-  type ShapeStepsResponse,
   type SegmentRecord,
   type StatsRange,
   type SyncedSettings,
-  type TallyBy,
 } from '../shared/types';
 
 export interface Env {
@@ -63,8 +54,10 @@ class HttpError extends Error {
   }
 }
 
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => jsonText(JSON.stringify(body), status, headers);
+
+function jsonText(body: string, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(body, {
     status,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
   });
@@ -134,16 +127,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return sync(req, env);
     case 'GET /api/stats':
       return stats(req, env, url);
-    case 'GET /api/fretboard':
-      return fretboard(req, env, url);
-    case 'GET /api/intervals':
-      return intervals(req, env, url);
-    case 'GET /api/intervals/steps':
-      return intervalSteps(req, env, url);
-    case 'GET /api/fretboard/tallies':
-      return fretboardTallies(req, env, url);
-    case 'GET /api/fretboard/steps':
-      return fretboardSteps(req, env, url);
+    case 'GET /api/answers':
+      return answers(req, env, url);
     default:
       return json({ error: 'Not found' }, 404);
   }
@@ -459,126 +444,11 @@ async function stats(req: Request, env: Env, url: URL): Promise<Response> {
   return json(computeStats(results, range, tzOffsetMin));
 }
 
-/** The ?range=, ?by= and ?tz= of a request for stats over time. */
-function overTime(url: URL): { by: TallyBy; tzOffsetMin: number; since: number } {
-  const range = (url.searchParams.get('range') ?? 'all') as StatsRange;
-  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
-  const tz = Number(url.searchParams.get('tz') ?? '0');
-  const tzOffsetMin = Number.isInteger(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
-  return {
-    by: url.searchParams.get('by') === 'session' ? 'session' : 'day',
-    tzOffsetMin,
-    since: rangeStart(range, Date.now(), tzOffsetMin),
-  };
-}
-
-/**
- * Each interval shape's rolling stats after every day or session in the range,
- * for the Stats page's heatmap. With ?names=1, apart for each interval it was asked as.
- */
-async function intervalSteps(req: Request, env: Env, url: URL): Promise<Response> {
+/** Every answer in one drill (?mode=) on one instrument, for the page to work its stats out from. */
+async function answers(req: Request, env: Env, url: URL): Promise<Response> {
   const user = await requireUser(env, req);
-  const { by, tzOffsetMin, since } = overTime(url);
-  const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(shapeStepsSql(instrument, url.searchParams.get('names') === '1', by, tzOffsetMin))
-    .bind(user.id, instrument, since)
-    .all<ShapeStep>();
-  return json({ steps: results } satisfies ShapeStepsResponse);
-}
-
-/**
- * Each fretboard square's tries and running averages per box and local day
- * (?by=day) or session (?by=session) in the ?range=, for the Stats page's charts.
- */
-async function fretboardTallies(req: Request, env: Env, url: URL): Promise<Response> {
-  const user = await requireUser(env, req);
-  const { by, tzOffsetMin, since } = overTime(url);
-  const { results } = await env.DB.prepare(fretTalliesSql(by, tzOffsetMin))
-    .bind(user.id, instrumentParam(url), since)
-    .all<
-      Omit<FretTally, 'box' | 'size'> & { inRange: number; loString: number | null; hiString: number; loFret: number; hiFret: number }
-    >();
-  const res: FretTalliesResponse = { tallies: [], before: [] };
-  for (const { inRange, loString, hiString, loFret, hiFret, ...t } of results) {
-    const box = loString == null ? null : { loString, hiString, loFret, hiFret };
-    (inRange ? res.tallies : res.before).push({ ...t, box, size: box ? boxSize(box) : null });
-  }
-  return json(res);
-}
-
-/**
- * Each fretboard square's rolling stats after every day or session in the
- * ?range=, in boxes of one ?size= (4x3), for the Stats page's heatmap. With
- * ?names=1, also apart for each name it was asked as.
- */
-async function fretboardSteps(req: Request, env: Env, url: URL): Promise<Response> {
-  const user = await requireUser(env, req);
-  const { by, tzOffsetMin, since } = overTime(url);
-  const [frets, strings] = (url.searchParams.get('size') ?? '').split('x').map((n) => Number(n) || 0);
-  const { results } = await env.DB.prepare(fretStepsSql(by, tzOffsetMin, url.searchParams.get('names') === '1'))
-    .bind(user.id, instrumentParam(url), since, frets, strings ?? 0)
-    .all<FretStep>();
-  return json({ steps: results } satisfies FretStepsResponse);
-}
-
-/** The fretboard drill's history: each square's newest tries under each name asked (A# and Bb apart) and box size, for its rolling averages. */
-async function fretboard(req: Request, env: Env, url: URL): Promise<Response> {
-  const user = await requireUser(env, req);
-  const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(
-    `SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret FROM (
-       SELECT string_no, fret, root, at, response_ms, interrupted, wrong_count, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret,
-              ROW_NUMBER() OVER (
-                PARTITION BY string_no, fret, root, box_hi_string - box_lo_string, box_hi_fret - box_lo_fret ORDER BY at DESC
-              ) AS rn
-       FROM attempts
-       WHERE user_id = ? AND mode = 'fretboard' AND instrument = ? AND string_no IS NOT NULL AND fret IS NOT NULL
-     ) WHERE rn <= ?`,
-  )
-    .bind(user.id, instrument, STATS_WINDOW)
-    .all<{
-      string_no: number;
-      fret: number;
-      root: string;
-      at: number;
-      response_ms: number;
-      interrupted: number;
-      wrong_count: number;
-      box_lo_string: number | null;
-      box_hi_string: number | null;
-      box_lo_fret: number | null;
-      box_hi_fret: number | null;
-    }>();
-  const tries: FretTry[] = results.map((r) => ({
-    string: r.string_no,
-    fret: r.fret,
-    name: r.root,
-    at: r.at,
-    ms: r.response_ms,
-    interrupted: !!r.interrupted,
-    wrong: r.wrong_count,
-    ...(r.box_lo_string == null || r.box_hi_string == null || r.box_lo_fret == null || r.box_hi_fret == null
-      ? {}
-      : { size: boxSize({ loString: r.box_lo_string, hiString: r.box_hi_string, loFret: r.box_lo_fret, hiFret: r.box_hi_fret }) }),
-  }));
-  return json({ tries } satisfies FretboardHistory);
-}
-
-/** The intervals drill's history: each shape's newest tries under each name, for the weights of its bag. */
-async function intervals(req: Request, env: Env, url: URL): Promise<Response> {
-  const user = await requireUser(env, req);
-  const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(shapeTriesSql(instrument))
-    .bind(user.id, instrument)
-    .all<{ interval: string; strings: number; frets: number; at: number; response_ms: number; interrupted: number; wrong_count: number }>();
-  const tries = results.map((r) => ({
-    interval: r.interval,
-    strings: r.strings,
-    frets: r.frets,
-    at: r.at,
-    ms: r.response_ms,
-    interrupted: !!r.interrupted,
-    wrong: r.wrong_count,
-  }));
-  return json({ tries } satisfies IntervalsHistory);
+  const mode = url.searchParams.get('mode') as AnswerMode;
+  if (!ANSWER_MODES.includes(mode)) throw new HttpError(400, 'Bad mode');
+  const { results } = await env.DB.prepare(answersSql(mode)).bind(user.id, instrumentParam(url)).all<AnswersRow>();
+  return jsonText(answersJson(results));
 }
