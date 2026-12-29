@@ -537,6 +537,8 @@ export interface FretStep extends CellStats {
  * in: its stats over its newest tries by then, all since the range began.
  */
 export interface ShapeStep extends CellStats {
+  /** Its stats over its newest tries by then, those from before the range too. */
+  running: CellStats;
   /** The shape (see Shape in intervals.ts). */
   strings: number;
   frets: number;
@@ -548,6 +550,6 @@ export interface ShapeStep extends CellStats {
   session: string | null;
   /** That last try's time (epoch ms). */
   at: number;
-  /** All its tries by then, not just those its stats count. */
+  /** All its tries in the range by then, not just those its stats count. */
   total: number;
 }

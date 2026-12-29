@@ -110,6 +110,23 @@ describe('interval shapes over time', () => {
     expect(steps(true)).toEqual([['b5', 1, 1, 1, 3000, 1], ['#4', 1, 1, 2, 1500, 0]]);
   });
 
+  it('keeps a running average over tries from before the range', () => {
+    const at = { mode: 'intervals' as const, string: 4, fret: 6, rootString: 5, rootFret: 5 };
+    const DAY = 24 * HOUR;
+    // 40 slow tries before the 7 days, then 10 fast ones on each of two days in it.
+    const records = [
+      ...Array.from({ length: 40 }, (_, i) => rec(NOW - 20 * DAY + i, 'D', '#4', 4000, { ...at, wrong: [60] })),
+      ...Array.from({ length: 10 }, (_, i) => rec(NOW - 2 * DAY + i, 'D', '#4', 1000, at)),
+      ...Array.from({ length: 10 }, (_, i) => rec(NOW - DAY + i, 'D', '#4', 1000, at)),
+    ];
+    const steps = shapeSteps(records, 'guitar', false, 'day', '7d', 0, NOW);
+    expect(steps.map((x) => [x.total, x.n, x.meanMs, x.errorRate])).toEqual([[10, 10, 1000, 0], [20, 20, 1000, 0]]);
+    expect(steps.map((x) => x.running)).toEqual([
+      { n: 30, meanMs: 3000, errorRate: 20 / 30 },
+      { n: 30, meanMs: 2000, errorRate: 10 / 30 },
+    ]);
+  });
+
   it('is the same from answers read back from the database, without those from Learn', () => {
     for (const instrument of ['guitar', 'bass'] as const) {
       const records = answered(instrument);

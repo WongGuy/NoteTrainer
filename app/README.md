@@ -110,6 +110,8 @@ play from it, on the string to play it on.
   the same shape (#4 and b5, 2 and 9) count together, or with the Fretboard page's
   Split ♯ / ♭ on, each on its own part of the shape's square. A shape across guitar's G-B pair
   counts as the same one elsewhere.
+  Under it, a line per shape: its speed over its last 30 tries, those from before the
+  range too, after each session (each day for the longer ranges).
 
 **Chords** (guitar). Chord shapes, played one note at a time
 (`web/src/pages/Chords.svelte`). Each diagram has the root's place, the intervals on

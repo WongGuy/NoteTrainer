@@ -160,7 +160,8 @@ export function shapeTry(a: Answer): ShapeTry | null {
 
 /**
  * Each interval shape's rolling stats at the end of every local day (or session)
- * it was played in. Oldest first. Answers from Learn don't count. With `names`, apart for each interval a shape was asked as (#4, b5 and #11).
+ * it was played in, over its tries in the range and (`running`) over all of them.
+ * Oldest first. Answers from Learn don't count. With `names`, apart for each interval a shape was asked as (#4, b5 and #11).
  */
 export function shapeSteps(
   records: readonly Answer[],
@@ -173,9 +174,10 @@ export function shapeSteps(
 ): ShapeStep[] {
   const since = rangeStart(range, now, tzOffsetMin);
   const shapes = new Map<string, ShapeTry[]>();
+  const ever = new Map<string, ShapeTry[]>();
   const steps = new Map<string, () => ShapeStep>();
   const mine = records
-    .filter((a) => a.mode === 'intervals' && a.at >= since && (a.instrument ?? 'guitar') === instrument)
+    .filter((a) => a.mode === 'intervals' && (a.instrument ?? 'guitar') === instrument)
     .sort((x, y) => x.at - y.at);
   for (const a of mine) {
     const t = shapeTry(a);
@@ -183,11 +185,16 @@ export function shapeSteps(
     const { strings, frets } = t;
     const name = names ? t.interval : null;
     const key = name ? askKey(name, [strings, frets]) : shapeKey(strings, frets);
+    const all = push(ever, key, t);
+    if (a.at < since) continue;
+    const count = all.length;
     const tries = push(shapes, key, t);
     const total = tries.length;
     const day = localDay(a.at, tzOffsetMin);
     const session = by === 'session' ? a.segmentId : null;
-    steps.set(`${key}/${session ?? day}`, () => ({ strings, frets, name, day, session, at: a.at, total, ...statsAsOf(tries, total) }));
+    steps.set(`${key}/${session ?? day}`, () => ({
+      strings, frets, name, day, session, at: a.at, total, ...statsAsOf(tries, total), running: statsAsOf(all, count),
+    }));
   }
   return [...steps.values()].map((step) => step()).sort((x, y) => x.at - y.at);
 }
