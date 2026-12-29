@@ -19,8 +19,8 @@ test('guest with the browser microphone: detection, practice, session-only stats
   await expect(page.locator('dd').first()).toContainText('A2', { timeout: 10_000 });
   const delay = page.locator('dt', { hasText: 'Detector delay' }).locator('xpath=following-sibling::dd[1]');
   await expect(delay).toContainText(/\d+(\.\d)? ms median/);
-  const ms = Number((await delay.textContent())!.match(/([\d.]+) ms/)![1]);
-  expect(ms).toBeLessThan(40);
+  // The first note can be one the microphone opened in the middle of, which reads late: wait for the median of a few.
+  await expect.poll(async () => Number((await delay.textContent())!.match(/([\d.]+) ms/)![1])).toBeLessThan(40);
 
   // The tuner reads the same string.
   await page.locator('header').getByRole('button', { name: 'Tuner' }).click();
