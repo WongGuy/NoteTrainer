@@ -360,49 +360,7 @@ kbd {
   }
 }
 
-/* Drill pickers (roots, tones): small preset chips and on/off tiles. */
-.chips {
-  display: flex;
-  gap: 0.3rem;
-  flex-wrap: wrap;
-}
-.chip {
-  padding: 0.25em 0.7em;
-  font-size: 0.8rem;
-}
-.toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.45rem 0.2rem;
-  border-radius: var(--roundness);
-  background: var(--sub-alt-color);
-  color: var(--text-color);
-  cursor: pointer;
-  user-select: none;
-  font-size: 0.9rem;
-  transition:
-    background 0.125s,
-    color 0.125s;
-}
-.toggle:hover {
-  background: var(--text-color);
-  color: var(--bg-color);
-}
-.toggle.on {
-  background: var(--main-color);
-  color: var(--bg-color);
-}
-.toggle input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.toggle:has(input:focus-visible) {
-  box-shadow:
-    0 0 0 0.1rem var(--bg-color),
-    0 0 0 0.2rem var(--text-color);
-}
+/* A drill picker's title, with its presets beside it. */
 .picker-head {
   display: flex;
   align-items: center;

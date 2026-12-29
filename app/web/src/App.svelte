@@ -6,7 +6,6 @@
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
-  import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
   import { chartsReset } from './lib/charts.svelte';
   import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
@@ -15,7 +14,6 @@
   import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
   import Intervals from './pages/Intervals.svelte';
-  import ChordTones from './pages/ChordTones.svelte';
   import ChartPage from './pages/ChartPage.svelte';
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
@@ -30,7 +28,7 @@
   const USER_ROUTES = ['account', 'account-settings', 'login'] as const;
   type Route = (typeof ROUTES)[number] | (typeof USER_ROUTES)[number];
   /** Old addresses that still work. */
-  const ALIASES: Record<string, Route> = { practice: 'chord-tones', stats: 'account' };
+  const ALIASES: Record<string, Route> = { practice: 'intervals', 'chord-tones': 'intervals', stats: 'account' };
   const isUserRoute = (r: Route) => (USER_ROUTES as readonly string[]).includes(r);
 
   const GEAR =
@@ -56,7 +54,6 @@
     if (inst === shownInstrument) return;
     shownInstrument = inst;
     untrack(() => {
-      chordsInstrumentChanged();
       fretboardInstrumentChanged();
       intervalsInstrumentChanged();
       chartsReset();
@@ -93,7 +90,6 @@
   }
 
   function drillsAccountChanged() {
-    accountChanged();
     fretboardAccountChanged();
     intervalsAccountChanged();
     chartsReset();
@@ -320,8 +316,6 @@
           <FretboardPage />
         {:else if route === 'intervals'}
           <Intervals />
-        {:else if route === 'chord-tones'}
-          <ChordTones />
         {:else if route === 'chart'}
           <ChartPage />
         {:else}

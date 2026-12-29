@@ -44,19 +44,6 @@ export async function enableCustomBoxes(page: Page) {
     .click();
 }
 
-/** On the Stats page: show the chord-tone stats (it opens on the drill last used). */
-export async function chordStats(page: Page) {
-  await page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Chord Tones' }).click();
-}
-
-/** A tile's value on the Chord Tones, Fretboard or Stats page, by its caption. */
-export function tile(page: Page, caption: string) {
-  return page
-    .locator('.tile')
-    .filter({ has: page.locator('.k').getByText(caption, { exact: true }) })
-    .locator('.v');
-}
-
 /** A stat on the Fretboard round results, by its caption (e.g. "notes/min", "notes"). */
 export function stat(page: Page, caption: string) {
   return page

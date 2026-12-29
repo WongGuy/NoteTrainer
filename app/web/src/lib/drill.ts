@@ -168,9 +168,6 @@ export function makeBag(roots: string[], lastPc: number | null, rng: Rng): strin
 export interface SessionCounters {
   correct: number;
   wrong: number;
-  /** Response times of attempts without a pause. */
-  times: number[];
-  lastMs: number | null;
 }
 
 /** Builds the next bag of roots to ask, in order. */
@@ -182,13 +179,13 @@ export type BagMaker = (roots: string[], lastPc: number | null, rng: Rng) => str
  */
 export type Judge = (midi: number, target: Target) => Partial<AttemptRecord> | null;
 
-/** Chord tones: the right pitch class in any octave. */
+/** The right pitch class in any octave. */
 export const anyOctave: Judge = (midi, target) => (mod12(midi) === target.pc ? {} : null);
 
 export interface EngineOptions {
   source: AudioSourceKind;
-  /** Which drill this is, stamped on its records. Default: chord tones. */
-  mode?: DrillMode;
+  /** Which drill this is, stamped on its records. */
+  mode: DrillMode;
   /** The instrument played, stamped on its records. Default: guitar. */
   instrument?: InstrumentId;
   /** Default: every root twice, never the same pitch twice in a row (makeBag). */
@@ -219,7 +216,7 @@ export class DrillEngine {
   autoPausedNow = false;
   /** Pause after this long without a pick; null turns auto-pause off. */
   autoPauseMs: number | null = DEFAULT_AUTO_PAUSE_MS;
-  session: SessionCounters = { correct: 0, wrong: 0, times: [], lastMs: null };
+  session: SessionCounters = { correct: 0, wrong: 0 };
 
   private config!: DrillConfig;
   private segment!: SegmentRecord;
@@ -259,7 +256,7 @@ export class DrillEngine {
   }
 
   get mode(): DrillMode {
-    return this.opts.mode ?? 'chords';
+    return this.opts.mode;
   }
 
   get drill(): DrillConfig {
@@ -313,7 +310,7 @@ export class DrillEngine {
       startedAt: this.toWall(0),
       drill: this.config,
       source: this.opts.source,
-      mode: this.opts.mode ?? 'chords',
+      mode: this.opts.mode,
       instrument: this.instrument,
       ...this.opts.segmentInfo?.(),
     };
@@ -431,7 +428,7 @@ export class DrillEngine {
       autoPaused: this.autoPaused,
       wrong: this.wrong,
       source: this.opts.source,
-      mode: this.opts.mode ?? 'chords',
+      mode: this.opts.mode,
       instrument: this.instrument,
       midi: played,
       ...extra,
@@ -442,8 +439,6 @@ export class DrillEngine {
     }
     this.opts.onAttempt?.(attempt);
     this.session.correct++;
-    this.session.lastMs = attempt.responseMs;
-    if (!attempt.interrupted) this.session.times.push(attempt.responseMs);
 
     // Advance: next tone of this root, or the next root.
     this.toneIdx++;
@@ -458,6 +453,6 @@ export class DrillEngine {
   }
 
   resetSession() {
-    this.session = { correct: 0, wrong: 0, times: [], lastMs: null };
+    this.session = { correct: 0, wrong: 0 };
   }
 }

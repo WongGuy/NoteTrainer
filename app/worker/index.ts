@@ -15,7 +15,6 @@ import {
 } from './auth';
 import { answersJson, answersSql, type AnswersRow } from './answers';
 import { ANSWER_MODES, type AnswerMode } from '../shared/answers';
-import { computeStats, rangeStart, type AttemptRow } from '../shared/stats';
 import { FRET_COUNT, inBox, isFretBox } from '../shared/fretboard';
 import { validPlace } from '../shared/intervals';
 import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
@@ -34,9 +33,7 @@ import {
   isThemeColors,
   isToneOrder,
   type AttemptRecord,
-  type DrillConfig,
   type SegmentRecord,
-  type StatsRange,
   type SyncedSettings,
 } from '../shared/types';
 
@@ -125,8 +122,6 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       return putSettings(req, env);
     case 'POST /api/sync':
       return sync(req, env);
-    case 'GET /api/stats':
-      return stats(req, env, url);
     case 'GET /api/answers':
       return answers(req, env, url);
     default:
@@ -221,10 +216,9 @@ function validSettings(s: unknown): s is SyncedSettings {
     typeof v.a4Hz === 'number' &&
     v.a4Hz >= 400 &&
     v.a4Hz <= 480 &&
-    validDrill(v.drill) &&
     // Added later: older clients leave these out.
     (v.bass === undefined ||
-      (!!v.bass && validDrill(v.bass.drill) && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning) &&
+      (!!v.bass && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning) &&
         (v.bass.intervals === undefined || isIntervalsConfig(v.bass.intervals)))) &&
     (v.instruments === undefined || isInstrumentList(v.instruments)) &&
     (v.instrument === undefined || isInstrumentId(v.instrument)) &&
@@ -238,20 +232,6 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.customTheme === undefined || isThemeColors(v.customTheme)) &&
     (v.heatmap === undefined || isHeatmapChoice(v.heatmap)) &&
     (v.customHeat === undefined || isHeatColors(v.customHeat))
-  );
-}
-
-function validDrill(d: DrillConfig | undefined): boolean {
-  return (
-    !!d &&
-    Array.isArray(d.roots) &&
-    d.roots.length >= 1 &&
-    d.roots.every(isRoot) &&
-    Array.isArray(d.intervals) &&
-    d.intervals.length >= 1 &&
-    d.intervals.every(isInterval) &&
-    // Added later: older clients leave it out.
-    (d.order === undefined || isToneOrder(d.order))
   );
 }
 
@@ -297,8 +277,8 @@ function validSegment(s: SegmentRecord): boolean {
     Array.isArray(s.drill.intervals) &&
     s.drill.intervals.every(isInterval) &&
     (s.drill.order === undefined || isToneOrder(s.drill.order)) &&
+    isDrillMode(s.mode) &&
     // Added later: older clients leave these out.
-    (s.mode === undefined || isDrillMode(s.mode)) &&
     (s.instrument === undefined || isInstrumentId(s.instrument)) &&
     (s.box === undefined || isFretBox(s.box, INSTRUMENTS[instrumentOf(s)].tuning)) &&
     (s.by === undefined || (INTERVAL_BY as readonly unknown[]).includes(s.by))
@@ -326,10 +306,10 @@ function validAttempt(a: AttemptRecord): boolean {
     a.wrong.length <= 200 &&
     a.wrong.every(isMidi) &&
     SOURCES.has(a.source) &&
-    // Added later: older clients leave these out.
-    (a.mode === undefined || isDrillMode(a.mode)) &&
+    isDrillMode(a.mode) &&
+    // Added later: older clients leave it out.
     (a.midi === undefined || isMidi(a.midi)) &&
-    // Fretboard and interval answers say where they were played; chord-tone answers don't.
+    // Fretboard and interval answers say where they were played; chart answers don't.
     (a.mode === 'fretboard'
       ? isSquare(a.string, a.fret, tuning) &&
         // Added later: the box the note was played in, which holds the square played.
@@ -372,7 +352,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         Math.round(s.startedAt),
         JSON.stringify({ ...s.drill, ...(s.box && { box: s.box }), ...(s.by && { by: s.by }) }),
         s.source,
-        s.mode ?? 'chords',
+        s.mode,
         instrumentOf(s),
       ),
     );
@@ -399,7 +379,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         JSON.stringify(a.wrong),
         a.wrong.length,
         a.source,
-        a.mode ?? 'chords',
+        a.mode,
         a.midi ?? null,
         a.string ?? null,
         a.fret ?? null,
@@ -418,30 +398,11 @@ async function sync(req: Request, env: Env): Promise<Response> {
   return json({ accepted: goodAttempts.length, rejected: attempts.length - goodAttempts.length });
 }
 
-const RANGES = new Set<StatsRange>(['today', '7d', '30d', 'all']);
-
 /** The ?instrument= of a stats request (missing: guitar, as before bass). */
 function instrumentParam(url: URL): InstrumentId {
   const v = url.searchParams.get('instrument') ?? 'guitar';
   if (!isInstrumentId(v)) throw new HttpError(400, 'Bad instrument');
   return v;
-}
-
-async function stats(req: Request, env: Env, url: URL): Promise<Response> {
-  const user = await requireUser(env, req);
-  const range = (url.searchParams.get('range') ?? '7d') as StatsRange;
-  if (!RANGES.has(range)) throw new HttpError(400, 'Bad range');
-  const tz = Number(url.searchParams.get('tz') ?? '0');
-  const tzOffsetMin = Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? tz : 0;
-  const since = rangeStart(range, Date.now(), tzOffsetMin);
-  const instrument = instrumentParam(url);
-  const { results } = await env.DB.prepare(
-    `SELECT at, root, interval, response_ms, interrupted, auto_paused, wrong_count
-     FROM attempts WHERE user_id = ? AND mode = 'chords' AND instrument = ? AND at >= ? ORDER BY at`,
-  )
-    .bind(user.id, instrument, since)
-    .all<AttemptRow>();
-  return json(computeStats(results, range, tzOffsetMin));
 }
 
 /** Every answer in one drill (?mode=) on one instrument, for the page to work its stats out from. */

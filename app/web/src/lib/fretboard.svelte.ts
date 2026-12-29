@@ -423,7 +423,7 @@ export function fretboardInstrumentChanged() {
 /**
  * Guests only: erase the current instrument's fretboard answers kept in this tab,
  * so the squares, the bag weights and the round results all start over.
- * Chord-tone answers and the other instrument's stay.
+ * The other drills' answers and the other instrument's stay.
  */
 export function resetGuestFretboard() {
   if (account.user || fret.phase === 'running') return;

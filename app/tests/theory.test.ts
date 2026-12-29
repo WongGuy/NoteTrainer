@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INTERVALS, KEY_PAIRS, ROOTS, SCALES, drillRoot, midiName, pcName, pitchClass, scaleRoots, spellInterval, targetPc } from '../shared/theory';
-import { computeStats, median, rangeStart } from '../shared/stats';
+import { median, rangeStart } from '../shared/stats';
 
 describe('theory', () => {
   it('has the same choices as the old app', () => {
@@ -66,25 +66,5 @@ describe('stats', () => {
     expect(new Date(rangeStart('today', now, 480)).toISOString()).toBe('2026-12-13T08:00:00.000Z');
     expect(new Date(rangeStart('7d', now, 480)).toISOString()).toBe('2026-12-07T08:00:00.000Z');
     expect(rangeStart('all', now, 480)).toBe(0);
-  });
-
-  it('leaves paused attempts out of medians but counts timeouts', () => {
-    const base = { interval: '1', wrong_count: 0, auto_paused: 0, interrupted: 0 };
-    const rows = [
-      { ...base, at: Date.UTC(2026, 11, 13, 12), root: 'C', response_ms: 1000 },
-      { ...base, at: Date.UTC(2026, 11, 13, 12), root: 'C', response_ms: 3000 },
-      { ...base, at: Date.UTC(2026, 11, 13, 12), root: 'C', response_ms: 9000, interrupted: 1, auto_paused: 1 },
-      { ...base, at: Date.UTC(2026, 11, 13, 12), root: 'Db', response_ms: 500, wrong_count: 2 },
-    ];
-    const s = computeStats(rows, '7d', 0);
-    expect(s.totals.n).toBe(4);
-    expect(s.totals.wrong).toBe(2);
-    expect(s.totals.accuracy).toBeCloseTo(4 / 6);
-    expect(s.totals.timeouts).toBe(1);
-    const c = s.byRoot.find((g) => g.key === 'C')!;
-    expect(c.medianMs).toBe(2000);
-    expect(c.timeouts).toBe(1);
-    expect(s.byRoot.map((g) => g.key)).toEqual(['C', 'Db']);
-    expect(s.daily).toEqual([{ day: '2026-12-13', n: 4, medianMs: 1000, accuracy: 4 / 6 }]);
   });
 });

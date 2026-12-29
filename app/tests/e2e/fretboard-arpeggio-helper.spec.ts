@@ -76,7 +76,7 @@ test('on a freshly loaded page, audio waits for Start Audio, then stays on acros
   await startAudio.click();
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
   // Other pages and back: still running.
-  await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
+  await page.locator('nav').getByRole('link', { name: 'Intervals' }).click();
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
   await expect(page.getByRole('button', { name: /^Start(?! Audio)\b/ })).toBeVisible();

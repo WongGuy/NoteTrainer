@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { chordStats, register, tile, userMenu } from './fixtures';
+import { register, userMenu } from './fixtures';
 
 test('user menu: stats, update password, sign out and back in, reset account', async ({ page }) => {
   const u = await register(page);
@@ -8,8 +8,7 @@ test('user menu: stats, update password, sign out and back in, reset account', a
   await expect(page.locator('nav').getByRole('link', { name: 'Stats' })).toHaveCount(0);
   await userMenu(page, 'User Stats');
   await expect(page).toHaveURL(/#\/account$/);
-  await chordStats(page);
-  await expect(tile(page, 'Answered')).toHaveText('0');
+  await expect(page.getByRole('region', { name: 'Fretboard' })).toBeVisible();
 
   // Update the password: a wrong current one is refused.
   await userMenu(page, 'Account Settings');
@@ -63,7 +62,7 @@ test('stats open on the drill last used, or the fretboard', async ({ page }) => 
   await expect(page.getByRole('region', { name: 'Fretboard' })).toBeVisible();
 
   await register(page);
-  for (const drill of ['Intervals', 'Chord Tones', 'Fretboard', 'Intervals']) {
+  for (const drill of ['Intervals', 'Fretboard', 'Intervals']) {
     await page.locator('nav').getByRole('link', { name: drill }).click();
     await userMenu(page, 'User Stats');
     await shows(drill);

@@ -70,8 +70,8 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
   await instrumentSwitch(page).getByRole('button', { name: 'Bass' }).click();
   await expect(played).toHaveCount(squares);
 
-  // Chord Tones keeps each instrument's choices apart.
-  await page.locator('nav').getByRole('link', { name: 'Chord Tones' }).click();
+  // The instrument is the whole app's: other pages are on bass too.
+  await page.locator('nav').getByRole('link', { name: 'Intervals' }).click();
   await expect(instrumentSwitch(page).getByRole('button', { name: 'Bass' })).toHaveAttribute('aria-pressed', 'true');
 
   // Turn guitar off: bass only, no switch anywhere.

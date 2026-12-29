@@ -1,7 +1,7 @@
 # Turtlepick
 
 Learn the guitar or bass fretboard by ear and by hand. The site shows a note
-(or a root and its chord tones); you pick it on the neck; it hears what you
+(or a root and an interval, or a song's chords); you pick it on the neck; it hears what you
 played and times you. Your history syncs across computers.
 
 **Instruments.** Guitar (6-string, standard tuning) and bass (4-string, E A D G).
@@ -110,10 +110,6 @@ play from it, on the string to play it on.
   the same shape (#4 and b5, 2 and 9) count together, or with the Fretboard page's
   Split ♯ / ♭ on, each on its own part of the shape's square. A shape across guitar's G-B pair
   counts as the same one elsewhere.
-
-**Chord Tones**. A root and its chord tones, in order, any octave, untimed.
-Stats → by root, by interval, daily trend (chord tones only; the fretboard
-and intervals have their own stats views).
 
 **Chart**. The chord tones of a song's changes (`web/src/pages/ChartPage.svelte`), chord
 by chord at the player's own speed. The sheet is to this page what the neck is to
@@ -388,5 +384,4 @@ accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
   guitar and 4-string bass (the detector itself only needs a pitch range; bass
   defaults to 35-500 Hz). Bass detection is tested on synthesized strings only.
 - No offline mode, no password reset, no saved drill presets. The fretboard
-  and intervals drills adapt to your results; chord tones are asked in a fixed
-  pattern.
+  and intervals drills adapt to your results; a chart is asked as written.

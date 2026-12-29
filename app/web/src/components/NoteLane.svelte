@@ -4,7 +4,7 @@
   // smaller and dimmer the further off they are. Answering slides the lane over
   // instead of redrawing it, and a quick player keeps it cruising at their pace
   // (see lib/lane.ts), so the eyes can stay on what comes next. Every drill with a
-  // queue of names uses it: single notes, roots with their tones, and a chart's chords.
+  // queue of names uses it: single notes, and a chart's chords with their tones.
   import { spellInterval } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
   import { LaneScroll, laneRootPx, laneSpots, onFrames } from '../lib/lane';
@@ -16,7 +16,7 @@
     size = 1,
   }: {
     queue: QueueItem[];
-    /** Which tone of the current note is asked (chord tones). */
+    /** Which tone of the current note is asked (a chart's chords). */
     toneIdx: number;
     /** That tone has been missed: show which note it is. Leave out for a lane that never does. */
     missed?: boolean;

@@ -26,7 +26,7 @@ export function stored(records: AttemptRecord[], mode: AnswerMode, instrument: I
     for (const a of records)
       add.run(
         user, a.id, a.segmentId, a.at, a.root, a.interval, a.responseMs, +a.interrupted, JSON.stringify(a.wrong), a.wrong.length,
-        a.mode ?? 'chords', a.string ?? null, a.fret ?? null, a.rootString ?? null, a.rootFret ?? null,
+        a.mode, a.string ?? null, a.fret ?? null, a.rootString ?? null, a.rootFret ?? null,
         a.box?.loString ?? null, a.box?.hiString ?? null, a.box?.loFret ?? null, a.box?.hiFret ?? null, a.instrument ?? 'guitar',
       );
   const rows = db.prepare(answersSql(mode)).all(1, instrument) as unknown as AnswersRow[];

@@ -1,13 +1,12 @@
 // Reactive glue between a drill engine, the audio input and a drill page: what
-// the stage shows, plus start, pause and auto-pause. Each drill page (Chord
-// Tones, Fretboard, Intervals) owns one session, and a session only hears notes while its
+// the stage shows, plus start, pause and auto-pause. Each drill page
+// (Fretboard, Intervals, Chart) owns one session, and a session only hears notes while its
 // page is open, so playing on one page never answers the other's drill.
 
 import type { DrillEngine, NoteOutcome, QueueItem, Target } from './drill';
 import { audio, onDetector, setTunerMode } from './audio/engine.svelte';
 import type { DetectorEvent } from './audio/types';
 import { synced } from './settings.svelte';
-import { median } from '../../../shared/stats';
 import { midiName, pcName } from '../../../shared/theory';
 import { autoPauseMs } from '../../../shared/types';
 import { capLog } from './debug/capture';
@@ -22,7 +21,7 @@ export interface Feedback {
   seq: number;
 }
 
-/** What the shared stage (DrillStage.svelte) and the session tiles show. */
+/** What the shared stage (DrillStage.svelte) shows. */
 export interface StageView {
   started: boolean;
   paused: boolean;
@@ -36,8 +35,6 @@ export interface StageView {
   feedback: Feedback | null;
   correct: number;
   wrong: number;
-  medianMs: number | null;
-  lastMs: number | null;
 }
 
 export interface SessionHooks {
@@ -61,8 +58,6 @@ export class DrillSession {
     feedback: null,
     correct: 0,
     wrong: 0,
-    medianMs: null,
-    lastMs: null,
   });
 
   private engineRef: DrillEngine | null = null;
@@ -112,8 +107,6 @@ export class DrillSession {
     v.missed = e.missed;
     v.correct = e.session.correct;
     v.wrong = e.session.wrong;
-    v.medianMs = median(e.session.times);
-    v.lastMs = e.session.lastMs;
   }
 
   /** The page opened: hear notes from now on. */
@@ -153,13 +146,6 @@ export class DrillSession {
       e.pause(performance.now());
       this.refresh();
     }
-  }
-
-  /** Stop the drill: back to the start screen, its counts kept. */
-  end() {
-    this.suspend();
-    this.view.started = false;
-    this.view.feedback = null;
   }
 
   resetSession() {

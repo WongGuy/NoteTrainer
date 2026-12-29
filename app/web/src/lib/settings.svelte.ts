@@ -50,10 +50,10 @@ function loadInputs(): Record<InstrumentId, InputSelection | null> {
 }
 
 /** The drills' pages, in the header's order. */
-export const DRILLS = ['fretboard', 'intervals', 'chord-tones', 'chart'] as const;
+export const DRILLS = ['fretboard', 'intervals', 'chart'] as const;
 
 /** The drills with a view on the Stats page. */
-export const STATS_DRILLS = ['fretboard', 'intervals', 'chord-tones'] as const;
+export const STATS_DRILLS = ['fretboard', 'intervals'] as const;
 export type Drill = (typeof STATS_DRILLS)[number];
 
 function loadStatsDrill(): Drill {
@@ -145,12 +145,18 @@ function tidyFretboard(f: FretboardConfig, inst: InstrumentId, customBoxes: bool
   return box === f.box && spelling === f.spelling ? f : { ...f, box, spelling };
 }
 
+/** Settings saved while there was a Chord Tones drill hold its choices: left out. */
+function withoutDrill<T extends object>(saved: T): T {
+  const { drill: _, ...rest } = saved as T & { drill?: unknown };
+  return rest as T;
+}
+
 function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
-  const s = { ...DEFAULT_SYNCED, ...saved };
+  const s = { ...DEFAULT_SYNCED, ...withoutDrill(saved) };
   const custom = s.customBoxes ?? false;
   const fretboard = tidyFretboard(s.fretboard, 'guitar', custom);
-  const bass = s.bass && { ...s.bass, fretboard: tidyFretboard(s.bass.fretboard, 'bass', custom) };
-  return fretboard === s.fretboard && bass?.fretboard === s.bass?.fretboard ? s : { ...s, fretboard, bass };
+  const bass = s.bass && { ...withoutDrill(s.bass), fretboard: tidyFretboard(s.bass.fretboard, 'bass', custom) };
+  return { ...s, fretboard, ...(bass && { bass }) };
 }
 
 /** Offer the Custom box shape, or not (a custom box in use becomes 12x1). */

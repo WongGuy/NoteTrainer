@@ -8,7 +8,7 @@ import {
   stringNames,
 } from '../shared/instruments';
 import { STANDARD_TUNING, cellForMidi, drillPitchClasses, isFretBox, pitchAt, shiftBox, stepToward, validBox, type FretBox } from '../shared/fretboard';
-import { DEFAULT_SYNCED, defaultFretboard, fretCount, instrumentPatch, instrumentSettings, isFretboardConfig } from '../shared/types';
+import { DEFAULT_INTERVALS, DEFAULT_SYNCED, defaultFretboard, fretCount, instrumentPatch, instrumentSettings, isFretboardConfig } from '../shared/types';
 import { DrillEngine } from '../web/src/lib/drill';
 import type { AttemptRecord, SegmentRecord } from '../shared/types';
 
@@ -89,13 +89,13 @@ describe('bass geometry', () => {
 describe('per-instrument settings', () => {
   it('keeps guitar at the top level and bass under `bass`', () => {
     const s = DEFAULT_SYNCED;
-    expect(instrumentSettings(s, 'guitar')).toEqual({ drill: s.drill, fretboard: s.fretboard });
+    expect(instrumentSettings(s, 'guitar')).toEqual({ fretboard: s.fretboard });
     expect(instrumentSettings(s, 'bass').fretboard.box).toEqual({ loString: 4, hiString: 4, loFret: 0, hiFret: 11 }); // 12x1 on low E
 
-    const drill = { roots: ['E'], intervals: ['1', '5'] };
-    expect(instrumentPatch(s, 'guitar', { drill })).toEqual({ drill });
-    const bass = instrumentPatch(s, 'bass', { drill }).bass!;
-    expect(bass.drill).toEqual(drill);
+    const intervals = { ...DEFAULT_INTERVALS, fret: 7 };
+    expect(instrumentPatch(s, 'guitar', { intervals })).toEqual({ intervals });
+    const bass = instrumentPatch(s, 'bass', { intervals }).bass!;
+    expect(bass.intervals).toEqual(intervals);
     expect(bass.fretboard).toEqual(defaultFretboard('bass'));
   });
 });
@@ -109,6 +109,7 @@ describe('drill records', () => {
       { roots: ['C'], intervals: ['1'] },
       {
         source: 'browser',
+        mode: 'fretboard',
         rng: () => 0.5,
         newId: () => `id-${String(++n).padStart(6, '0')}`,
         onAttempt: (a) => attempts.push(a),

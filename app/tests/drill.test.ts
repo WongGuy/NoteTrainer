@@ -21,6 +21,7 @@ function engine(roots: string[], intervals: string[], seed = 1, order?: ToneOrde
     { roots, intervals, order },
     {
       source: 'browser',
+      mode: 'charts',
       rng: seeded(seed),
       toWall: (ms) => 1_700_000_000_000 + ms,
       newId: () => `id-${String(++ids).padStart(6, '0')}`,
@@ -221,7 +222,6 @@ describe('DrillEngine', () => {
     expect(e.onNote(m(e.current.pc) + 12, 9030, 9060).kind).toBe('ignored');
     expect(e.onNote(m(e.current.pc), 9600, 9620).kind).toBe('correct');
     expect(attempts[0]).toMatchObject({ responseMs: 600, interrupted: true, autoPaused: true });
-    expect(e.session.times).toEqual([]);
     // The next attempt is clean.
     e.onNote(m(e.current.pc), 10000, 10010);
     expect(attempts[1]).toMatchObject({ responseMs: 400, interrupted: false, autoPaused: false });
@@ -268,14 +268,14 @@ describe('DrillEngine', () => {
     expect(attempts[1].responseMs).toBe(500);
   });
 
-  it('stamps chord-tone records with their mode and the pitch played', () => {
+  it('stamps records with their mode and the pitch played', () => {
     const { e, attempts, segments } = engine(['C', 'D'], ['1']);
     e.start(0);
     const played = m(e.current.pc) - 12;
     e.onNote(played, 100, 100);
-    expect(attempts[0]).toMatchObject({ mode: 'chords', midi: played });
+    expect(attempts[0]).toMatchObject({ mode: 'charts', midi: played });
     expect(attempts[0].string).toBeUndefined();
-    expect(segments[0].mode).toBe('chords');
+    expect(segments[0].mode).toBe('charts');
   });
 
   it('counts unpaused time for timed rounds', () => {

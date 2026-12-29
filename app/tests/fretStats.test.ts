@@ -43,7 +43,7 @@ describe('fretboard squares per day or session', () => {
     fret(1, 3, 2, 600, { segmentId: 's2', box: undefined }), // saved without a box
     fret(1, 5, 0, 500, { segmentId: 's2' }),
     fret(1, 3, 2, 800, { segmentId: 's2', instrument: 'bass' }),
-    fret(1, 3, 2, 700, { mode: 'chords', string: undefined, fret: undefined, box: undefined }), // chord tones
+    fret(1, 3, 2, 700, { mode: 'charts', string: undefined, fret: undefined, box: undefined }), // another drill
   ];
 
   it('sums each square by box size and local day, first try first, with its averages by then', () => {

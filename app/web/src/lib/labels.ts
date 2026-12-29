@@ -7,7 +7,6 @@ import type { ColorBy, ToneOrder } from '../../../shared/types';
 export const PAGE_LABEL = {
   fretboard: 'Fretboard',
   intervals: 'Intervals',
-  'chord-tones': 'Chord Tones',
   chart: 'Chart',
   settings: 'Settings',
 } as const;

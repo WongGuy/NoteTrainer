@@ -3,8 +3,7 @@
 // and the note detector.
 
 import type { AnswersResponse } from '../../../shared/answers';
-import { statsFromRecords } from '../../../shared/stats';
-import { DEFAULT_SYNCED, type AttemptRecord, type StatsRange } from '../../../shared/types';
+import { DEFAULT_SYNCED, type AttemptRecord } from '../../../shared/types';
 import type { Scene } from './scenes';
 
 const real = { fetch: window.fetch.bind(window), WebSocket: window.WebSocket, setTimeout: window.setTimeout.bind(window) };
@@ -136,16 +135,12 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
   const over = scene.api?.[`${method} ${url.pathname}`];
   if (over) return over;
   const q = url.searchParams;
-  const tz = Number(q.get('tz') ?? 0);
   const inst = q.get('instrument') ?? 'guitar';
-  const range = (q.get('range') ?? 'all') as StatsRange;
   switch (url.pathname) {
     case '/api/me':
       return scene.user ? { body: { username: 'turtle' } } : { status: 401, body: {} };
     case '/api/settings':
       return { body: { settings: null, updatedAt: 0 } };
-    case '/api/stats':
-      return { body: statsFromRecords(records, range, tz) };
     case '/api/answers': {
       const mode = q.get('mode');
       const groups = records

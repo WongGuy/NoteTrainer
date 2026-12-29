@@ -18,11 +18,11 @@ import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret } from './int
 import { ROOTS, isRoot } from './theory';
 
 /**
- * Which drill a record comes from. Records made before the fretboard drill have none: chord tones.
+ * Which drill a record comes from.
  * Intervals answered in Learn, with the answer showing, are 'intervals-learn': kept, but in no stats.
- * So are chord tones played through a chart ('charts'), where the next chord is seen coming.
+ * So are answers on the Chart page ('charts'), where the next chord is seen coming.
  */
-export const DRILL_MODES = ['chords', 'fretboard', 'intervals', 'intervals-learn', 'charts'] as const;
+export const DRILL_MODES = ['fretboard', 'intervals', 'intervals-learn', 'charts'] as const;
 export type DrillMode = (typeof DRILL_MODES)[number];
 
 export function isDrillMode(v: unknown): v is DrillMode {
@@ -263,7 +263,6 @@ export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
 
 /** One instrument's drill choices. */
 export interface InstrumentSettings {
-  drill: DrillConfig;
   fretboard: FretboardConfig;
   /** Added later: missing means DEFAULT_INTERVALS. */
   intervals?: IntervalsConfig;
@@ -271,9 +270,7 @@ export interface InstrumentSettings {
 
 /** Settings that follow the user across devices. */
 export interface SyncedSettings {
-  /** Guitar's chord-tone choices (bass has its own, in `bass`). */
-  drill: DrillConfig;
-  /** Guitar's fretboard choices. Added later: older saved settings leave it out (the default applies). */
+  /** Guitar's fretboard choices (bass has its own, in `bass`). Added later: older saved settings leave it out (the default applies). */
   fretboard: FretboardConfig;
   /** Guitar's interval choices. Added later: missing means DEFAULT_INTERVALS. */
   intervals?: IntervalsConfig;
@@ -346,13 +343,7 @@ export const isHeatColors = (v: unknown): v is string[] =>
 export const AUTO_PAUSE_MIN_SEC = 2;
 export const AUTO_PAUSE_MAX_SEC = 60;
 
-export const DEFAULT_DRILL: DrillConfig = {
-  roots: ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'],
-  intervals: ['1'],
-};
-
 export const DEFAULT_SYNCED: SyncedSettings = {
-  drill: DEFAULT_DRILL,
   fretboard: DEFAULT_FRETBOARD,
   a4Hz: 440,
   autoPause: true,
@@ -361,8 +352,8 @@ export const DEFAULT_SYNCED: SyncedSettings = {
 
 /** An instrument's drill choices (guitar's sit at the top level, where they were before bass). */
 export function instrumentSettings(s: SyncedSettings, id: InstrumentId): InstrumentSettings {
-  if (id === 'guitar') return { drill: s.drill, fretboard: s.fretboard, intervals: s.intervals };
-  return s.bass ?? { drill: DEFAULT_DRILL, fretboard: defaultFretboard('bass') };
+  if (id === 'guitar') return { fretboard: s.fretboard, intervals: s.intervals };
+  return s.bass ?? { fretboard: defaultFretboard('bass') };
 }
 
 /** The settings change that stores an instrument's drill choices. */
@@ -384,8 +375,7 @@ export interface SegmentRecord {
   startedAt: number;
   drill: DrillConfig;
   source: AudioSourceKind;
-  /** Added later: missing means chord tones. */
-  mode?: DrillMode;
+  mode: DrillMode;
   /** Fretboard drill: the box being practised. */
   box?: FretBox;
   /** Intervals drill: what the circle said. */
@@ -412,8 +402,7 @@ export interface AttemptRecord {
   /** MIDI numbers of wrong notes played while this target was current. */
   wrong: number[];
   source: AudioSourceKind;
-  /** Added later: missing means chord tones. */
-  mode?: DrillMode;
+  mode: DrillMode;
   /** MIDI note of the correct pick (added later). */
   midi?: number;
   /** Fretboard and intervals drills: the square played, as string (1 = highest) and fret. */
@@ -434,24 +423,6 @@ export interface SyncRequest {
 }
 
 export type StatsRange = 'today' | '7d' | '30d' | 'all';
-
-export interface StatsGroup {
-  key: string;
-  /** Answered targets. */
-  n: number;
-  /** Median response over attempts without a pause, ms (null when none). */
-  medianMs: number | null;
-  wrong: number;
-  timeouts: number;
-}
-
-export interface StatsDay {
-  /** Local date, YYYY-MM-DD. */
-  day: string;
-  n: number;
-  medianMs: number | null;
-  accuracy: number | null;
-}
 
 /** How the Stats page's fretboard chart groups tries: a point per day, or per session. */
 export type TallyBy = 'day' | 'session';
@@ -529,12 +500,4 @@ export interface ShapeStep extends CellStats {
   at: number;
   /** All its tries by then, not just those its stats count. */
   total: number;
-}
-
-export interface StatsResponse {
-  range: StatsRange;
-  totals: { n: number; wrong: number; accuracy: number | null; medianMs: number | null; timeouts: number };
-  byRoot: StatsGroup[];
-  byInterval: StatsGroup[];
-  daily: StatsDay[];
 }

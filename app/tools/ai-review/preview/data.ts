@@ -3,7 +3,7 @@
 import type { Chart } from '../../../shared/chart';
 import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
-import { INTERVALS, ROOTS, mod12, targetPc } from '../../../shared/theory';
+import { mod12, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
 const DAY = 86_400_000;
@@ -22,7 +22,7 @@ const BOXES: FretBox[] = [
   { loString: 1, hiString: 3, loFret: 3, hiFret: 3 }, // 1x3, a custom shape on one fret
 ];
 
-/** `days` back from now, one session per box, one of chord tones and one of intervals on each day. */
+/** `days` back from now, one session per box and one of intervals on each day. */
 export function history(days = 8): AttemptRecord[] {
   const r = random(7);
   const out: AttemptRecord[] = [];
@@ -64,11 +64,6 @@ export function history(days = 8): AttemptRecord[] {
         );
       }
     });
-    for (let i = 0; i < 40; i++) {
-      const root = ROOTS[Math.floor(r() * (ROOTS.length - 2))];
-      const interval = INTERVALS[Math.floor(r() * 4)].name;
-      add({ segmentId: `chords-${d}`, at: start + 1_200_000 + i * 2_000, root, interval, targetPc: targetPc(root, interval), mode: 'chords' }, d);
-    }
     // Mostly the first intervals, so later shapes have few tries or none.
     for (let i = 0; i < 90; i++) {
       const roots: RootChoice = { by: 'fret', frets: [5, 6, 7, 8] };
