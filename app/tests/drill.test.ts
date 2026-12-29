@@ -443,6 +443,31 @@ describe('chords', () => {
     expect(e.shown).toBe(false);
   });
 
+  it('takes a strum as every note still to come', () => {
+    const { e, attempts, all } = chords();
+    expect(e.onStrum(null, 1200, 1350)).toMatchObject({ kind: 'strum', voicing: all[0], notes: all[0].notes.map((n) => ({ midi: n.midi, ms: 1200 / all[0].notes.length })) });
+    expect(e.session.correct).toBe(all[0].notes.length);
+    expect(attempts[0]).toMatchObject({ responseMs: 1200, wrong: [], picks: all[0].notes.map((n) => [n.string, 1200]) });
+    expect(chordTry(attempts[0])!.strummed).toBe(true);
+    // One note first, and then all of them.
+    const second = all[1].notes;
+    e.onNote(second[0].midi, 2200, 2250);
+    expect(e.onStrum(null, 3200, 3350)).toMatchObject({ kind: 'strum', notes: second.slice(1).map((n) => ({ midi: n.midi })) });
+    expect(attempts[1].picks).toEqual([[second[0].string, 1000], ...second.slice(1).map((n) => [n.string, 2000])]);
+    expect(chordTry(attempts[1])!.strummed).toBe(false);
+  });
+
+  it('counts a strum with a wrong note in it as one mistake', () => {
+    const { e, all } = chords();
+    const wrong = all[0].notes[1].midi + 1;
+    expect(e.onStrum(wrong, 500, 650)).toMatchObject({ kind: 'wrong', midi: wrong });
+    expect([e.session.wrong, e.shown]).toEqual([1, false]);
+    e.onStrum(wrong, 1500, 1650);
+    expect(e.shown).toBe(true);
+    e.pause(2000);
+    expect(e.onStrum(null, 2100, 2250).kind).toBe('ignored');
+  });
+
   it('lets notes heard well below the chord go by', () => {
     const { e, all } = chords();
     const low = Math.min(...all[0].notes.map((n) => n.midi));

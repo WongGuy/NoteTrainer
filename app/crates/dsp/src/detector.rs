@@ -35,9 +35,13 @@
 //! Safety net: while a note sounds with no pick in progress, the pitch is re-checked
 //! every few milliseconds. If it settles on a different semitone at a similar
 //! loudness, that is reported as a new note (its onset is estimated).
+//!
+//! With `ringing` on, none of that runs but the level followers: `ringing.rs` finds and
+//! reads the picks.
 
 use crate::params::Params;
-use crate::{hz_to_midi, MIN_FREQ_FLOOR_HZ};
+use crate::ringing::{Heard, Ringing};
+use crate::{hz_to_midi, midi_to_hz, MIN_FREQ_FLOOR_HZ};
 
 /// Most events a single `process` call can report. Extra events are dropped.
 pub const MAX_EVENTS: usize = 16;
@@ -79,6 +83,10 @@ pub enum EventKind {
     /// A pick that gave the same note as the previous pick within `repeat_ms`, or the
     /// note already sounding without getting louder: not a new note.
     Repeat = 5,
+    /// `ringing` only: the chord asked for, strummed.
+    Chord = 6,
+    /// `ringing` only: that chord strummed with one note wrong, which is `midi`.
+    WrongChord = 7,
 }
 
 /// Number of points kept in the scope history ring.
@@ -217,6 +225,7 @@ struct Derived {
     confirmations: u32,
     subharmonic: bool,
     tuner: bool,
+    ringing: bool,
     change_on: bool,
     change_hop: usize,
     change_ratio: f32,
@@ -275,6 +284,8 @@ pub struct Detector {
     chg_note: i32,
     chg_count: u32,
     chg_first_frame: u64,
+
+    strings: Ringing,
 
     win: Vec<f32>,
     d: Vec<f32>,
@@ -356,6 +367,7 @@ impl Detector {
             chg_note: i32::MIN,
             chg_count: 0,
             chg_first_frame: 0,
+            strings: Ringing::new(ar),
             win: vec![0.0; n_cap_abs],
             d: vec![0.0; tau_abs + 2],
             cm: vec![0.0; tau_abs + 2],
@@ -380,7 +392,16 @@ impl Detector {
     /// Apply new settings. Never allocates, so it may be called from the audio thread.
     pub fn set_params(&mut self, params: Params) {
         let p = params.sanitized();
+        if p.ringing != self.params.ringing {
+            // The other way of listening starts from nothing.
+            self.strings.reset();
+            self.state = State::Idle;
+            self.held = false;
+            self.last_note = i32::MIN;
+            self.last_pick_note = i32::MIN;
+        }
         self.params = p;
+        self.strings.configure(p.a4_hz, p.min_freq_hz, p.max_freq_hz, p.gate_db, p.chord());
         let ar = self.ar;
         let ms = |v: f32| ((v * ar / 1000.0).round() as usize).max(1);
         let tau_abs = self.d.len() - 2;
@@ -422,6 +443,7 @@ impl Detector {
             confirmations: p.confirmations as u32,
             subharmonic: p.subharmonic_check >= 0.5,
             tuner: p.tuner_mode >= 0.5,
+            ringing: p.ringing >= 0.5,
             change_on: p.pitch_change_notes >= 0.5,
             change_hop: ms(6.0),
             change_ratio: 10f32.powf(-p.pitch_change_db / 10.0),
@@ -499,6 +521,7 @@ impl Detector {
         self.zeros = 0;
         self.recovering = 0;
         self.ring.iter_mut().for_each(|v| *v = 0.0);
+        self.strings.reset();
         self.state = State::Idle;
         self.since_onset = usize::MAX / 2;
         self.cand_count = 0;
@@ -621,7 +644,7 @@ impl Detector {
         // the last pick cannot fire again this way.
         let gap_ok = self.since_onset >= dv.min_gap
             || self.fast_b > self.peak_since_onset * dv.onset_ratio * dv.onset_ratio;
-        if (attack || (fire && gap_ok)) && self.fast_b > dv.gate_pow {
+        if (attack || (fire && gap_ok)) && self.fast_b > dv.gate_pow && !dv.ringing {
             self.armed_b = false;
             self.armed_m = false;
             self.peak_since_onset = 0.0;
@@ -652,6 +675,12 @@ impl Detector {
             self.scope_flags = 0;
         }
 
+        if dv.ringing {
+            if let Some((ago, heard)) = self.strings.push(x) {
+                self.on_heard(ago, heard);
+            }
+        }
+
         if self.state == State::Analyzing {
             self.since_attempt += 1;
             if self.since_onset > dv.max_wait || self.fast_b < dv.gate_pow * 0.1 {
@@ -680,6 +709,27 @@ impl Detector {
                 self.tuner_reading();
             }
         }
+    }
+
+    /// `ringing.rs` heard something, picked `ago` analysis samples back.
+    fn on_heard(&mut self, ago: u64, heard: Heard) {
+        let (kind, midi, clarity) = match heard {
+            Heard::Note { midi, clarity } => (EventKind::Note, midi, clarity),
+            Heard::Again { midi, clarity } => (EventKind::Repeat, midi, clarity),
+            Heard::Chord => (EventKind::Chord, 0, 1.0),
+            Heard::WrongChord { midi } => (EventKind::WrongChord, midi, 1.0),
+            Heard::Unsure => (EventKind::Unpitched, 0, 0.0),
+        };
+        let event = Event {
+            kind: EventKind::Onset,
+            onset_frame: self.frame_pos.saturating_sub(ago * self.decim as u64),
+            emit_frame: self.frame_pos,
+            level_db: self.level_db(),
+            ..Event::default()
+        };
+        self.push(event);
+        let freq_hz = if midi > 0 { midi_to_hz(midi as f32, self.params.a4_hz) } else { 0.0 };
+        self.push(Event { kind, freq_hz, midi: midi as f32, clarity, ..event });
     }
 
     fn on_onset(&mut self) {

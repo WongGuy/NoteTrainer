@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { drillsHear, setRinging } from '../lib/audio/engine.svelte';
+  import { askChord, drillsHear, setRinging } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { chordSettings } from '../lib/settings.svelte';
   import { canStart, chords, dueToday, endSession, loadHistory, packDeck, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
@@ -47,6 +47,11 @@
 
   $effect(() => {
     if (!drillsHear()) session.suspend();
+  });
+
+  $effect(() => {
+    const v = inRound && !view.paused ? view.queue[0]?.voicing : undefined;
+    void askChord(v ? v.notes.map((n) => n.midi) : []);
   });
 
   $effect(() => {

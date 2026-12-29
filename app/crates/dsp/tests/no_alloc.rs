@@ -45,12 +45,19 @@ fn process_does_not_allocate() {
         tuner.tuner_mode = 1.0;
 
         ARMED.with(|a| a.set(true));
-        for b in 0..2000 {
+        for b in 0..6000 {
             if b % 40 == 0 {
                 synth.pluck(b % 6, 82.41 * (1.0 + (b % 24) as f32 / 12.0), 0.3);
             }
             if b == 1000 {
                 det.set_params(tuner);
+            }
+            if b == 1200 {
+                // Strums, too: every string at once, with a chord to compare them with.
+                det.set_params(Params { ringing: 1.0, chord1: 43.0, chord2: 47.0, chord3: 50.0, chord4: 55.0, ..Params::default() });
+            }
+            if b > 1200 && b % 160 == 0 {
+                (0..6).for_each(|v| synth.pluck(v, 98.0 * (1.0 + v as f32 / 4.0), 0.2));
             }
             synth.render(&mut buf);
             det.process_strided(&buf, 2, 0);

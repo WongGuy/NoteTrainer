@@ -13,14 +13,17 @@ export type AnswerMode = (typeof ANSWER_MODES)[number];
 export type Answer = Pick<
   AttemptRecord,
   | 'segmentId' | 'at' | 'root' | 'interval' | 'responseMs' | 'interrupted' | 'wrong'
-  | 'mode' | 'instrument' | 'string' | 'fret' | 'box' | 'rootString' | 'rootFret' | 'shape' | 'shown'
->;
+  | 'mode' | 'instrument' | 'string' | 'fret' | 'box' | 'rootString' | 'rootFret' | 'shape' | 'shown' | 'picks'
+> & {
+  /** A chord's notes all came at once. Worked out from its `picks` where the answer has them. */
+  strummed?: boolean;
+};
 
-/** One answer: at, session, response ms, interrupted, wrong notes, then its box (null: saved without one), its interval and root's square, or its chord shape and whether it was shown. */
+/** One answer: at, session, response ms, interrupted, wrong notes, then its box (null: saved without one), its interval and root's square, or its chord shape, whether it was shown and whether it was strummed (missing: from a server before strums). */
 type Common = [at: number, session: string, ms: number, interrupted: number, wrong: number[]];
 type FretRow = [...Common, loString: number | null, hiString: number, loFret: number, hiFret: number];
 type IntervalRow = [...Common, interval: string, rootString: number | null, rootFret: number | null];
-type ChordRow = [...Common, shape: string, shown: number];
+type ChordRow = [...Common, shape: string, shown: number, strummed?: number];
 
 export interface AnswersResponse {
   /** By the square played (a chord's: its root's) and the root's name. */
@@ -39,8 +42,8 @@ export function readAnswers({ groups }: AnswersResponse, mode: AnswerMode, instr
           return { ...answer, interval: '1', ...(loString != null && { box: { loString, hiString, loFret, hiFret } }) };
         }
         if (mode === 'chord-shapes') {
-          const [, , , , , shape, shown] = row as ChordRow;
-          return { ...answer, interval: '1', shape, shown: !!shown };
+          const [, , , , , shape, shown, strummed] = row as ChordRow;
+          return { ...answer, interval: '1', shape, shown: !!shown, strummed: !!strummed };
         }
         const [, , , , , interval, rootString, rootFret] = row as IntervalRow;
         return { ...answer, interval, ...(rootString != null && rootFret != null && { rootString, rootFret }) };

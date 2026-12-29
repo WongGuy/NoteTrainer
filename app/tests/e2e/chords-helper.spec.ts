@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { HELPER_PORT } from '../../playwright.config';
 import { CHORD_PACKS, chordShape, packShapes, voicing } from '../../shared/chordShapes';
 import { STANDARD_TUNING } from '../../shared/fretboard';
-import { guitar, register, savedAnswers, useHelper } from './fixtures';
+import { guitar, register, savedAnswers, untilHeard, useHelper, type Heard } from './fixtures';
 
 /** The chord to play, read off its diagram, with each note's pitch worked out from its shape. */
 async function chord(page: Page) {
@@ -18,7 +18,10 @@ async function chord(page: Page) {
 const strings = (page: Page, which = '') =>
   page.locator(`.chord.current svg [data-string]${which}`).evaluateAll((all) => all.map((c) => Number(c.getAttribute('data-string'))).sort());
 
-/** A guitar whose strings ring on under each other. */
+/**
+ * A guitar whose strings ring on under each other. About 1 in 100 of its notes goes
+ * unheard (crates/dsp/tests/ringing.rs), and is then picked again.
+ */
 async function ringing() {
   const ws = new WebSocket(`ws://127.0.0.1:${HELPER_PORT}`);
   await new Promise<void>((resolve, reject) => {
@@ -26,16 +29,30 @@ async function ringing() {
     ws.onerror = () => reject(new Error('helper not reachable'));
   });
   return {
-    async pluck({ midi, string }: { midi: number; string: number }) {
-      ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
-      await new Promise((r) => setTimeout(r, 450));
+    async pluck({ midi, string }: { midi: number; string: number }, heard: Heard) {
+      const play = async () => {
+        ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
+        await new Promise((r) => setTimeout(r, 450));
+      };
+      await untilHeard(`MIDI ${midi}`, play, heard);
+    },
+    /** Every string of a chord in one stroke. */
+    async strum(notes: { midi: number; string: number }[], heard: Heard) {
+      const play = async () => {
+        for (const { midi, string } of notes) {
+          ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
+          await new Promise((r) => setTimeout(r, 8));
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      };
+      await untilHeard('strum', play, heard);
     },
     close: () => ws.close(),
   };
 }
 
-const right = (page: Page, n: number) => expect(page.locator('.count .ok')).toHaveText(`${n} ✓`);
-const wrong = (page: Page, n: number) => expect(page.locator('.count .no')).toHaveText(`${n} ✗`);
+const right = (page: Page, n: number, timeout?: number) => expect(page.locator('.count .ok')).toHaveText(`${n} ✓`, { timeout });
+const wrong = (page: Page, n: number, timeout?: number) => expect(page.locator('.count .no')).toHaveText(`${n} ✗`, { timeout });
 
 test('chords with the ASIO helper (fake device): a review, what shows when, results, stats, bass', async ({ page }) => {
   test.setTimeout(150_000);
@@ -58,19 +75,15 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     const root = first.notes.find((n) => n.label === '1')!;
     expect(await strings(page)).toEqual([root.string]);
     const [a, b, ...rest] = [...first.notes].reverse();
-    await g.pluck(a.midi);
-    await right(page, 1);
+    await g.pluck(a.midi, (t) => right(page, 1, t));
     expect(await strings(page, '.done')).toEqual([a.string]);
     // The same note again is a mistake, and so is one that isn't in the chord. Two show the rest.
-    await g.pluck(a.midi);
-    await wrong(page, 1);
+    await g.pluck(a.midi, (t) => wrong(page, 1, t));
     await expect(page.locator('.fb.bad')).toContainText('repeat');
     expect((await strings(page)).length).toBe(2);
-    await g.pluck(root.midi + 1);
-    await wrong(page, 2);
+    await g.pluck(root.midi + 1, (t) => wrong(page, 2, t));
     expect(await strings(page)).toEqual(first.notes.map((n) => n.string).sort());
-    for (const n of [b, ...rest]) await g.pluck(n.midi);
-    await right(page, first.notes.length);
+    for (const [i, n] of [b, ...rest].entries()) await g.pluck(n.midi, (t) => right(page, i + 2, t));
 
     // The others go well, with the strings ringing on; the failed one comes back twice, hidden again.
     let notes = first.notes.length;
@@ -79,9 +92,15 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
       const c = await chord(page);
       asked.push(c.id);
       expect(await strings(page)).toEqual([chordShape(c.id)!.rootString]);
-      for (const n of c.notes) await r.pluck(n);
+      // One of them is strummed.
+      if (asked.length === 3) await r.strum(c.notes, (t) => right(page, notes + c.notes.length, t));
+      else
+        for (const [i, n] of c.notes.entries()) {
+          // The very last note ends the review.
+          const over = asked.length === 6 && i === c.notes.length - 1;
+          await r.pluck(n, (t) => (over ? expect(page.locator('.results')).toBeVisible({ timeout: t }) : right(page, notes + i + 1, t)));
+        }
       notes += c.notes.length;
-      if (asked.length < 6) await right(page, notes);
     }
     const [, ...others] = packShapes('basic').slice(0, 3).map((x) => x.id);
     expect(asked.slice(0, 4)).toEqual([first.id, ...others, first.id]);
@@ -99,6 +118,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     expect(answers.map((x) => x.shape)).toEqual(asked);
     expect(answers.map((x) => x.shown)).toEqual([true, false, false, false, false, false]);
     expect(answers.map((x) => x.wrong.length)).toEqual([2, 0, 0, 0, 0, 0]);
+    expect(answers.map((x) => x.strummed)).toEqual([false, false, true, false, false, false]);
 
     // Another pack starts too, and then this one again, each with its own chords.
     const pack = page.getByRole('group', { name: 'Chord pack' });
@@ -106,8 +126,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     await page.getByRole('button', { name: /^Start(?! Audio)/ }).click();
     const shell = await chord(page);
     expect(shell.id).toBe(packShapes('shell')[0].id);
-    for (const n of shell.notes) await r.pluck(n);
-    await right(page, shell.notes.length);
+    for (const [i, n] of shell.notes.entries()) await r.pluck(n, (t) => right(page, i + 1, t));
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
     await pack.getByRole('button', { name: 'Basic' }).click();

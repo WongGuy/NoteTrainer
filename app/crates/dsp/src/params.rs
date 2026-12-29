@@ -58,6 +58,17 @@ pub struct Params {
     /// treated as part of that pick (pick scrape before the real attack, or a level
     /// wobble) and reported as `Repeat` instead of `Note`. 0 = off.
     pub repeat_ms: f32,
+    /// 1 = other strings are left ringing under each note, and a chord may be strummed
+    /// (the Chords drill). Notes are then read as `ringing.rs` does it; of the settings
+    /// above only the reference pitch, range, gate and gain still count.
+    pub ringing: f32,
+    /// The chord asked for, as MIDI notes, 0 = none: a strum is compared with it.
+    pub chord1: f32,
+    pub chord2: f32,
+    pub chord3: f32,
+    pub chord4: f32,
+    pub chord5: f32,
+    pub chord6: f32,
 }
 
 impl Default for Params {
@@ -88,6 +99,13 @@ impl Default for Params {
             pitch_change_db: 6.0,
             input_gain_db: 0.0,
             repeat_ms: 120.0,
+            ringing: 0.0,
+            chord1: 0.0,
+            chord2: 0.0,
+            chord3: 0.0,
+            chord4: 0.0,
+            chord5: 0.0,
+            chord6: 0.0,
         }
     }
 }
@@ -98,7 +116,7 @@ pub const RINGING_TOLERANT_YIN_THRESHOLD: f32 = 0.15;
 
 impl Params {
     /// Wire order for the flat array form. Matches the field order above.
-    pub const KEYS: [&'static str; 20] = [
+    pub const KEYS: [&'static str; 27] = [
         "a4Hz",
         "minFreqHz",
         "maxFreqHz",
@@ -119,8 +137,20 @@ impl Params {
         "pitchChangeDb",
         "inputGainDb",
         "repeatMs",
+        "ringing",
+        "chord1",
+        "chord2",
+        "chord3",
+        "chord4",
+        "chord5",
+        "chord6",
     ];
     pub const COUNT: usize = Self::KEYS.len();
+
+    /// The chord asked for.
+    pub fn chord(&self) -> impl Iterator<Item = i32> {
+        [self.chord1, self.chord2, self.chord3, self.chord4, self.chord5, self.chord6].into_iter().filter(|m| *m > 0.0).map(|m| m as i32)
+    }
 
     pub fn to_array(&self) -> [f32; Self::COUNT] {
         [
@@ -144,6 +174,13 @@ impl Params {
             self.pitch_change_db,
             self.input_gain_db,
             self.repeat_ms,
+            self.ringing,
+            self.chord1,
+            self.chord2,
+            self.chord3,
+            self.chord4,
+            self.chord5,
+            self.chord6,
         ]
     }
 
@@ -169,6 +206,13 @@ impl Params {
             pitch_change_db: a[17],
             input_gain_db: a[18],
             repeat_ms: a[19],
+            ringing: a[20],
+            chord1: a[21],
+            chord2: a[22],
+            chord3: a[23],
+            chord4: a[24],
+            chord5: a[25],
+            chord6: a[26],
         }
     }
 
@@ -204,6 +248,13 @@ impl Params {
             pitch_change_db: c(self.pitch_change_db, 0.0, 40.0, d.pitch_change_db),
             input_gain_db: c(self.input_gain_db, -40.0, 40.0, d.input_gain_db),
             repeat_ms: c(self.repeat_ms, 0.0, 1000.0, d.repeat_ms),
+            ringing: if self.ringing >= 0.5 { 1.0 } else { 0.0 },
+            chord1: c(self.chord1.round(), 0.0, 127.0, 0.0),
+            chord2: c(self.chord2.round(), 0.0, 127.0, 0.0),
+            chord3: c(self.chord3.round(), 0.0, 127.0, 0.0),
+            chord4: c(self.chord4.round(), 0.0, 127.0, 0.0),
+            chord5: c(self.chord5.round(), 0.0, 127.0, 0.0),
+            chord6: c(self.chord6.round(), 0.0, 127.0, 0.0),
         }
     }
 }

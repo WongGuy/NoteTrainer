@@ -66,14 +66,19 @@ export interface ChordTry {
   shown: boolean;
   /** Paused partway: its time says nothing. */
   interrupted: boolean;
+  /** All its notes at once, which is always quicker than one by one. */
+  strummed: boolean;
 }
+
+const atOnce = (picks: Answer['picks']) => !!picks && picks.every(([, ms]) => ms === picks[0][1]);
 
 export function chordTry(a: Answer): ChordTry | null {
   if (a.mode !== 'chord-shapes' || !a.shape || !chordShape(a.shape)) return null;
-  return { at: a.at, shape: a.shape, ms: a.responseMs, wrong: a.wrong.length, shown: a.shown ?? false, interrupted: a.interrupted };
+  return { at: a.at, shape: a.shape, ms: a.responseMs, wrong: a.wrong.length, shown: a.shown ?? false, interrupted: a.interrupted, strummed: a.strummed ?? atOnce(a.picks) };
 }
 
 const perNote = (t: ChordTry) => t.ms / chordShape(t.shape)!.notes.length;
+const played = (t: ChordTry) => (t.strummed ? 'strummed' : 'picked');
 
 export interface ChordCard {
   shape: ChordShape;
@@ -101,7 +106,8 @@ export class ChordDeck {
   /** New shapes a day, for now. */
   newPerDay: number = SRS.newStart;
 
-  private paces: number[] = [];
+  /** Times per note of the last clean tries: picked, and strummed. */
+  private paces: Record<'picked' | 'strummed', number[]> = { picked: [], strummed: [] };
   /** Whether each of the last reviews held, and whether there were any today. */
   private reviews: boolean[] = [];
   private reviewed = false;
@@ -113,16 +119,17 @@ export class ChordDeck {
     this.shapes = packShapes(pack);
   }
 
-  /** The player's time per note, ms. */
-  get pace(): number {
-    return median([...this.paces, ...Array<number>(Math.max(0, SRS.startTries - this.paces.length)).fill(SRS.startPace)])!;
+  /** The player's time per note, ms: a strum is only compared with strums. */
+  pace(how: 'picked' | 'strummed'): number {
+    const paces = this.paces[how];
+    return median([...paces, ...Array<number>(Math.max(0, SRS.startTries - paces.length)).fill(SRS.startPace)])!;
   }
 
   grade(t: ChordTry): Grade {
     if (t.shown || t.wrong >= SRS.failWrong) return AGAIN;
     if (t.wrong) return HARD;
     if (t.interrupted) return GOOD;
-    const pace = perNote(t) / this.pace;
+    const pace = perNote(t) / this.pace(played(t));
     return pace > SRS.hardPace ? HARD : pace < SRS.easyPace ? EASY : GOOD;
   }
 
@@ -147,7 +154,7 @@ export class ChordDeck {
     const grade = this.grade(t);
     const card = this.cards.get(t.shape);
     this.plays.set(t.shape, (this.plays.get(t.shape) ?? 0) + 1);
-    if (!t.wrong && !t.shown && !t.interrupted) this.paces = [...this.paces, perNote(t)].slice(-SRS.paceTries);
+    if (!t.wrong && !t.shown && !t.interrupted) this.paces[played(t)] = [...this.paces[played(t)], perNote(t)].slice(-SRS.paceTries);
 
     if (!card) {
       this.met++;

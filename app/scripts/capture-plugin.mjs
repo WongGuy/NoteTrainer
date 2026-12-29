@@ -10,7 +10,8 @@ import { join } from 'node:path';
 
 const dir = (root, id) => join(root, 'debug-captures', id.replace(/[^\w-]/g, ''));
 
-function body(req) {
+/** @returns {Promise<Buffer>} */
+export function body(req) {
   return new Promise((resolve, reject) => {
     const parts = [];
     req.on('data', (c) => parts.push(c));
@@ -37,6 +38,18 @@ function wavHeader(sampleRate, dataBytes) {
   return h;
 }
 
+/** Add 32-bit float samples to a mono WAV file, made if it isn't there. It is complete after every call. */
+export function appendWav(path, sampleRate, data) {
+  if (!existsSync(path)) writeFileSync(path, wavHeader(sampleRate, 0));
+  appendFileSync(path, data);
+  const fd = openSync(path, 'r+');
+  try {
+    writeSync(fd, wavHeader(sampleRate, fstatSync(fd).size - 44), 0, 44, 0);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function capturePlugin(appRoot) {
   return {
     name: 'nt-debug-capture',
@@ -55,15 +68,7 @@ export function capturePlugin(appRoot) {
           } else if (what === 'audio') {
             const sr = Number(url.searchParams.get('sr'));
             const seg = Number(url.searchParams.get('seg')) || 1;
-            const path = join(d, `audio-${seg}.wav`);
-            if (!existsSync(path)) writeFileSync(path, wavHeader(sr, 0));
-            appendFileSync(path, data);
-            const fd = openSync(path, 'r+');
-            try {
-              writeSync(fd, wavHeader(sr, fstatSync(fd).size - 44), 0, 44, 0);
-            } finally {
-              closeSync(fd);
-            }
+            appendWav(join(d, `audio-${seg}.wav`), sr, data);
           } else throw new Error('bad request');
           res.statusCode = 204;
           res.end();

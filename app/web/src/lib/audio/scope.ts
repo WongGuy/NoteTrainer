@@ -6,7 +6,7 @@ import type { DetectorEvent, ScopeChunk } from './types';
 /** Points kept: 4096 x 5 ms is about 20 s. */
 export const SCOPE_CAP = 4096;
 
-export type MarkKind = 'onset' | 'note' | 'repeat' | 'unpitched';
+export type MarkKind = Exclude<DetectorEvent['kind'], 'pitch'>;
 
 export interface ScopeMark {
   /** Device frame of the pick. */

@@ -7,6 +7,7 @@ import type { DrillEngine, NoteOutcome, QueueItem, Target } from './drill';
 import { audio, onDetector, setTunerMode } from './audio/engine.svelte';
 import type { DetectorEvent } from './audio/types';
 import { synced } from './settings.svelte';
+import { chordName } from '../../../shared/chordShapes';
 import { midiName, pcName } from '../../../shared/theory';
 import { autoPauseMs } from '../../../shared/types';
 import { capLog } from './debug/capture';
@@ -169,10 +170,13 @@ export class DrillSession {
       e.onPick(ev.receivedMs);
       return;
     }
-    if (ev.kind !== 'note') return;
+    if (ev.kind !== 'note' && ev.kind !== 'chord' && ev.kind !== 'wrong-chord') return;
     const target = e.current;
     const paused = e.paused;
-    const out = e.onNote(ev.midi, ev.pluckMs, ev.receivedMs);
+    const out =
+      ev.kind === 'note'
+        ? e.onNote(ev.midi, ev.pluckMs, ev.receivedMs)
+        : e.onStrum(ev.kind === 'chord' ? null : ev.midi, ev.pluckMs, ev.receivedMs);
     capLog('outcome', {
       mode: e.mode,
       outcome: out.kind,
@@ -184,10 +188,12 @@ export class DrillSession {
       levelDb: ev.levelDb,
       onsetFrame: ev.onsetFrame,
       pluckMs: ev.pluckMs,
-      responseMs: out.kind === 'correct' ? out.attempt.responseMs : undefined,
+      responseMs: out.kind === 'correct' || out.kind === 'strum' ? out.attempt.responseMs : undefined,
     });
     if (out.kind === 'correct' || out.kind === 'part') {
       this.view.feedback = { text: out.kind === 'part' ? out.note.spelled : out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
+    } else if (out.kind === 'strum') {
+      this.view.feedback = { text: chordName(out.voicing), octave: '', correct: true, seq: ++this.seq };
     } else if (out.kind === 'lead' && out.ok) {
       this.view.feedback = { text: out.target.root, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'wrong' || out.kind === 'lead') {
@@ -200,7 +206,7 @@ export class DrillSession {
       };
     }
     this.refresh();
-    if (out.kind === 'correct' || out.kind === 'part' || out.kind === 'wrong') this.hooks.onOutcome?.(out, ev);
+    if (out.kind === 'correct' || out.kind === 'part' || out.kind === 'strum' || out.kind === 'wrong') this.hooks.onOutcome?.(out, ev);
   }
 
   private tick() {

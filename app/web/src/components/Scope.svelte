@@ -218,6 +218,8 @@
         repeat: { col: c.ink2, dash: [3, 3], label: 'same' },
         unpitched: { col: c.ink3, dash: [1, 3], label: '?' },
         onset: { col: c.ink2, dash: [1, 2], label: '…' },
+        chord: { col: c.ink, dash: [], label: '✓' },
+        'wrong-chord': { col: c.ink, dash: [], label: '✗' },
       }[m.kind];
       ctx.strokeStyle = style.col;
       ctx.setLineDash(style.dash);

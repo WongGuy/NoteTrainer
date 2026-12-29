@@ -5,7 +5,8 @@ import type { AnswerMode } from '../shared/answers';
 const EXTRA: Record<AnswerMode, string> = {
   fretboard: 'box_lo_string, box_hi_string, box_lo_fret, box_hi_fret',
   intervals: 'interval, root_string, root_fret',
-  'chord-shapes': 'shape, shown',
+  // Strummed: its notes, in the order played, are all as late as each other.
+  'chord-shapes': "shape, shown, json_extract(picks, '$[0][1]') = json_extract(picks, '$[#-1][1]')",
 };
 
 /**

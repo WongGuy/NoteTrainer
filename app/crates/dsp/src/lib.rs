@@ -13,10 +13,14 @@
 //! 3. Each note carries the audio frame of its pick, so the app can time answers
 //!    from the pick itself rather than from when detection finished.
 //!
+//! For the Chords drill, where strings ring on under each other, `ringing.rs` takes the
+//! place of 1 and 2.
+//!
 //! `process` never allocates, locks or does I/O, so it is safe on a real-time thread.
 
 pub mod detector;
 pub mod params;
+pub mod ringing;
 pub mod synth;
 pub mod wav;
 

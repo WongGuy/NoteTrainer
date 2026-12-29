@@ -136,10 +136,10 @@ export const session = new DrillSession(
         events.push({ t, name: out.target.root, midi: out.midi, ok: false, outside: false });
         return;
       }
-      if (out.kind === 'lead' || out.kind === 'ignored' || !out.note) return;
-      const { midi, ms, interrupted, spelled } = out.note;
-      events.push({ t, name: spelled, midi, ok: true, ms, interrupted });
-      if (out.kind !== 'correct') return;
+      if (out.kind === 'lead' || out.kind === 'ignored') return;
+      const notes = out.kind === 'strum' ? out.notes : out.note ? [out.note] : [];
+      for (const { midi, ms, interrupted, spelled } of notes) events.push({ t, name: spelled, midi, ok: true, ms, interrupted });
+      if (out.kind === 'part') return;
       const a = out.attempt;
       const shape = chordShape(a.shape!)!;
       const entry = { done: true, interrupted: a.interrupted, misses: misses.map((midi) => ({ midi, outside: false })) };

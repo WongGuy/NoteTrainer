@@ -75,7 +75,7 @@ function wav(name: string): { sampleRate: number; samples: Float32Array } {
   return { sampleRate: b.readUInt32LE(24), samples: Float32Array.from({ length: n }, (_, i) => b.readInt16LE(o + 8 + i * 4) / 32768) };
 }
 
-const DEFAULTS = [440, 70, 1400, -60, 7, 1, 2, 40, 40, 3, 0.03, 3, 2.5, 150, 0, 0, 1, 6, 0, 120];
+const DEFAULTS = [440, 70, 1400, -60, 7, 1, 2, 40, 40, 3, 0.03, 3, 2.5, 150, 0, 0, 1, 6, 0, 120, 0, 0, 0, 0, 0, 0, 0];
 const defaults = Object.fromEntries(PARAM_KEYS.map((k, i) => [k, DEFAULTS[i]])) as DetectorParams;
 
 /** A calibration made of recordings: noise, the notes of `name` up to `split` s, the rest `softDb` quieter, then the sliding hand. */

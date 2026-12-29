@@ -113,7 +113,7 @@ play from it, on the string to play it on.
   Under it, a line per shape: its speed over its last 30 tries, those from before the
   range too, after each session (each day for the longer ranges).
 
-**Chords** (guitar). Chord shapes, played one note at a time
+**Chords** (guitar). Chord shapes, played one note at a time or strummed
 (`web/src/pages/Chords.svelte`). Each diagram has the root's place, the intervals on
 the left; the rest of the shape is worked out. An interval moves to its fret once played.
 The next two chords wait beside it.
@@ -121,6 +121,8 @@ The next two chords wait beside it.
 - The notes count in any order, once each. A repeat, another octave or a note not in
   the chord is a mistake. A note heard well below the chord goes by: with strings left
   ringing, the detector can hear one there.
+- A strum counts as every note still to come. With one note wrong it is a mistake; when
+  the detector can't tell, it goes by. Its speed is only compared with other strums.
 - After 2 mistakes, or 10 seconds without a right note, the shape shows, and the chord
   counts as missed. New ones start hidden too.
 - The shapes are in `shared/chordShapes.ts`, from the Jazz Guitar Chord Dictionary
@@ -198,6 +200,12 @@ counts as right.
 4. **Safety net**: when fast playing changes the pitch without a detectable pick,
    a stricter check reports the new note.
 
+The Chords drill listens another way (`crates/dsp/src/ringing.rs`), as its strings ring on
+under each other: a pick is a jump of the short-time spectrum, and what was picked is read from
+the difference between the spectrum just after it and just before it. One note takes about 60 ms.
+More than one is a strum, compared after 150 ms with the chord asked for and its near misses.
+Of the settings below only the gain, noise gate and pitch range count there.
+
 Every threshold is a knob under Settings → Detection, saved per input device on
 each computer, plus an input gain. The plot above them shows what the detector sees
 over the last 6 s (level against the noise gate, pick signal against pick
@@ -242,6 +250,7 @@ app/
                     (used by web and worker)
   tests/            unit tests (vitest), helper protocol test, e2e (Playwright)
   tools/ai-review/  local page for reviewing AI-written text, never deployed
+  tools/chord-recorder/  local page for recording chords to develop detection on, never deployed
 ```
 
 ## Develop (Windows, PowerShell)
@@ -319,6 +328,31 @@ clicking a text in the preview selects it.
 
 The previews are app states listed in `tools/ai-review/preview/scenes.ts`. A text
 marked "Not shown in app" has no state there that shows it: add one.
+
+## Record chords
+
+```powershell
+npm run record
+```
+
+Opens http://localhost:5191, on its own. It asks for chords from full diagrams and records
+the browser input in one piece, strings ringing from one chord into the next. The numbers on
+the notes are the order to play them in.
+
+- 60% are played one by one (low to high, high to low or mixed), 20% quickly, 20% strummed.
+  Shapes recorded least come first.
+- The next chord shows once the picking stops.
+- Each session is a folder in `chord-recordings/` (not in git): `audio.wav`, the raw input,
+  and `session.json`, the notes asked for and from where to where (`tools/chord-recorder/types.ts`).
+
+To score the detector on them, by what the Chords drill would have counted:
+
+```powershell
+cargo run -p nt-dsp --release --example score_chords -- list=1 near=1
+```
+
+`near=1` also asks for chords that are nearly the ones strummed, which must not pass. Where
+something else was played than asked, a `played.json` in the folder says what (see the example).
 
 ## The ASIO helper
 

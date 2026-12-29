@@ -110,7 +110,7 @@ const DAY = 86_400_000;
 const noon = (n: number) => n * DAY + DAY / 2;
 const shapes = packShapes('basic');
 const n = (id: string) => chordShape(id)!.notes.length;
-const play = (id: string, when: number, how: Partial<ChordTry> = {}): ChordTry => ({ at: when, shape: id, ms: n(id) * SRS.startPace, wrong: 0, shown: false, interrupted: false, ...how });
+const play = (id: string, when: number, how: Partial<ChordTry> = {}): ChordTry => ({ at: when, shape: id, ms: n(id) * SRS.startPace, wrong: 0, shown: false, interrupted: false, strummed: false, ...how });
 const [first, second] = shapes;
 
 describe('chord deck', () => {
@@ -120,6 +120,17 @@ describe('chord deck', () => {
     const slow = { ms: n(first.id) * SRS.startPace * 2.1 };
     expect([g({ shown: true }), g({ wrong: 2 }), g({ wrong: 1 }), g(slow), g({}), g({ ms: 1000 })]).toEqual([1, 1, 2, 2, 3, 4]);
     expect(g({ ...slow, interrupted: true })).toBe(3); // a pause says nothing about speed
+  });
+
+  it('compares a strum only with strums', () => {
+    const deck = new ChordDeck('basic', 0);
+    const quick = { ms: n(first.id) * 400 };
+    for (let i = 0; i < 30; i++) deck.add(play(first.id, noon(0) + i, { ...quick, strummed: true }));
+    const g = (how: Partial<ChordTry>) => deck.grade(play(first.id, noon(0), how));
+    expect(deck.pace('strummed')).toBe(400);
+    expect(deck.pace('picked')).toBe(SRS.startPace);
+    expect([g({ ...quick, strummed: true }), g(quick)]).toEqual([3, 4]);
+    expect([g({ strummed: true }), g({})]).toEqual([2, 3]);
   });
 
   it('spaces a shape out as it holds, up to a month', () => {
@@ -329,10 +340,12 @@ it('answers come back from the server as they were played', () => {
     id: `chord-${i}`, segmentId: 'segment-1', at: 1000 + i, root: 'C', interval: '1', targetPc: 0, responseMs: 4000 + i, interrupted: false,
     autoPaused: false, wrong: [], source: 'helper', mode: 'chord-shapes', midi: 48, string: 6, fret: 8, shape: first.id, shown: false, ...how,
   });
-  const records = [answer(0, {}), answer(1, { shape: second.id, wrong: [47, 47], shown: true }), answer(2, { root: 'D', fret: 10, interrupted: true })];
+  const records = [answer(0, {}), answer(1, { shape: second.id, wrong: [47, 47], shown: true }), answer(2, { root: 'D', fret: 10, interrupted: true }),
+    answer(4, { picks: [[6, 3000], [4, 3000], [3, 3000]] }), answer(5, { picks: [[6, 900], [4, 3000], [3, 3000]] })];
   const tries = stored(records, 'chord-shapes', 'guitar').map((a) => chordTry(a));
   expect(tries).toEqual(records.map((a) => chordTry(a)));
-  expect(tries[1]).toEqual({ at: 1001, shape: second.id, ms: 4001, wrong: 2, shown: true, interrupted: false });
+  expect(tries[1]).toEqual({ at: 1001, shape: second.id, ms: 4001, wrong: 2, shown: true, interrupted: false, strummed: false });
+  expect(tries.map((t) => t?.strummed)).toEqual([false, false, false, true, false]);
   // A shape the app no longer has is left out.
   expect(chordTry(answer(3, { shape: 'basic maj7 0-0-0-0-0-0' }))).toBeNull();
 });

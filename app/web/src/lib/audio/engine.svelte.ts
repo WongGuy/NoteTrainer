@@ -51,8 +51,15 @@ let calibrator: { onEvent: (e: DetectorEvent) => void; params: Partial<DetectorP
 
 /** The chords drill's page is open: strings are left to ring under the ones picked after them. */
 let ringing = false;
-/** A picked note still reads as one through strings ringing under it with the pitch reading no stricter than this. */
+/** The chord it asks for, as MIDI notes: a strum is compared with it. */
+let chord: readonly number[] = [];
+/** For a helper from before it could listen that way: a picked note still reads as one through strings ringing under it with the pitch reading no stricter than this. */
 const RINGING_YIN = 0.15;
+
+function ringingParams(own: DetectorParams): Partial<DetectorParams> {
+  const [chord1 = 0, chord2 = 0, chord3 = 0, chord4 = 0, chord5 = 0, chord6 = 0] = chord;
+  return { ringing: 1, chord1, chord2, chord3, chord4, chord5, chord6, yinThreshold: Math.max(own.yinThreshold, RINGING_YIN) };
+}
 
 /** The drills can hear what is played: audio is running, and neither the tuner nor calibration is open. */
 export const drillsHear = () => audio.status === 'running' && !audio.tunerMode && !audio.calibrating;
@@ -78,7 +85,7 @@ export async function effectiveParams(sel: InputSelection | null = currentInput(
   const own = { ...(await instrumentDefaults()), ...(local.params[inputKey(sel)] ?? {}) };
   return {
     ...own,
-    ...(ringing && !audio.tunerMode && { yinThreshold: Math.max(own.yinThreshold, RINGING_YIN) }),
+    ...(ringing && !audio.tunerMode && ringingParams(own)),
     a4Hz: synced.settings.a4Hz,
     tunerMode: audio.tunerMode ? 1 : 0,
     ...calibrator?.params,
@@ -197,6 +204,13 @@ export async function applyParams() {
 export async function setRinging(on: boolean) {
   ringing = on;
   await applyParams();
+}
+
+/** While ringing: the notes a strum should have. None: nothing is asked. */
+export async function askChord(notes: readonly number[]) {
+  if (notes.join() === chord.join()) return;
+  chord = notes;
+  if (ringing) await applyParams();
 }
 
 const sameInput = (a: InputSelection | null, b: InputSelection | null) => JSON.stringify(a) === JSON.stringify(b);

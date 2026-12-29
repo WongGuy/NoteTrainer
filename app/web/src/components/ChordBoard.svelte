@@ -15,6 +15,7 @@
     picked = [],
     reveal = false,
     byFret = false,
+    order,
   }: {
     voicing: Voicing;
     name: string;
@@ -26,6 +27,8 @@
     reveal?: boolean;
     /** Say where on the neck it is. Otherwise nothing gives the root's fret away. */
     byFret?: boolean;
+    /** Strings in the order to play them, numbered on their notes (tools/chord-recorder). */
+    order?: readonly number[];
   } = $props();
 
   // Geometry, in viewBox units.
@@ -95,7 +98,7 @@
           class:done
         >
           <circle r="15.5" class="note" class:root class:done />
-          <text y="5.5" class="in" class:done>{root ? 'R' : note.label}</text>
+          <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : note.label}</text>
         </g>
       {:else}
         <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>

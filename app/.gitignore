@@ -8,3 +8,4 @@ playwright-report/
 *.log
 .e2e
 debug-captures/
+chord-recordings/

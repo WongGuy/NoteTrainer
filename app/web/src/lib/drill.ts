@@ -69,6 +69,8 @@ export interface ChordNote {
 
 export type NoteOutcome =
   | { kind: 'correct'; spelled: string; attempt: AttemptRecord; note?: ChordNote }
+  /** A chord strummed: the notes it still needed, all at once. */
+  | { kind: 'strum'; voicing: Voicing; attempt: AttemptRecord; notes: ChordNote[] }
   /** One of a chord's notes, with more to come. */
   | { kind: 'part'; note: ChordNote }
   | { kind: 'wrong'; midi: number; target: Target }
@@ -481,12 +483,7 @@ export class DrillEngine {
   private onChordNote({ shape, notes, rootFret, root }: Voicing, target: Target, played: number, pluckMs: number): NoteOutcome {
     if (played < Math.min(...notes.map((n) => n.midi)) - PHANTOM_BELOW) return { kind: 'ignored' };
     const hit = notes.find((n) => n.midi === played && !this.picks.some(([string]) => string === n.string));
-    if (!hit) {
-      this.wrong.push(played);
-      this.session.wrong++;
-      if (this.opts.help && this.wrong.length >= this.opts.help.wrong) this.shown = true;
-      return { kind: 'wrong', midi: played, target };
-    }
+    if (!hit) return this.wrongInChord(target, played);
     this.session.correct++;
     const spelled = spellInterval(root, hit.label);
     const note: ChordNote = { spelled, midi: played, ms: Math.max(0, pluckMs - this.waitSince), interrupted: this.waitCut };
@@ -495,6 +492,32 @@ export class DrillEngine {
     if (this.picks.length < notes.length) return { kind: 'part', note };
     const square = { string: shape.rootString, fret: rootFret };
     return { kind: 'correct', spelled, note, attempt: this.answered(target, played, pluckMs, { ...square, shape: shape.id, shown: this.shown, picks: this.picks }) };
+  }
+
+  private wrongInChord(target: Target, played: number): NoteOutcome {
+    this.wrong.push(played);
+    this.session.wrong++;
+    if (this.opts.help && this.wrong.length >= this.opts.help.wrong) this.shown = true;
+    return { kind: 'wrong', midi: played, target };
+  }
+
+  /** The chord was strummed: right, or with `wrong` (a MIDI note) in it. */
+  onStrum(wrong: number | null, pluckMs: number, nowMs: number): NoteOutcome {
+    const { voicing } = this.queue[0];
+    if (this.paused || pluckMs < this.ignoreBeforeMs || !voicing) return { kind: 'ignored' };
+    this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
+    const target = this.current;
+    if (wrong !== null) return this.wrongInChord(target, wrong);
+    const { shape, rootFret, root } = voicing;
+    const left = voicing.notes.filter((n) => !this.picks.some(([string]) => string === n.string));
+    // They share the wait.
+    const ms = Math.max(0, pluckMs - this.waitSince) / left.length;
+    const notes = left.map((n): ChordNote => ({ spelled: spellInterval(root, n.label), midi: n.midi, ms, interrupted: this.waitCut }));
+    this.session.correct += left.length;
+    const at = Math.round(Math.max(0, pluckMs - this.becameCurrentMs));
+    const picks = [...this.picks, ...left.map((n): [number, number] => [n.string, at])];
+    const attempt = this.answered(target, left[0].midi, pluckMs, { string: shape.rootString, fret: rootFret, shape: shape.id, shown: this.shown, picks });
+    return { kind: 'strum', voicing, attempt, notes };
   }
 
   /** The current target was answered: its record, and on to the next. */

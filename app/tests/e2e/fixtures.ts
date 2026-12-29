@@ -62,6 +62,23 @@ export async function noteCounts(page: Page) {
 /** How often a pluck is tried, and how long each try has to be heard (see guitar). */
 const PLUCK_TRIES = 3;
 const HEARD_MS = 2000;
+/** Waits, at most the time it is given, for what a pluck should do. */
+export type Heard = (timeout: number) => Promise<unknown>;
+
+/** Play, and play again if it goes unheard. */
+export async function untilHeard(what: string, play: () => Promise<unknown>, heard: Heard) {
+  for (let i = 1; ; i++) {
+    await play();
+    try {
+      await heard(HEARD_MS);
+      return;
+    } catch (e) {
+      if (i === PLUCK_TRIES) throw new Error(`${what} plucked ${i} times without effect: ${(e as Error).message}`, { cause: e });
+      console.log(`${what} not heard, plucking again`);
+    }
+  }
+}
+
 export type Guitar = Awaited<ReturnType<typeof guitar>>;
 
 /**
@@ -92,18 +109,9 @@ export async function guitar() {
     ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: 0 }));
   };
   return {
-    async pluck(midi: number, heard?: (timeout: number) => Promise<unknown>) {
-      for (let i = 1; ; i++) {
-        await send(midi);
-        if (!heard) return;
-        try {
-          await heard(HEARD_MS);
-          return;
-        } catch (e) {
-          if (i === PLUCK_TRIES) throw new Error(`MIDI ${midi} plucked ${i} times without effect: ${(e as Error).message}`, { cause: e });
-          console.log(`MIDI ${midi} not heard, plucking again`);
-        }
-      }
+    async pluck(midi: number, heard?: Heard) {
+      if (heard) await untilHeard(`MIDI ${midi}`, () => send(midi), heard);
+      else await send(midi);
     },
     close: () => ws.close(),
   };

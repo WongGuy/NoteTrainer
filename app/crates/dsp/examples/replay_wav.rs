@@ -45,6 +45,7 @@ fn main() {
                 EventKind::Onset => onsets += 1,
                 EventKind::Repeat => repeats += 1,
                 EventKind::Pitch => continue,
+                EventKind::Chord | EventKind::WrongChord => {}
             }
             if !quiet {
                 println!(

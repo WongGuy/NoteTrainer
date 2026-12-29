@@ -1,9 +1,11 @@
 import type { DetectorParams } from './params';
 
 /** 'repeat': a pick that gave the same note as the pick just before it (within the
- * repeat window), so it is treated as part of that pick, not as a new note. */
-export type DetectorKind = 'note' | 'unpitched' | 'pitch' | 'onset' | 'repeat';
-const KINDS: Record<number, DetectorKind> = { 1: 'note', 2: 'unpitched', 3: 'pitch', 4: 'onset', 5: 'repeat' };
+ * repeat window), so it is treated as part of that pick, not as a new note.
+ * 'chord': the chord asked for (see askChord), strummed; 'wrong-chord': that chord strummed
+ * with one note wrong, `midi`. */
+export type DetectorKind = 'note' | 'unpitched' | 'pitch' | 'onset' | 'repeat' | 'chord' | 'wrong-chord';
+const KINDS: Record<number, DetectorKind> = { 1: 'note', 2: 'unpitched', 3: 'pitch', 4: 'onset', 5: 'repeat', 6: 'chord', 7: 'wrong-chord' };
 
 /** A detector event with its times mapped onto performance.now(). */
 export interface DetectorEvent {
