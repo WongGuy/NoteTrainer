@@ -180,6 +180,10 @@ export const keyName = (key: string) => key.replace('-', 'm');
 
 const tonic = (key: string) => key.replace('-', '');
 
+/** How a chord on this pitch is usually spelled: Db major, C# minor. */
+export const tonicName = (pc: number, minor: boolean): string =>
+  tonic((minor ? MINOR_KEYS : MAJOR_KEYS).find((k) => pitchClass(tonic(k)) === pc)!);
+
 /** The twelve keys a chart in `key` can be moved to, its own spelled as it is. */
 export const keysFor = (key: string): string[] =>
   (key.endsWith('-') ? MINOR_KEYS : MAJOR_KEYS).map((k) => (pitchClass(tonic(k)) === pitchClass(tonic(key)) ? key : k));

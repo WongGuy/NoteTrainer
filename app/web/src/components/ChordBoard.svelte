@@ -1,0 +1,166 @@
+<script lang="ts">
+  // A chord on the four frets it is played in, high string on top: its root on the
+  // neck, each string's interval on the left and finger on the right. The frets of
+  // the other notes show only once played, or when the chord has to be shown. A
+  // filled note is still to play, a ring has been.
+  import { ai } from '../../../shared/ai';
+  import { SHAPE_FRETS, type Voicing } from '../../../shared/chordShapes';
+  import { pitchAt } from '../../../shared/fretboard';
+  import { stringNames } from '../../../shared/instruments';
+
+  let {
+    voicing,
+    name,
+    tuning,
+    picked = [],
+    reveal = false,
+    byFret = false,
+  }: {
+    voicing: Voicing;
+    name: string;
+    /** Open strings, lowest first. */
+    tuning: readonly number[];
+    /** Strings already played. */
+    picked?: readonly number[];
+    /** Show every note's fret. */
+    reveal?: boolean;
+    /** Say where on the neck it is. Otherwise nothing gives the root's fret away. */
+    byFret?: boolean;
+  } = $props();
+
+  // Geometry, in viewBox units.
+  const FRET_W = 74;
+  const ROW_H = 34;
+  const LEFT = 46;
+  const RIGHT = 34;
+  const PAD = 6;
+  const NUMBER_H = 26;
+  const W = LEFT + SHAPE_FRETS * FRET_W + RIGHT;
+  const SINGLE = [3, 5, 7, 9, 15, 17, 19, 21];
+
+  let names = $derived(stringNames(tuning));
+  let neckH = $derived(tuning.length * ROW_H);
+  let lo = $derived(voicing.rootFret + voicing.shape.low);
+  let frets = $derived(Array.from({ length: SHAPE_FRETS }, (_, i) => lo + i));
+  /** Middle of a fret's column, and of a string's row. */
+  const fx = (f: number) => LEFT + (f - lo + 0.5) * FRET_W;
+  const sy = (s: number) => PAD + (s - 0.5) * ROW_H;
+  let rootString = $derived(voicing.shape.rootString);
+</script>
+
+<svg
+  viewBox={`0 0 ${W} ${neckH + 2 * PAD + NUMBER_H}`}
+  role="img"
+  aria-label={byFret
+    ? ai(`${name}, root on ${names[rootString - 1]} string, fret ${voicing.rootFret}`)
+    : ai(`${name}, root on ${names[rootString - 1]} string`)}
+  data-shape={voicing.shape.id}
+  data-root={`${rootString}:${voicing.rootFret}`}
+>
+  <rect x={LEFT} y={PAD} width={SHAPE_FRETS * FRET_W} height={neckH} class="neck" />
+  {#if byFret}
+    {#each frets as f}
+      {#if SINGLE.includes(f)}
+        <circle cx={fx(f)} cy={PAD + neckH / 2} r="6" class="inlay" />
+      {:else if f === 12}
+        <circle cx={fx(f)} cy={PAD + 2 * ROW_H} r="6" class="inlay" />
+        <circle cx={fx(f)} cy={PAD + neckH - 2 * ROW_H} r="6" class="inlay" />
+      {/if}
+    {/each}
+  {/if}
+  {#each frets as f, i}
+    <line x1={fx(f) - FRET_W / 2} x2={fx(f) - FRET_W / 2} y1={PAD} y2={PAD + neckH} class="wire" class:nut={byFret && f === 1} />
+    {#if i === SHAPE_FRETS - 1}<line x1={fx(f) + FRET_W / 2} x2={fx(f) + FRET_W / 2} y1={PAD} y2={PAD + neckH} class="wire" />{/if}
+  {/each}
+  {#each names as _, i}
+    <line x1={LEFT} x2={LEFT + SHAPE_FRETS * FRET_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
+  {/each}
+  {#if !voicing.shape.rootPlayed}
+    <circle cx={fx(voicing.rootFret)} cy={sy(rootString)} r="15" class="unplayed" />
+    <text x={fx(voicing.rootFret)} y={sy(rootString) + 5.5} class="unplayed-label">R</text>
+  {/if}
+  {#each names as _, i}
+    {@const s = i + 1}
+    {@const note = voicing.notes.find((n) => n.string === s)}
+    {#if note}
+      {@const done = picked.includes(s)}
+      {@const root = voicing.shape.rootPlayed && s === rootString}
+      {#if root || done || reveal}
+        <circle cx={fx(note.fret)} cy={sy(s)} r="15.5" class="note" class:root class:done data-string={s} data-fret={note.fret} />
+      {/if}
+      {#if root}
+        <text x={fx(note.fret)} y={sy(s) + 5.5} class="in" class:done>R</text>
+      {:else}
+        <circle cx={LEFT - 20} cy={sy(s)} r="14" class="note" class:done />
+        <text x={LEFT - 20} y={sy(s) + 5} class="in" class:done>{note.label}</text>
+      {/if}
+      <text x={W - RIGHT + 18} y={sy(s) + 5} class="finger">{note.finger}</text>
+    {:else}
+      <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>
+    {/if}
+  {/each}
+  {#if byFret}<text x={fx(voicing.rootFret)} y={PAD + neckH + 21} class="finger">{voicing.rootFret}</text>{/if}
+</svg>
+
+<style>
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  text {
+    font-weight: 700;
+    font-size: 15px;
+    text-anchor: middle;
+  }
+  .neck {
+    fill: var(--surface-2);
+  }
+  .inlay {
+    fill: color-mix(in oklab, var(--faint-color) 60%, var(--surface-2));
+  }
+  .wire {
+    stroke: color-mix(in oklab, var(--faint-color) 45%, var(--surface-2));
+    stroke-width: 2;
+  }
+  .wire.nut {
+    stroke: var(--sub-color);
+    stroke-width: 6;
+  }
+  .string {
+    stroke: var(--faint-color);
+  }
+  .note {
+    fill: var(--text-color);
+    stroke: var(--text-color);
+    stroke-width: 3;
+  }
+  .note.root {
+    fill: var(--main-color);
+    stroke: var(--main-color);
+  }
+  .note.done {
+    fill: var(--surface-2);
+    stroke: var(--good);
+  }
+  .in {
+    fill: var(--bg-color);
+  }
+  .in.done {
+    fill: var(--good-ink);
+  }
+  .unplayed {
+    fill: var(--surface-2);
+    stroke: var(--sub-color);
+    stroke-width: 2.5;
+    stroke-dasharray: 5 4.4;
+  }
+  .unplayed-label,
+  .finger {
+    fill: var(--sub-color);
+  }
+  .mute {
+    fill: var(--faint-color);
+    font-size: 19px;
+  }
+</style>

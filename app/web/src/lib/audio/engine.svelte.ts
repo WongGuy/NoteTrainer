@@ -49,6 +49,11 @@ let drillsFromMs = -Infinity;
 /** Calibration, while it runs: it takes the notes, and changes some detection settings. */
 let calibrator: { onEvent: (e: DetectorEvent) => void; params: Partial<DetectorParams> } | null = null;
 
+/** The chords drill's page is open: strings are left to ring under the ones picked after them. */
+let ringing = false;
+/** A picked note still reads as one through strings ringing under it with the pitch reading no stricter than this. */
+const RINGING_YIN = 0.15;
+
 /** The drills can hear what is played: audio is running, and neither the tuner nor calibration is open. */
 export const drillsHear = () => audio.status === 'running' && !audio.tunerMode && !audio.calibrating;
 
@@ -70,10 +75,10 @@ export async function instrumentDefaults(inst: InstrumentId = instrument()): Pro
 
 /** The instrument's defaults, then this device's overrides, then account A4 and the tuner switch. */
 export async function effectiveParams(sel: InputSelection | null = currentInput()): Promise<DetectorParams> {
-  const base = await instrumentDefaults();
+  const own = { ...(await instrumentDefaults()), ...(local.params[inputKey(sel)] ?? {}) };
   return {
-    ...base,
-    ...(local.params[inputKey(sel)] ?? {}),
+    ...own,
+    ...(ringing && !audio.tunerMode && { yinThreshold: Math.max(own.yinThreshold, RINGING_YIN) }),
     a4Hz: synced.settings.a4Hz,
     tunerMode: audio.tunerMode ? 1 : 0,
     ...calibrator?.params,
@@ -186,6 +191,12 @@ export async function applyParams() {
     current.setParams(params);
     audio.gateDb = params.gateDb;
   }
+}
+
+/** Hear notes through others ringing on, or go back to the settings as they are. */
+export async function setRinging(on: boolean) {
+  ringing = on;
+  await applyParams();
 }
 
 const sameInput = (a: InputSelection | null, b: InputSelection | null) => JSON.stringify(a) === JSON.stringify(b);

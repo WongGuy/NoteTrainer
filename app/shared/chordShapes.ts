@@ -1,0 +1,327 @@
+// The chord shapes the Chords drill teaches, as in The Jazz Guitar Chord Dictionary
+// (Dirk Laukens, jazzguitar.be): its basic, shell and extended chords. Fingers are the book's, but
+// for nine shapes it prints with fingers 1 and 2 crossed or a finger missing. A shape
+// is the same wherever its root is, so it is one thing to learn.
+
+import { tonicName } from './chart';
+import { pitchAt } from './fretboard';
+import { mod12, pitchClass, spellInterval } from './theory';
+import type { RootChoice } from './intervals';
+
+export const CHORD_PACKS = ['basic', 'shell', 'extension'] as const;
+export type ChordPack = (typeof CHORD_PACKS)[number];
+export const isChordPack = (v: unknown): v is ChordPack => (CHORD_PACKS as readonly unknown[]).includes(v);
+
+/**
+ * Every shape on a C root, by pack and chord, in the order they are learned.
+ *
+ * Frets | intervals | fingers, each from the low E up (T: thumb), and then what sets
+ * a shape apart from its chord: its own name, the interval in the bass (/b7), or
+ * where the root would be (string:fret) when it isn't played.
+ *
+ * A shape's id is made of its pack, chord and frets, and answers are saved under it:
+ * change those and what was learned of it is lost. Two chords with the same frets
+ * (°7 and m6) are two shapes when their intervals differ. Shells of m7b5 are left
+ * out: they are the m7's, interval for interval.
+ */
+const SHAPES: Record<ChordPack, [type: string, shapes: string[]][]> = {
+  basic: [
+    ['maj7', [
+      '8 x 9 9 8 x | 1 7 3 5 | 1 3 4 2',
+      'x 3 5 4 5 x | 1 5 7 3 | 1 3 2 4',
+      'x 3 x 4 5 3 | 1 7 3 5 | 1 2 4 1',
+      'x 15 14 12 12 x | 1 3 5 7 | 4 3 1 1',
+      'x x 10 12 12 12 | 1 5 7 3 | 1 4 4 4',
+      'x x 10 9 8 7 | 1 3 5 7 | 4 3 2 1',
+    ]],
+    ['7', [
+      '8 x 8 9 8 x | 1 b7 3 5 | 1 1 2 1',
+      'x 3 5 3 5 x | 1 5 b7 3 | 1 3 1 4',
+      'x 3 x 3 5 3 | 1 b7 3 5 | 1 1 4 1',
+      'x 3 2 3 1 x | 1 3 b7 1 | 3 2 4 1',
+      'x x 10 12 11 12 | 1 5 b7 3 | 1 3 2 4',
+    ]],
+    ['m7', [
+      '8 x 8 8 8 x | 1 b7 b3 5 | 2 1 1 1',
+      'x 3 5 3 4 x | 1 5 b7 b3 | 1 3 1 2',
+      'x 3 x 3 4 3 | 1 b7 b3 5 | 1 1 2 1',
+      'x 3 1 3 4 x | 1 b3 b7 b3 | 2 1 3 4',
+      'x 3 1 3 1 x | 1 b3 b7 1 | 3 1 4 1',
+      'x x 10 12 11 11 | 1 5 b7 b3 | 1 4 2 3',
+    ]],
+    ['m7b5', [
+      '8 x 8 8 7 x | 1 b7 b3 b5 | 2 3 4 1',
+      'x 3 4 3 4 x | 1 b5 b7 b3 | 1 3 2 4',
+      'x 3 x 3 4 2 | 1 b7 b3 b5 | 2 3 4 1',
+      'x x 10 11 11 11 | 1 b5 b7 b3 | 1 3 3 3',
+    ]],
+    ['°7', [
+      '8 x 7 8 7 x | 1 bb7 b3 b5 | 2 1 3 1',
+      'x 3 4 2 4 x | 1 b5 bb7 b3 | 2 3 1 4',
+      'x 3 x 2 4 2 | 1 bb7 b3 b5 | 2 1 4 1',
+      'x x 10 11 10 11 | 1 b5 bb7 b3 | 1 3 2 4',
+    ]],
+  ],
+  shell: [
+    ['maj7', [
+      '8 7 9 x x x | 1 3 7 | 2 1 4',
+      '8 x 9 9 x x | 1 7 3 | 1 3 4',
+      'x 3 2 4 x x | 1 3 7 | 2 1 4',
+      'x 3 x 4 5 x | 1 7 3 | 1 3 4',
+    ]],
+    ['7', [
+      '8 7 8 x x x | 1 3 b7 | 2 1 3',
+      '8 x 8 9 x x | 1 b7 3 | 1 2 4',
+      'x 3 2 3 x x | 1 3 b7 | 2 1 3',
+      'x 3 x 3 5 x | 1 b7 3 | 1 2 4',
+    ]],
+    ['m7', [
+      '8 6 8 x x x | 1 b3 b7 | 2 1 3',
+      '8 x 8 8 x x | 1 b7 b3 | 2 3 3',
+      'x 3 1 3 x x | 1 b3 b7 | 2 1 3',
+      'x 3 x 3 4 x | 1 b7 b3 | 1 2 4',
+    ]],
+    ['6', [
+      '8 7 7 x x x | 1 3 6 | 2 1 1',
+      '8 x 7 9 x x | 1 6 3 | 2 1 4',
+      'x 3 2 2 x x | 1 3 6 | 2 1 1',
+      'x 3 x 2 5 x | 1 6 3 | 2 1 4',
+    ]],
+    ['m6', [
+      '8 6 7 x x x | 1 b3 6 | 3 1 2',
+      '8 x 7 8 x x | 1 6 b3 | 2 1 3',
+      'x 3 1 2 x x | 1 b3 6 | 3 1 2',
+      'x 3 x 2 4 x | 1 6 b3 | 2 1 4',
+    ]],
+    ['°7', [
+      '8 6 7 x x x | 1 b3 bb7 | 3 1 2',
+      '8 x 7 8 x x | 1 bb7 b3 | 2 1 3',
+      'x 3 1 2 x x | 1 b3 bb7 | 3 1 2',
+      'x 3 x 2 4 x | 1 bb7 b3 | 2 1 4',
+    ]],
+  ],
+  extension: [
+    ['6', [
+      '8 x 7 9 8 x | 1 6 3 5 | 2 1 4 3',
+      'x 3 5 2 5 x | 1 5 6 3 | 2 3 1 4',
+      'x 3 2 2 1 x | 1 3 6 1 | 4 2 3 1',
+      'x x 10 12 10 12 | 1 5 6 3 | 1 3 1 4',
+    ]],
+    ['6/9', [
+      '8 x 7 7 8 x | 1 6 9 5 | 2 1 1 3',
+      'x 3 2 2 3 x | 1 3 6 9 | 2 1 1 3',
+      'x x 10 9 10 10 | 1 3 6 9 | 2 1 3 4',
+    ]],
+    ['maj9', [
+      '8 x 9 9 8 10 | 1 7 3 5 9 | T 2 3 1 4',
+      '8 7 9 7 x x | 1 3 7 9 | 2 1 4 1',
+      'x 3 2 4 3 x | 1 3 7 9 | 2 1 4 3',
+      '8 x 9 7 8 x | 1 7 9 5 | 2 4 1 3',
+      'x 3 5 4 3 3 | 1 5 7 9 5 | 1 3 2 1 1',
+      'x x 10 12 12 10 | 1 5 7 9 | 1 3 4 1',
+    ]],
+    ['maj13', [
+      '8 x 9 9 10 x | 1 7 3 13 | 1 2 3 4',
+      '8 7 7 7 8 7 | 1 3 13 9 5 7 | 2 1 1 1 3 1',
+      '8 7 7 7 7 7 | 1 3 13 9 #11 7 | 2 1 1 1 1 1 | maj13#11',
+      'x 3 x 4 5 5 | 1 7 3 13 | 1 2 4 4',
+      'x 15 14 14 12 x | 1 3 13 7 | 4 3 2 1',
+    ]],
+    ['maj7#11', [
+      '8 x 9 9 7 x | 1 7 3 #11 | 2 3 4 1',
+      'x x 10 9 7 7 | 1 3 #11 7 | 4 3 1 1',
+      'x 3 x 4 5 2 | 1 7 3 #11 | 2 3 4 1',
+      'x 3 2 4 3 2 | 1 3 7 9 #11 | 2 1 4 3 1 | maj9#11',
+      'x 3 2 2 3 2 | 1 3 6 9 #11 | 2 1 1 3 1 | 6/9#11',
+    ]],
+    ['maj7#5', [
+      '8 x 9 9 9 x | 1 7 3 #5 | 1 3 3 3',
+      'x 15 14 13 12 x | 1 3 #5 7 | 4 3 2 1',
+      'x 3 6 4 5 x | 1 #5 7 3 | 1 4 2 3',
+      'x 3 x 4 5 4 | 1 7 3 #5 | 1 2 4 3',
+      'x x 10 9 9 7 | 1 3 #5 7 | 4 2 3 1',
+    ]],
+    ['9', [
+      '8 x 8 7 5 x | 1 b7 9 3 | 3 4 2 1',
+      '8 x 8 9 8 10 | 1 b7 3 5 9 | 1 1 2 1 4',
+      'x 3 2 3 3 3 | 1 3 b7 9 5 | 2 1 3 3 3',
+      'x x 10 9 11 10 | 1 3 b7 9 | 2 1 4 3',
+      '8 x 8 7 8 x | 1 b7 9 5 | 2 3 1 4',
+    ]],
+    ['13', [
+      '8 x 8 9 10 x | 1 b7 3 13 | 1 1 2 4',
+      '8 x 8 9 10 10 | 1 b7 3 13 9 | 1 1 2 4 4',
+      'x 3 2 3 3 5 | 1 3 b7 9 13 | 2 1 3 3 4',
+      'x 1 2 2 1 x | b7 3 13 1 | 1 2 3 1 | /b7',
+    ]],
+    ['7sus4', [
+      'x 3 5 3 6 x | 1 5 b7 4 | 1 3 1 4',
+      '8 x 8 10 8 x | 1 b7 4 5 | 1 1 3 1',
+      'x x 10 12 11 13 | 1 5 b7 4 | 1 3 2 4',
+    ]],
+    ['9sus4', [
+      '8 x 8 7 6 x | 1 b7 9 4 | 3 4 2 1',
+      'x 3 3 3 3 x | 1 4 b7 9 | 1 1 1 1',
+      'x 3 x 3 3 1 | 1 b7 9 4 | 2 3 4 1',
+      'x x 10 10 11 10 | 1 4 b7 9 | 1 1 2 1',
+      '8 x 8 10 8 10 | 1 b7 4 5 9 | 1 1 3 1 4',
+    ]],
+    ['13sus4', [
+      '8 x 8 10 10 8 | 1 b7 4 13 1 | 1 1 3 4 1',
+      '8 x 8 10 10 10 | 1 b7 4 13 9 | 1 1 4 4 4',
+      'x 3 3 3 3 5 | 1 4 b7 9 13 | 1 1 1 1 4',
+    ]],
+    ['m6', [
+      '8 x 7 8 8 x | 1 6 b3 5 | 2 1 3 4',
+      'x 3 5 2 4 x | 1 5 6 b3 | 2 4 1 3',
+      'x 3 1 2 1 x | 1 b3 6 1 | 3 1 2 1',
+      'x 3 x 2 4 3 | 1 6 b3 5 | 2 1 4 3',
+      'x x 10 12 10 11 | 1 5 6 b3 | 1 3 1 2',
+    ]],
+    ['m9', [
+      '8 x 8 8 8 10 | 1 b7 b3 5 9 | 1 1 1 1 4',
+      'x 3 1 3 3 x | 1 b3 b7 9 | 2 1 3 4',
+      'x x 10 8 11 10 | 1 b3 b7 9 | 2 1 4 3',
+    ]],
+    ['m11', [
+      '8 x 8 8 6 x | 1 b7 b3 11 | 2 3 4 1',
+      'x 3 x 3 4 1 | 1 b7 b3 11 | 2 3 4 1',
+      'x x 1 3 3 1 | b3 b7 9 11 | 1 3 4 1 | 5:3',
+    ]],
+    ['mMaj7', [
+      '8 10 9 8 8 x | 1 5 7 b3 5 | 1 3 2 1 1',
+      'x 3 5 4 4 x | 1 5 7 b3 | 1 4 2 3',
+      'x 3 5 4 4 3 | 1 5 7 b3 5 | 1 4 2 3 1',
+      'x 15 13 12 12 x | 1 b3 5 7 | 4 2 1 1',
+      'x x 10 12 12 11 | 1 5 7 b3 | 1 3 4 2',
+    ]],
+    ['mMaj9', [
+      '8 x 9 8 8 10 | 1 7 b3 5 9 | 1 2 1 1 4',
+      'x 6 5 4 3 x | b3 5 7 9 | 4 3 2 1 | 5:3',
+      'x 3 1 4 3 x | 1 b3 7 9 | 2 1 4 3',
+    ]],
+  ],
+};
+
+/** Frets the neck shows of a shape: every one fits in this many. */
+export const SHAPE_FRETS = 4;
+
+export interface ShapeNote {
+  /** 1 = highest. */
+  string: number;
+  /** Frets from the root's. */
+  at: number;
+  /** Its interval from the root. */
+  label: string;
+  /** 1 to 4, or T for the thumb. */
+  finger: string;
+}
+
+export interface ChordShape {
+  /** Saved with every answer. */
+  id: string;
+  pack: ChordPack;
+  /** Which chord it is a shape of: its column in the pack. */
+  type: string;
+  /** Its place among that chord's shapes, from 1: the order they are learned in. */
+  tier: number;
+  /** As shown after the root: "maj7", "13". */
+  quality: string;
+  /** The interval in the bass, where the name says so. */
+  bass?: string;
+  /** Its lowest root's string, or where the root would be if it were played. */
+  rootString: number;
+  rootPlayed: boolean;
+  /** Low string to high. */
+  notes: ShapeNote[];
+  /** The lowest fret it reaches, counted from the root's (0 or less). */
+  low: number;
+}
+
+function parse(pack: ChordPack, type: string, line: string, tier: number): ChordShape {
+  const [frets, intervals, fingers, extra = ''] = line.split(' | ').map((s) => s.trim());
+  const labels = intervals.split(' ');
+  const hands = fingers.split(' ');
+  const played = frets.split(' ').flatMap((f, i) => (f === 'x' ? [] : [{ string: 6 - i, fret: Number(f) }]));
+  const unplayed = /^(\d):(\d+)$/.exec(extra);
+  const root = unplayed ? { string: Number(unplayed[1]), fret: Number(unplayed[2]) } : played[labels.indexOf('1')];
+  const notes = played.map(({ string, fret }, i) => ({ string, at: fret - root.fret, label: labels[i], finger: hands[i] }));
+  return {
+    id: `${pack} ${type} ${frets.replaceAll(' ', '-')}`,
+    pack,
+    type,
+    tier,
+    quality: extra && !unplayed && extra[0] !== '/' ? extra : type,
+    ...(extra[0] === '/' && { bass: extra.slice(1) }),
+    rootString: root.string,
+    rootPlayed: !unplayed,
+    notes,
+    low: Math.min(0, ...notes.map((n) => n.at)),
+  };
+}
+
+/** A pack's chords, each with its shapes. */
+export const PACK_CHORDS = Object.fromEntries(
+  CHORD_PACKS.map((pack) => [pack, SHAPES[pack].map(([type, lines]) => ({ type, shapes: lines.map((l, i) => parse(pack, type, l, i + 1)) }))]),
+) as Record<ChordPack, { type: string; shapes: ChordShape[] }[]>;
+
+const BY_ID = new Map(CHORD_PACKS.flatMap((p) => PACK_CHORDS[p].flatMap((c) => c.shapes)).map((s) => [s.id, s]));
+/** Undefined for a shape the app doesn't have (any more). */
+export const chordShape = (id: string): ChordShape | undefined => BY_ID.get(id);
+
+/** A pack's shapes in the order they are learned: the first of every chord, then the second of each. */
+export const packShapes = (pack: ChordPack): ChordShape[] =>
+  PACK_CHORDS[pack].flatMap((c) => c.shapes).sort((a, b) => a.tier - b.tier);
+
+/** A shape somewhere on the neck. */
+export interface Voicing {
+  shape: ChordShape;
+  root: string;
+  /** The root's square, played or not. */
+  rootFret: number;
+  notes: { string: number; fret: number; midi: number; label: string; finger: string }[];
+}
+
+export const chordName = ({ shape, root }: Voicing): string => root + shape.quality + (shape.bass ? `/${spellInterval(root, shape.bass)}` : '');
+
+const pickOne = <T>(list: readonly T[], rng: () => number): T => list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
+
+/**
+ * A shape on a root drawn at random: any of the chosen notes, or any chosen fret it
+ * fits at without open strings (the lowest it does, if none). Where there is a
+ * choice, the root is on another fret, or is another note, than the last one's.
+ */
+export function drawVoicing(
+  shape: ChordShape,
+  choice: RootChoice,
+  tuning: readonly number[],
+  last: Pick<Voicing, 'root' | 'rootFret'> | null = null,
+  rng: () => number = Math.random,
+): Voicing {
+  const other = <T>(list: readonly T[], same: (x: T) => boolean) => {
+    const some = list.filter((x) => !same(x));
+    return some.length ? some : list;
+  };
+  const lowest = 1 - shape.low;
+  const pcAt = (fret: number) => mod12(pitchAt(shape.rootString, fret, tuning));
+  let root: string;
+  let rootFret: number;
+  if (choice.by === 'note') {
+    root = pickOne(other(choice.roots, (r) => !!last && pitchClass(r) === pitchClass(last.root)), rng);
+    rootFret = lowest;
+    while (pcAt(rootFret) !== pitchClass(root)) rootFret++;
+  } else {
+    const fits = choice.frets.filter((f) => f >= lowest);
+    rootFret = fits.length ? pickOne(other(fits, (f) => f === last?.rootFret), rng) : lowest;
+    root = tonicName(pcAt(rootFret), /^(m(?!aj)|°)/.test(shape.quality));
+  }
+  return voicing(shape, root, rootFret, tuning);
+}
+
+export function voicing(shape: ChordShape, root: string, rootFret: number, tuning: readonly number[]): Voicing {
+  const notes = shape.notes.map(({ string, at, label, finger }) => {
+    const fret = rootFret + at;
+    return { string, fret, midi: pitchAt(string, fret, tuning), label, finger };
+  });
+  return { shape, root, rootFret, notes };
+}

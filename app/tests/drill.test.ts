@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, QUEUE_LEN, type EngineOptions, type QueueItem } from '../web/src/lib/drill';
-import { DEFAULT_BOX, cellForMidi } from '../shared/fretboard';
+import { DEFAULT_BOX, STANDARD_TUNING, cellForMidi } from '../shared/fretboard';
+import { packShapes, voicing } from '../shared/chordShapes';
+import { chordTry } from '../shared/chordSrs';
 import { mod12 } from '../shared/theory';
 import { pitchClass, targetPc } from '../shared/theory';
 import type { AttemptRecord, SegmentRecord, ToneOrder } from '../shared/types';
@@ -383,5 +385,102 @@ describe('lead note', () => {
     expect(e.leadPlayed).toBe(true);
     e.onNote(64, 9400, 9400);
     expect(attempts[1]).toMatchObject({ responseMs: 400, interrupted: true });
+  });
+});
+
+describe('chords', () => {
+  const shapes = packShapes('basic').slice(0, 4);
+  /** Four chords, C at the 8th fret or so, and then no more. */
+  function chords() {
+    const left = shapes.map((shape) => voicing(shape, 'C', 8, STANDARD_TUNING));
+    const all = [...left];
+    const got = engine(['C'], ['1'], 1, undefined, {
+      mode: 'chord-shapes',
+      queueLen: 3,
+      help: { wrong: 2, ms: 10_000 },
+      drawItem: () => {
+        const v = left.shift();
+        return v ? { root: v.root, tones: ['1'], voicing: v } : 'end';
+      },
+    });
+    got.e.start(0);
+    return { ...got, all };
+  }
+
+  it('takes the notes in any order, once each, as one answer', () => {
+    const { e, attempts, segments, all } = chords();
+    const [a, b, c, d] = all[0].notes;
+    expect(e.queue).toHaveLength(3);
+    expect(e.onNote(c.midi, 500, 540)).toMatchObject({ kind: 'part', note: { ms: 500, interrupted: false } });
+    expect(e.onNote(a.midi + 0.2, 900, 940)).toMatchObject({ kind: 'part', note: { ms: 400 } });
+    expect(attempts).toHaveLength(0);
+    e.onNote(d.midi, 1200, 1240);
+    const out = e.onNote(b.midi, 1600, 1640);
+    expect(out).toMatchObject({ kind: 'correct', note: { ms: 400 } });
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({
+      mode: 'chord-shapes', root: 'C', interval: '1', responseMs: 1600, wrong: [], shape: shapes[0].id, shown: false,
+      string: shapes[0].rootString, fret: 8, picks: [[c.string, 500], [a.string, 900], [d.string, 1200], [b.string, 1600]],
+    });
+    expect(segments).toHaveLength(1);
+    expect(e.session).toEqual({ correct: 4, wrong: 0 });
+    expect(chordTry(attempts[0])).toMatchObject({ shape: shapes[0].id, ms: 1600, wrong: 0, shown: false });
+    // The next one is timed from here, with nothing carried over.
+    expect([e.picks, e.shown, e.missed]).toEqual([[], false, false]);
+    expect(e.onNote(all[1].notes[0].midi, 2000, 2040)).toMatchObject({ kind: 'part', note: { ms: 400 } });
+  });
+
+  it('counts a repeat, another octave and a stranger as mistakes, and shows the chord after the second', () => {
+    const { e, attempts, all } = chords();
+    const [first, ...rest] = all[0].notes;
+    e.onNote(first.midi, 100, 100);
+    expect(e.onNote(first.midi, 200, 200)).toMatchObject({ kind: 'wrong', midi: first.midi });
+    expect(e.shown).toBe(false);
+    expect(e.onNote(first.midi + 12, 300, 300).kind).toBe('wrong');
+    expect(e.shown).toBe(true);
+    rest.forEach((n, i) => e.onNote(n.midi, 400 + i, 400 + i));
+    expect(attempts[0]).toMatchObject({ wrong: [first.midi, first.midi + 12], shown: true });
+    expect(e.shown).toBe(false);
+  });
+
+  it('lets notes heard well below the chord go by', () => {
+    const { e, all } = chords();
+    const low = Math.min(...all[0].notes.map((n) => n.midi));
+    expect(e.onNote(low - 12, 100, 100).kind).toBe('ignored');
+    expect(e.onNote(low - 3, 200, 200).kind).toBe('ignored');
+    expect(e.session.wrong).toBe(0);
+    expect(e.onNote(low - 1, 300, 300).kind).toBe('wrong');
+  });
+
+  it('shows the chord after a while without a right note, pauses left out', () => {
+    const { e, all } = chords();
+    e.autoPauseMs = null;
+    e.tick(9_000);
+    e.onNote(all[0].notes[0].midi, 9_500, 9_500);
+    e.tick(19_000);
+    expect(e.shown).toBe(false);
+    e.pause(19_000);
+    e.tick(60_000);
+    e.resume(60_000);
+    e.tick(60_400);
+    expect(e.shown).toBe(false);
+    e.tick(60_600);
+    expect(e.shown).toBe(true);
+    // The pause also takes the time out of this answer, and only this one.
+    const [, b, ...rest] = all[0].notes;
+    expect(e.onNote(b.midi, 61_000, 61_000)).toMatchObject({ kind: 'part', note: { interrupted: true } });
+    expect(e.onNote(rest[0].midi, 61_500, 61_500)).toMatchObject({ kind: 'part', note: { interrupted: false, ms: 500 } });
+    expect(e.onNote(rest[1].midi, 62_000, 62_000)).toMatchObject({ kind: 'correct', attempt: { interrupted: true, shown: true } });
+    e.onNote(all[1].notes[0].midi, 62_500, 62_500);
+    e.tick(63_000);
+    expect(e.shown).toBe(false);
+  });
+
+  it('runs out when there are no more', () => {
+    const { e, attempts, all } = chords();
+    let t = 0;
+    for (const v of all) for (const n of v.notes) e.onNote(n.midi, (t += 300), t);
+    expect(attempts.map((a) => a.shape)).toEqual(shapes.map((s) => s.id));
+    expect(e.queue).toEqual([]);
   });
 });

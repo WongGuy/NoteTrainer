@@ -1,12 +1,14 @@
 // Labels shown in more than one place, stored once.
 
 import { ai } from '../../../shared/ai';
+import type { ChordPack } from '../../../shared/chordShapes';
 import type { BoxShape } from '../../../shared/fretboard';
-import type { ColorBy, ToneOrder } from '../../../shared/types';
+import type { ColorBy, IntervalBy, ToneOrder } from '../../../shared/types';
 
 export const PAGE_LABEL = {
   fretboard: 'Fretboard',
   intervals: 'Intervals',
+  chords: 'Chords',
   chart: 'Chart',
   settings: 'Settings',
 } as const;
@@ -30,6 +32,11 @@ export const OCTAVE_LABEL = {
 } as const;
 
 export const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
+
+export const ROOT_BY_LABEL: Record<IntervalBy, string> = { fret: 'Fret', note: 'Note' };
+
+/** The packs as the user named them. */
+export const PACK_LABEL: Record<ChordPack, string> = { basic: 'Basic', shell: 'Shell', extension: 'Extension' };
 
 /** Order a chord's tones are asked in. */
 export const ORDER_LABEL: Record<ToneOrder, string> = { ascending: 'Ascending', descending: 'Descending', random: 'Random' };

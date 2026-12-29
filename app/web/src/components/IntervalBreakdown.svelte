@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A round's speed and accuracy for each interval asked, a column each.
+  // A round's speed and accuracy for each interval (or kind of chord) asked, a column each.
   import { ai } from '../../../shared/ai';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { DRILL_INTERVALS } from '../../../shared/intervals';
@@ -7,10 +7,12 @@
   let {
     history,
     names = DRILL_INTERVALS,
+    title = ai('interval'),
   }: {
     history: RoundSummary['history'];
     /** The intervals a drill can ask, in column order. */
     names?: readonly string[];
+    title?: string;
   } = $props();
 
   let columns = $derived(
@@ -31,7 +33,7 @@
 <div class="scroll">
   <table class="by-interval">
     <thead>
-      <tr><th scope="row">{ai('interval')}</th>{#each columns as c}<th scope="col">{c.name}</th>{/each}</tr>
+      <tr><th scope="row">{title}</th>{#each columns as c}<th scope="col">{c.name}</th>{/each}</tr>
     </thead>
     <tbody class="num">
       <tr><th scope="row">{ai('notes/min')}</th>{#each columns as c}<td>{c.perMinute ?? '–'}</td>{/each}</tr>

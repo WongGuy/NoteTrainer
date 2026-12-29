@@ -150,7 +150,9 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
           [
             mode === 'fretboard'
               ? [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.box!.loString, a.box!.hiString, a.box!.loFret, a.box!.hiFret]
-              : [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.interval, a.rootString!, a.rootFret!],
+              : mode === 'chord-shapes'
+                ? [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.shape!, +a.shown!]
+                : [a.at, a.segmentId, a.responseMs, +a.interrupted, a.wrong, a.interval, a.rootString!, a.rootFret!],
           ],
         ]);
       return { body: { groups } satisfies AnswersResponse };

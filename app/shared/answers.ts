@@ -6,24 +6,25 @@ import type { InstrumentId } from './instruments';
 import type { AttemptRecord } from './types';
 
 /** The drills whose stats the page works out itself. */
-export const ANSWER_MODES = ['fretboard', 'intervals'] as const;
+export const ANSWER_MODES = ['fretboard', 'intervals', 'chord-shapes'] as const;
 export type AnswerMode = (typeof ANSWER_MODES)[number];
 
 /** What an answer's stats are worked out from. */
 export type Answer = Pick<
   AttemptRecord,
   | 'segmentId' | 'at' | 'root' | 'interval' | 'responseMs' | 'interrupted' | 'wrong'
-  | 'mode' | 'instrument' | 'string' | 'fret' | 'box' | 'rootString' | 'rootFret'
+  | 'mode' | 'instrument' | 'string' | 'fret' | 'box' | 'rootString' | 'rootFret' | 'shape' | 'shown'
 >;
 
-/** One answer: at, session, response ms, interrupted, wrong notes, then its box (null: saved without one), or its interval and root's square. */
+/** One answer: at, session, response ms, interrupted, wrong notes, then its box (null: saved without one), its interval and root's square, or its chord shape and whether it was shown. */
 type Common = [at: number, session: string, ms: number, interrupted: number, wrong: number[]];
 type FretRow = [...Common, loString: number | null, hiString: number, loFret: number, hiFret: number];
 type IntervalRow = [...Common, interval: string, rootString: number | null, rootFret: number | null];
+type ChordRow = [...Common, shape: string, shown: number];
 
 export interface AnswersResponse {
-  /** By the square played and the root's name. */
-  groups: [string: number, fret: number, root: string, rows: (FretRow | IntervalRow)[]][];
+  /** By the square played (a chord's: its root's) and the root's name. */
+  groups: [string: number, fret: number, root: string, rows: (FretRow | IntervalRow | ChordRow)[]][];
 }
 
 /** The answers in a response, oldest first. */
@@ -36,6 +37,10 @@ export function readAnswers({ groups }: AnswersResponse, mode: AnswerMode, instr
         if (mode === 'fretboard') {
           const [, , , , , loString, hiString, loFret, hiFret] = row as FretRow;
           return { ...answer, interval: '1', ...(loString != null && { box: { loString, hiString, loFret, hiFret } }) };
+        }
+        if (mode === 'chord-shapes') {
+          const [, , , , , shape, shown] = row as ChordRow;
+          return { ...answer, interval: '1', shape, shown: !!shown };
         }
         const [, , , , , interval, rootString, rootFret] = row as IntervalRow;
         return { ...answer, interval, ...(rootString != null && rootFret != null && { rootString, rootFret }) };

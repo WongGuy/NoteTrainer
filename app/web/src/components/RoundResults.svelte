@@ -15,6 +15,8 @@
     details,
     outsideWord,
     countsTitle,
+    historyTitle = 'note history',
+    historyToggle = 'Toggle note history',
     children,
   }: {
     result: RoundSummary & { limit: RoundLimit; early: boolean; activeMs: number };
@@ -24,6 +26,9 @@
     outsideWord?: string;
     /** What the note counts are. */
     countsTitle: string;
+    /** Over the history, and what its button does. */
+    historyTitle?: string;
+    historyToggle?: string;
     /** More stats, under the row of small ones. */
     children?: Snippet;
   } = $props();
@@ -186,7 +191,7 @@
     <div class="stat">
       <span class="k">session</span>
       <span class="sub"
-        >{result.limit.goal === 'endless' || result.limit.goal === 'learn'
+        >{result.limit.goal === 'endless' || result.limit.goal === 'learn' || result.limit.goal === 'review'
           ? result.limit.goal
           : result.limit.goal === 'time'
             ? `${result.limit.length} min`
@@ -223,7 +228,7 @@
 
   {#if showHistory}
     <div class="history">
-      <span class="k">note history</span>
+      <span class="k">{historyTitle}</span>
       {#if result.history.length === 0}
         <p class="muted">No notes played.</p>
       {:else}
@@ -244,8 +249,8 @@
     <button
       class="icon"
       aria-pressed={showHistory}
-      aria-label="Toggle note history"
-      data-tip="Toggle note history"
+      aria-label={historyToggle}
+      data-tip={historyToggle}
       onclick={() => (showHistory = !showHistory)}
     >
       <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">

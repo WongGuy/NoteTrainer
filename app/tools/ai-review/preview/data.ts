@@ -1,8 +1,10 @@
 // Made-up practice history for the previews: the same every time.
 
 import type { Chart } from '../../../shared/chart';
+import { drawVoicing } from '../../../shared/chordShapes';
+import { ChordDeck, ChordQueue, chordTry } from '../../../shared/chordSrs';
 import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
-import { DRILL_INTERVALS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
+import { DRILL_INTERVALS, ROOT_FRETS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
 import { mod12, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
@@ -85,6 +87,48 @@ export function history(days = 8): AttemptRecord[] {
         },
         d,
       );
+    }
+  }
+  return [...out, ...chords(days)];
+}
+
+/** A review of the basic chords on each day but today, so there are some due. */
+function chords(days: number): AttemptRecord[] {
+  const r = random(11);
+  const out: AttemptRecord[] = [];
+  const deck = new ChordDeck('basic', new Date().getTimezoneOffset());
+  for (let d = days - 1; d > 0; d--) {
+    let at = Date.now() - d * DAY;
+    deck.to(at);
+    const queue = new ChordQueue(deck, true);
+    for (let shape = queue.next(); shape; shape = queue.next()) {
+      const v = drawVoicing(shape, { by: 'fret', frets: ROOT_FRETS }, STANDARD_TUNING, null, r);
+      const responseMs = Math.round(v.notes.length * (900 + d * 150 + r() * 900));
+      const wrong = r() < 0.25 ? [40, 41].slice(0, r() < 0.5 ? 1 : 2) : [];
+      at += responseMs;
+      const a: AttemptRecord = {
+        id: `preview-chord-${out.length}`,
+        segmentId: `chords-${d}`,
+        at,
+        root: v.root,
+        interval: '1',
+        targetPc: targetPc(v.root, '1'),
+        responseMs,
+        interrupted: false,
+        autoPaused: false,
+        wrong,
+        source: 'helper',
+        mode: 'chord-shapes',
+        midi: v.notes[0].midi,
+        string: shape.rootString,
+        fret: v.rootFret,
+        shape: shape.id,
+        shown: wrong.length > 1,
+        picks: v.notes.map((n, i) => [n.string, Math.round((responseMs * (i + 1)) / v.notes.length)]),
+      };
+      out.push(a);
+      deck.add(chordTry(a)!);
+      queue.done();
     }
   }
   return out;

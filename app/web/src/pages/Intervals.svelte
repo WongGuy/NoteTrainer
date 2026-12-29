@@ -5,7 +5,7 @@
   import { account } from '../lib/account.svelte';
   import { instrument, intervalSettings } from '../lib/settings.svelte';
   import { drill, endSession, loadHistory, session, setIntervals, startOrResume, type IntervalsResult } from '../lib/intervals.svelte';
-  import { INTERVAL_PRESET_LABEL, NOTE_PRESETS, intervalPreset, sameSet } from '../lib/noteChoices';
+  import { INTERVAL_PRESET_LABEL, intervalPreset, rootDetail } from '../lib/noteChoices';
   import { OCTAVE_LABEL } from '../lib/labels';
   import DrillStage from '../components/DrillStage.svelte';
   import RoundPicker from '../components/RoundPicker.svelte';
@@ -14,16 +14,13 @@
   import IntervalBoard from '../components/IntervalBoard.svelte';
   import IntervalTab from '../components/IntervalTab.svelte';
   import IntervalBreakdown from '../components/IntervalBreakdown.svelte';
-  import NotesPicker from '../components/NotesPicker.svelte';
+  import RootBySwitch from '../components/RootBySwitch.svelte';
+  import RootPicker from '../components/RootPicker.svelte';
   import IntervalsPicker from '../components/IntervalsPicker.svelte';
-  import FretRangePicker from '../components/FretRangePicker.svelte';
   import GuestNote from '../components/GuestNote.svelte';
   import { INSTRUMENTS } from '../../../shared/instruments';
-  import { ROOT_FRETS, fourthsFret } from '../../../shared/intervals';
-  import { FRET_PICKS, INTERVAL_BY, INTERVAL_GOALS, askedFrets, askedRoots, fretRange, type FretPick, type IntervalBy } from '../../../shared/types';
-
-  const BY_LABEL: Record<IntervalBy, string> = { fret: 'Fret', note: 'Note' };
-  const PICK_LABEL: Record<FretPick, string> = { random: 'Random', fixed: 'Fixed' };
+  import { fourthsFret } from '../../../shared/intervals';
+  import { INTERVAL_GOALS } from '../../../shared/types';
 
   const view = session.view;
   let cfg = $derived(intervalSettings());
@@ -32,21 +29,11 @@
 
   let startLabel = $derived(drill.phase === 'done' ? 'Again' : 'Start');
 
-  function noteDetail(roots: string[]): string {
-    if (roots.length === 1) return ai(`note ${roots[0]}`);
-    return ai(`${NOTE_PRESETS.find((p) => sameSet(roots, p.roots))?.label.toLowerCase() ?? roots.length} notes`);
-  }
-
-  function fretDetail(frets: number[]): string {
-    if (frets.length === 1) return ai(`fret ${frets[0]}`);
-    return frets.length === ROOT_FRETS.length ? ai('random frets') : ai(`random frets ${frets[0]}-${frets[frets.length - 1]}`);
-  }
-
   /** What the round was played with. */
   function details({ config: c }: IntervalsResult): string[] {
     const preset = intervalPreset(c.intervals);
     return [
-      c.by === 'note' ? noteDetail(askedRoots(c)) : fretDetail(askedFrets(c)),
+      rootDetail(c),
       ai(`${preset ? INTERVAL_PRESET_LABEL[preset].toLowerCase() : c.intervals.length} intervals`),
     ];
   }
@@ -91,11 +78,7 @@
       {/if}
       {#if !inRound}
         <RoundPicker value={cfg} goals={INTERVAL_GOALS} onChange={setIntervals}>
-          <span class="seg" role="group" aria-label={ai('Show root as')}>
-            {#each INTERVAL_BY as by}
-              <button class:sel={cfg.by === by} aria-pressed={cfg.by === by} onclick={() => setIntervals({ by })}>{BY_LABEL[by]}</button>
-            {/each}
-          </span>
+          <RootBySwitch value={cfg.by} onChange={(by) => setIntervals({ by })} />
         </RoundPicker>
       {/if}
     {/snippet}
@@ -135,35 +118,7 @@
 
   {#if !inRound}
     <div class="pickers">
-      <section class="panel" aria-label={BY_LABEL[cfg.by]}>
-        {#if cfg.by === 'fret'}
-          <div class="picker-head">
-            <h2>{BY_LABEL.fret}</h2>
-            <span class="seg small" role="group" aria-label={ai('Root fret')}>
-              {#each FRET_PICKS as p}
-                <button class:sel={cfg.fretPick === p} aria-pressed={cfg.fretPick === p} onclick={() => setIntervals({ fretPick: p })}>{PICK_LABEL[p]}</button>
-              {/each}
-            </span>
-          </div>
-          {#if cfg.fretPick === 'fixed'}
-            <div class="picks frets num" role="group" aria-label={BY_LABEL.fret}>
-              {#each ROOT_FRETS as f}
-                <button class:on={cfg.fret === f} aria-pressed={cfg.fret === f} onclick={() => setIntervals({ fret: f })}>{f}</button>
-              {/each}
-            </div>
-          {:else}
-            <FretRangePicker title={BY_LABEL.fret} range={fretRange(cfg)} onChange={(r) => setIntervals({ fretRange: r })} />
-          {/if}
-        {:else}
-          <NotesPicker
-            title={BY_LABEL.note}
-            pick={cfg.notePick ?? 'multiple'}
-            notes={askedRoots(cfg)}
-            onPick={(notePick) => setIntervals({ notePick })}
-            onChange={(notes) => setIntervals(cfg.notePick === 'one' ? { root: notes[0] } : { roots: notes })}
-          />
-        {/if}
-      </section>
+      <RootPicker value={cfg} onChange={setIntervals} />
       <section class="panel" aria-label="Intervals">
         <IntervalsPicker title="Intervals" intervals={cfg.intervals} onChange={(intervals) => setIntervals({ intervals })} />
       </section>

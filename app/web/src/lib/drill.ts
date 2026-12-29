@@ -7,6 +7,7 @@
 
 import { INTERVAL_NAMES, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
 import type { Cell } from '../../../shared/fretboard';
+import type { Voicing } from '../../../shared/chordShapes';
 import type { InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_SYNCED,
@@ -23,6 +24,12 @@ export const QUEUE_LEN = 7;
 export const DEFAULT_AUTO_PAUSE_MS = autoPauseMs(DEFAULT_SYNCED)!;
 /** Notes starting this soon after a resume belong to the pick that resumed. */
 export const RESUME_PICK_MS = 50;
+/**
+ * While a chord rings, a note is now and then heard well below every string that
+ * was picked. More semitones under the chord's lowest note than this, it isn't
+ * counted against the player.
+ */
+const PHANTOM_BELOW = 2;
 
 export type Rng = () => number;
 
@@ -37,6 +44,10 @@ export interface QueueItem {
   square?: Cell;
   /** Chart drill: the rest of the chord's name, and where it is written. */
   chord?: { quality: string; bass?: string; bar: number; index: number };
+  /** Chords drill: the notes to play, once each in any order. They are one answer. */
+  voicing?: Voicing;
+  /** Chords drill: a shape never played before. */
+  fresh?: boolean;
 }
 
 export interface Target {
@@ -48,8 +59,18 @@ export interface Target {
   square?: Cell;
 }
 
+/** A right note of a chord: which it was, and the time since the one before (or since the chord came up). */
+export interface ChordNote {
+  spelled: string;
+  midi: number;
+  ms: number;
+  interrupted: boolean;
+}
+
 export type NoteOutcome =
-  | { kind: 'correct'; spelled: string; attempt: AttemptRecord }
+  | { kind: 'correct'; spelled: string; attempt: AttemptRecord; note?: ChordNote }
+  /** One of a chord's notes, with more to come. */
+  | { kind: 'part'; note: ChordNote }
   | { kind: 'wrong'; midi: number; target: Target }
   /** A note picked while the lead note was due: the lead itself (`ok`) or another. Not counted either way. */
   | { kind: 'lead'; ok: boolean; midi: number; target: Target }
@@ -190,8 +211,12 @@ export interface EngineOptions {
   instrument?: InstrumentId;
   /** Default: every root twice, never the same pitch twice in a row (makeBag). */
   makeBag?: BagMaker;
-  /** Draws each item itself, instead of a root from the bag with every chosen tone (null: from the bag after all). */
-  drawItem?: () => Omit<QueueItem, 'id'> | null;
+  /** Draws each item itself, instead of a root from the bag with every chosen tone (null: from the bag after all; 'end': there are no more). */
+  drawItem?: () => Omit<QueueItem, 'id'> | null | 'end';
+  /** Items queued, the current one included. Default: QUEUE_LEN. */
+  queueLen?: number;
+  /** Chords drill: this many wrong notes, or this long without a right one, shows the chord. */
+  help?: { wrong: number; ms: number };
   /** Default: any octave of the right pitch class. */
   judge?: Judge;
   /** The MIDI note to play before each answer (the intervals drill's root). Default: none. */
@@ -211,6 +236,10 @@ export class DrillEngine {
   toneIdx = 0;
   /** The current target's lead note has been played, so its answer is due. */
   leadPlayed = false;
+  /** The current chord's notes so far, in the order played: the string, and ms since the chord came up. */
+  picks: [string: number, ms: number][] = [];
+  /** The current chord had to be shown. */
+  shown = false;
   paused = true;
   /** Paused by the no-notes timeout rather than by the user. */
   autoPausedNow = false;
@@ -230,6 +259,10 @@ export class DrillEngine {
   private interrupted = false;
   private autoPaused = false;
   private wrong: number[] = [];
+  /** When the wait for a chord's next note began, the unpaused wait before that, and whether a pause cut into it. */
+  private waitSince = 0;
+  private waited = 0;
+  private waitCut = false;
   /** Unpaused time before `activeSince`, and when the current unpaused stretch began. */
   private activeSum = 0;
   private activeSince = 0;
@@ -297,7 +330,7 @@ export class DrillEngine {
     this.config = { roots: [...roots], intervals, order: config.order ?? 'ascending' };
     this.bag = [];
     this.queue = [];
-    while (this.queue.length < QUEUE_LEN) this.queue.push(this.nextItem());
+    this.fillQueue();
     this.toneIdx = 0;
     this.newSegment();
     this.resetAttempt(nowMs);
@@ -317,8 +350,17 @@ export class DrillEngine {
     this.segmentSent = false;
   }
 
-  private nextItem(): QueueItem {
+  private fillQueue() {
+    while (this.queue.length < (this.opts.queueLen ?? QUEUE_LEN)) {
+      const item = this.nextItem();
+      if (!item) break;
+      this.queue.push(item);
+    }
+  }
+
+  private nextItem(): QueueItem | null {
     const drawn = this.opts.drawItem?.();
+    if (drawn === 'end') return null;
     if (drawn) return { id: this.nextId++, ...drawn };
     if (this.bag.length === 0) this.bag = (this.opts.makeBag ?? makeBag)(this.config.roots, this.lastPc, this.rng);
     const root = this.bag.shift()!;
@@ -336,6 +378,15 @@ export class DrillEngine {
     this.autoPaused = false;
     this.wrong = [];
     this.leadPlayed = false;
+    this.picks = [];
+    this.shown = false;
+    this.waitFrom(nowMs, this.interrupted);
+  }
+
+  private waitFrom(ms: number, cut = false) {
+    this.waitSince = ms;
+    this.waited = 0;
+    this.waitCut = cut;
   }
 
   start(nowMs: number) {
@@ -359,6 +410,8 @@ export class DrillEngine {
     this.paused = true;
     this.autoPausedNow = auto;
     this.interrupted = true;
+    this.waitCut = true;
+    this.waited += Math.max(0, nowMs - this.waitSince);
     if (auto) this.autoPaused = true;
     this.lastActivityMs = nowMs;
   }
@@ -375,6 +428,7 @@ export class DrillEngine {
     this.becameCurrentMs = nowMs;
     this.lastActivityMs = nowMs;
     this.activeSince = nowMs;
+    this.waitSince = nowMs;
   }
 
   toggle(nowMs: number) {
@@ -382,9 +436,11 @@ export class DrillEngine {
     else this.pause(nowMs);
   }
 
-  /** Call regularly (e.g. every animation frame) to apply the auto-pause. */
+  /** Call regularly (e.g. every animation frame) to apply the auto-pause, and to show a chord the player is stuck on. */
   tick(nowMs: number) {
-    if (this.paused || this.autoPauseMs == null) return;
+    if (this.paused) return;
+    if (this.opts.help && this.queue[0]?.voicing && this.waited + nowMs - this.waitSince >= this.opts.help.ms) this.shown = true;
+    if (this.autoPauseMs == null) return;
     if (nowMs - this.lastActivityMs >= this.autoPauseMs) this.pause(nowMs, true);
   }
 
@@ -398,6 +454,8 @@ export class DrillEngine {
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
     const target = this.current;
     const played = Math.round(midi);
+    const { voicing } = this.queue[0];
+    if (voicing) return this.onChordNote(voicing, target, played, pluckMs);
     const lead = this.leadPlayed ? undefined : this.opts.lead?.(target);
     if (lead !== undefined) {
       const ok = played === lead;
@@ -415,6 +473,32 @@ export class DrillEngine {
       return { kind: 'wrong', midi: played, target };
     }
 
+    this.session.correct++;
+    return { kind: 'correct', spelled: target.spelled, attempt: this.answered(target, played, pluckMs, extra) };
+  }
+
+  /** A note played toward a chord: the very pitches, in any order, and each only once. */
+  private onChordNote({ shape, notes, rootFret, root }: Voicing, target: Target, played: number, pluckMs: number): NoteOutcome {
+    if (played < Math.min(...notes.map((n) => n.midi)) - PHANTOM_BELOW) return { kind: 'ignored' };
+    const hit = notes.find((n) => n.midi === played && !this.picks.some(([string]) => string === n.string));
+    if (!hit) {
+      this.wrong.push(played);
+      this.session.wrong++;
+      if (this.opts.help && this.wrong.length >= this.opts.help.wrong) this.shown = true;
+      return { kind: 'wrong', midi: played, target };
+    }
+    this.session.correct++;
+    const spelled = spellInterval(root, hit.label);
+    const note: ChordNote = { spelled, midi: played, ms: Math.max(0, pluckMs - this.waitSince), interrupted: this.waitCut };
+    this.picks.push([hit.string, Math.round(Math.max(0, pluckMs - this.becameCurrentMs))]);
+    this.waitFrom(pluckMs);
+    if (this.picks.length < notes.length) return { kind: 'part', note };
+    const square = { string: shape.rootString, fret: rootFret };
+    return { kind: 'correct', spelled, note, attempt: this.answered(target, played, pluckMs, { ...square, shape: shape.id, shown: this.shown, picks: this.picks }) };
+  }
+
+  /** The current target was answered: its record, and on to the next. */
+  private answered(target: Target, played: number, pluckMs: number, extra: Partial<AttemptRecord>): AttemptRecord {
     const responseMs = Math.max(0, pluckMs - this.becameCurrentMs);
     const attempt: AttemptRecord = {
       id: this.newId(),
@@ -438,18 +522,17 @@ export class DrillEngine {
       this.opts.onSegment?.(this.segment);
     }
     this.opts.onAttempt?.(attempt);
-    this.session.correct++;
 
     // Advance: next tone of this root, or the next root.
     this.toneIdx++;
     if (this.toneIdx >= this.queue[0].tones.length) {
       this.queue.shift();
-      this.queue.push(this.nextItem());
+      this.fillQueue();
       this.toneIdx = 0;
     }
     this.resetAttempt(pluckMs);
     this.interrupted = false;
-    return { kind: 'correct', spelled: target.spelled, attempt };
+    return attempt;
   }
 
   resetSession() {

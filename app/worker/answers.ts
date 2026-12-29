@@ -5,6 +5,7 @@ import type { AnswerMode } from '../shared/answers';
 const EXTRA: Record<AnswerMode, string> = {
   fretboard: 'box_lo_string, box_hi_string, box_lo_fret, box_hi_fret',
   intervals: 'interval, root_string, root_fret',
+  'chord-shapes': 'shape, shown',
 };
 
 /**

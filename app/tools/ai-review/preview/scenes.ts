@@ -3,7 +3,7 @@
 // new text only shows in some new state, add a scene for it.
 
 import type { SyncedSettings } from '../../../shared/types';
-import { DEFAULT_FRETBOARD, DEFAULT_INTERVALS, type IntervalsConfig } from '../../../shared/types';
+import { DEFAULT_CHORDS, DEFAULT_FRETBOARD, DEFAULT_INTERVALS, type ChordsConfig, type IntervalsConfig } from '../../../shared/types';
 import type { Item } from '../types';
 import { CHART } from './data';
 
@@ -130,6 +130,51 @@ async function intervalsDone() {
   const { intervalSettings } = await import('../../../web/src/lib/settings.svelte');
   drill.summary = { ...intervalRound(), limit: { goal: 'time', length: 1 }, early: false, activeMs: 60_000, config: intervalSettings() };
   drill.phase = 'done';
+  await click('.results .icon');
+}
+
+const chordPicks = (patch: Partial<ChordsConfig>) => ({ chords: { ...DEFAULT_CHORDS, ...patch } });
+const chords = () => import('../../../web/src/lib/chords.svelte');
+async function chordsReady() {
+  await listen();
+  const c = await chords();
+  for (let i = 0; i < 100 && !c.chords.loaded; i++) await wait(20);
+  return c;
+}
+async function chordsSession() {
+  const c = await chordsReady();
+  c.startOrResume();
+  await find('.chord.current');
+  return c;
+}
+/** A note played for the current chord: one of its own, or one in no chord there. */
+async function playForChord(c: Awaited<ReturnType<typeof chordsReady>>, n: number | null) {
+  const { notes } = c.session.engine.queue[0].voicing!;
+  const now = performance.now();
+  // As a detected note gets there: the session's own handler does the counting.
+  (c.session as unknown as { onEvent(e: object): void }).onEvent({
+    kind: 'note', midi: n === null ? Math.max(...notes.map((x) => x.midi)) + 1 : notes[n].midi, pluckMs: now, receivedMs: now,
+  });
+}
+/** A finished session. */
+async function chordsDone() {
+  const c = await chordsReady();
+  const { intervalRound } = await import('./data');
+  const { chordSettings } = await import('../../../web/src/lib/settings.svelte');
+  const config = chordSettings();
+  const names = ['Cmaj7', 'F7', 'Dm7', 'Bm7b5'];
+  const chord = (name: string, i: number, ms: number) => ({ name, done: true, interrupted: false, ms, misses: i === 1 ? [{ midi: 47, outside: false }] : [] });
+  c.chords.summary = {
+    ...intervalRound(),
+    outside: 0,
+    history: names.map((n, i) => chord(n, i, 5200 + 700 * i)),
+    kinds: ['maj7', '7', 'm7', 'm7b5'].map((n, i) => chord(n, i, 1300 + 170 * i)),
+    limit: { goal: 'review' },
+    early: false,
+    activeMs: 60_000,
+    config,
+  };
+  c.chords.phase = 'done';
   await click('.results .icon');
 }
 
@@ -280,6 +325,49 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-range', label: 'Intervals, results on a range of frets', page: 'intervals', synced: picks({ fretPick: 'random', fretRange: [3, 7] }), act: intervalsDone },
   { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
+  { id: 'chords', label: 'Chords', page: 'chords', act: async () => void (await chordsReady()) },
+  { id: 'chords-note', label: 'Chords, by note', page: 'chords', synced: chordPicks({ by: 'note', pack: 'extension' }), act: async () => void (await chordsReady()) },
+  { id: 'chords-session', label: 'Chords, session', page: 'chords', history: 'none', notes: false, act: async () => void (await chordsSession()) },
+  { id: 'chords-session-note', label: 'Chords, session by note', page: 'chords', synced: chordPicks({ by: 'note' }), notes: false, act: async () => void (await chordsSession()) },
+  {
+    id: 'chords-repeat',
+    label: 'Chords, a note played twice',
+    page: 'chords',
+    notes: false,
+    act: async () => {
+      const c = await chordsSession();
+      await playForChord(c, 1);
+      await playForChord(c, 1);
+    },
+  },
+  {
+    id: 'chords-shown',
+    label: 'Chords, shown after two mistakes',
+    page: 'chords',
+    notes: false,
+    act: async () => {
+      const c = await chordsSession();
+      await playForChord(c, 0);
+      await playForChord(c, null);
+      await playForChord(c, null);
+    },
+  },
+  {
+    id: 'chords-none-due',
+    label: 'Chords, none due',
+    page: 'chords',
+    notes: false,
+    act: async () => {
+      const c = await chordsSession();
+      for (let i = 0; i < 200 && c.chords.phase === 'running'; i++) {
+        const n = c.session.engine.queue[0].voicing!.notes.length;
+        for (let k = 0; k < n; k++) await playForChord(c, k);
+      }
+      c.chords.summary = null;
+      c.chords.phase = 'idle';
+    },
+  },
+  { id: 'chords-results', label: 'Chords, results', page: 'chords', act: chordsDone },
   { id: 'chart', label: 'Chart', page: 'chart', saved: withChart(), act: listen },
   {
     id: 'chart-delete',
@@ -482,7 +570,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     act: async () => {
-      await click(`${VIEW} button`, 4);
+      await click(`${VIEW} button`, 5);
       await wait(100);
       await pointAtBoard();
     },
@@ -502,7 +590,7 @@ export const SCENES: Scene[] = [
     user: true,
     synced: board({ colorBy: 'accuracy' }),
     act: async () => {
-      await click(`${VIEW} button`, 4);
+      await click(`${VIEW} button`, 5);
       await wait(100);
       await pointAtBoard();
     },
@@ -556,7 +644,7 @@ export const SCENES: Scene[] = [
     page: 'account',
     user: true,
     act: async () => {
-      await click(`${VIEW} button`, 4);
+      await click(`${VIEW} button`, 5);
       await pointAtShape();
     },
   },
@@ -575,6 +663,16 @@ export const SCENES: Scene[] = [
     user: true,
     synced: board({ splitSpellings: true }),
     act: () => pointAtShape(),
+  },
+  {
+    id: 'stats-chords',
+    label: 'Stats, Chords',
+    page: 'account',
+    user: true,
+    act: async () => {
+      await click(`${VIEW} button`, 2);
+      await click('button[data-shape].known, button[data-shape].learning');
+    },
   },
   {
     id: 'stats-intervals-empty',
@@ -605,6 +703,15 @@ export const SCENES: Scene[] = [
     user: true,
     act: async () => {
       (await intervals()).drill.phase = 'running';
+    },
+  },
+  {
+    id: 'account-locked-chords',
+    label: 'Account Settings, chords session running',
+    page: 'account-settings',
+    user: true,
+    act: async () => {
+      (await chords()).chords.phase = 'running';
     },
   },
   {
@@ -654,6 +761,7 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
   { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
   { id: 'error-calibrate', label: 'Calibrate, error', page: 'settings', input: 'browser', act: (error) => calibrate({ phase: 'error', error })() },
   { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/answers' },
+  { id: 'error-chords', label: 'Chords, failed', page: 'chords', user: true, at: 'GET /api/answers' },
   {
     id: 'error-interval-steps',
     label: 'Stats, Intervals failed',
@@ -669,6 +777,7 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
 export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | null {
   if (file.startsWith('web/src/lib/audio/')) return 'error-audio';
   if (file === 'web/src/lib/intervals.svelte.ts') return 'error-intervals';
+  if (file === 'web/src/lib/chords.svelte.ts') return 'error-chords';
   if (file === 'web/src/lib/calibration.svelte.ts') return 'error-calibrate';
   if (file === 'web/src/lib/api.ts') return 'error-login';
   if (file !== 'worker/index.ts') return null;

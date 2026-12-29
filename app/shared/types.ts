@@ -14,15 +14,17 @@ import {
   type Spelling,
 } from './fretboard';
 import { INSTRUMENTS, type InstrumentId } from './instruments';
-import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret } from './intervals';
+import { INTERVAL_PRESETS, ROOT_FRETS, isDrillInterval, isRootFret, type RootChoice } from './intervals';
+import { isChordPack, type ChordPack } from './chordShapes';
 import { ROOTS, isRoot } from './theory';
 
 /**
  * Which drill a record comes from.
  * Intervals answered in Learn, with the answer showing, are 'intervals-learn': kept, but in no stats.
  * So are answers on the Chart page ('charts'), where the next chord is seen coming.
+ * 'chord-shapes' is the Chords drill; 'chords' in the database is the Chord Tones drill there once was.
  */
-export const DRILL_MODES = ['fretboard', 'intervals', 'intervals-learn', 'charts'] as const;
+export const DRILL_MODES = ['fretboard', 'intervals', 'intervals-learn', 'charts', 'chord-shapes'] as const;
 export type DrillMode = (typeof DRILL_MODES)[number];
 
 export function isDrillMode(v: unknown): v is DrillMode {
@@ -106,7 +108,9 @@ export const ROUND_GOALS = ['time', 'notes', 'endless'] as const;
 export const INTERVAL_GOALS = ['learn', ...ROUND_GOALS] as const;
 /** The chart drill's go by times through the chart, not notes. */
 export const CHART_GOALS = ['loops', 'time', 'endless'] as const;
-export type RoundGoal = (typeof INTERVAL_GOALS)[number] | (typeof CHART_GOALS)[number];
+/** The chords drill's has Review: what is due today, and today's new shapes. */
+export const CHORD_GOALS = ['review', 'time', 'endless'] as const;
+export type RoundGoal = (typeof INTERVAL_GOALS)[number] | (typeof CHART_GOALS)[number] | (typeof CHORD_GOALS)[number];
 
 /** Notes sessions: right notes to play. */
 export const NOTE_COUNTS = [30, 60, 120] as const;
@@ -132,12 +136,12 @@ function savedNoteCount(v: unknown): NoteCount | undefined {
 /** A session with nothing to end it but End session. */
 export const isOpenEnded = (limit: RoundLimit) => limit.goal === 'endless' || limit.goal === 'learn';
 
-/** How a session ends: after minutes, after right notes, after times through a chart, or never. */
+/** How a session ends: after minutes, after right notes, after times through a chart, when nothing is due, or never. */
 export type RoundLimit =
   | { goal: 'time'; length: RoundLength }
   | { goal: 'notes'; length: NoteCount }
   | { goal: 'loops'; length: LoopCount }
-  | { goal: 'endless' } | { goal: 'learn' };
+  | { goal: 'endless' } | { goal: 'learn' } | { goal: 'review' };
 
 /** The saved choices a session's limit is read from. */
 export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'> & {
@@ -147,7 +151,7 @@ export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'> & {
 
 export function roundLimit(c: RoundChoice): RoundLimit {
   const goal = c.goal ?? (c.length === 'endless' ? 'endless' : 'time');
-  if (goal === 'endless' || goal === 'learn') return { goal };
+  if (goal === 'endless' || goal === 'learn' || goal === 'review') return { goal };
   if (goal === 'loops') return { goal, length: c.loops ?? LOOP_COUNTS[0] };
   if (goal === 'notes') return { goal, length: savedNoteCount(c.notes) ?? NOTE_COUNTS[0] };
   return { goal, length: roundLength(c) };
@@ -193,8 +197,8 @@ export type FretPick = (typeof FRET_PICKS)[number];
 export const NOTE_PICKS = ['one', 'multiple'] as const;
 export type NotePick = (typeof NOTE_PICKS)[number];
 
-/** Intervals drill choices. */
-export interface IntervalsConfig extends RoundChoice {
+/** Where a drill's roots can be. */
+export interface RootPicks {
   by: IntervalBy;
   /** By fret: always `fret`, or any in `fretRange`. */
   fretPick: FretPick;
@@ -206,8 +210,17 @@ export interface IntervalsConfig extends RoundChoice {
   /** Missing until one is picked: the first of `roots`. */
   root?: string;
   roots: string[];
+}
+
+/** Intervals drill choices. */
+export interface IntervalsConfig extends RoundChoice, RootPicks {
   /** The intervals asked, in DRILL_INTERVALS order. */
   intervals: string[];
+}
+
+/** Chords drill choices. */
+export interface ChordsConfig extends RoundChoice, RootPicks {
+  pack: ChordPack;
 }
 
 export const DEFAULT_INTERVALS: IntervalsConfig = {
@@ -218,20 +231,29 @@ export const DEFAULT_INTERVALS: IntervalsConfig = {
   intervals: [...INTERVAL_PRESETS.foundational],
 };
 
+export const DEFAULT_CHORDS: ChordsConfig = {
+  goal: 'review',
+  by: 'fret',
+  fretPick: 'random',
+  fret: 5,
+  roots: [...ROOTS],
+  pack: 'basic',
+};
+
 /** The lowest and highest fret a random root can be on. */
-export function fretRange(c: IntervalsConfig): [number, number] {
+export function fretRange(c: RootPicks): [number, number] {
   return c.fretRange ?? [ROOT_FRETS[0], ROOT_FRETS[ROOT_FRETS.length - 1]];
 }
 
 /** By fret: the frets the root can be on. */
-export function askedFrets(c: IntervalsConfig): number[] {
+export function askedFrets(c: RootPicks): number[] {
   if (c.fretPick === 'fixed') return [c.fret];
   const [low, high] = fretRange(c);
   return ROOT_FRETS.filter((f) => f >= low && f <= high);
 }
 
 /** By note: the notes the root can be. */
-export function askedRoots(c: IntervalsConfig): string[] {
+export function askedRoots(c: RootPicks): string[] {
   return c.notePick === 'one' ? [c.root ?? c.roots[0]] : c.roots;
 }
 
@@ -239,9 +261,10 @@ function isFretRange(v: unknown): v is [number, number] {
   return Array.isArray(v) && v.length === 2 && v.every(isRootFret) && v[0] <= v[1];
 }
 
-export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
-  if (!v || typeof v !== 'object') return false;
-  const c = v as IntervalsConfig;
+export const rootChoice = (c: RootPicks): RootChoice =>
+  c.by === 'note' ? { by: 'note', roots: askedRoots(c) } : { by: 'fret', frets: askedFrets(c) };
+
+function isRootPicks(c: RootPicks): boolean {
   return (
     (INTERVAL_BY as readonly unknown[]).includes(c.by) &&
     (FRET_PICKS as readonly unknown[]).includes(c.fretPick) &&
@@ -251,13 +274,32 @@ export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
     (c.root === undefined || isRoot(c.root)) &&
     Array.isArray(c.roots) &&
     c.roots.length >= 1 &&
-    c.roots.every(isRoot) &&
+    c.roots.every(isRoot)
+  );
+}
+
+export function isIntervalsConfig(v: unknown): v is IntervalsConfig {
+  if (!v || typeof v !== 'object') return false;
+  const c = v as IntervalsConfig;
+  return (
+    isRootPicks(c) &&
     Array.isArray(c.intervals) &&
     c.intervals.length >= 1 &&
     c.intervals.every(isDrillInterval) &&
     (c.length === undefined || isRoundLength(c.length)) &&
     (c.goal === undefined || (INTERVAL_GOALS as readonly unknown[]).includes(c.goal)) &&
     (c.notes === undefined || isNoteCount(c.notes))
+  );
+}
+
+export function isChordsConfig(v: unknown): v is ChordsConfig {
+  if (!v || typeof v !== 'object') return false;
+  const c = v as ChordsConfig;
+  return (
+    isRootPicks(c) &&
+    isChordPack(c.pack) &&
+    (c.length === undefined || isRoundLength(c.length)) &&
+    (c.goal === undefined || (CHORD_GOALS as readonly unknown[]).includes(c.goal))
   );
 }
 
@@ -274,6 +316,8 @@ export interface SyncedSettings {
   fretboard: FretboardConfig;
   /** Guitar's interval choices. Added later: missing means DEFAULT_INTERVALS. */
   intervals?: IntervalsConfig;
+  /** The chords drill's choices: guitar only. Added later: missing means DEFAULT_CHORDS. */
+  chords?: ChordsConfig;
   /** Bass's drill choices. Added later: missing means the defaults. */
   bass?: InstrumentSettings;
   /** The instruments the user plays (at least one). Added later: missing means both. */
@@ -378,8 +422,10 @@ export interface SegmentRecord {
   mode: DrillMode;
   /** Fretboard drill: the box being practised. */
   box?: FretBox;
-  /** Intervals drill: what the circle said. */
+  /** Intervals and chords drills: what the root was shown as. */
   by?: IntervalBy;
+  /** Chords drill. */
+  pack?: ChordPack;
   /** Added later: missing means guitar. */
   instrument?: InstrumentId;
 }
@@ -388,7 +434,7 @@ export interface SegmentRecord {
 export interface AttemptRecord {
   id: string;
   segmentId: string;
-  /** Wall-clock time (epoch ms) of the correct pick. */
+  /** Wall-clock time (epoch ms) of the correct pick (a chord's last one). */
   at: number;
   root: string;
   interval: string;
@@ -405,12 +451,16 @@ export interface AttemptRecord {
   mode: DrillMode;
   /** MIDI note of the correct pick (added later). */
   midi?: number;
-  /** Fretboard and intervals drills: the square played, as string (1 = highest) and fret. */
+  /** Fretboard and intervals drills: the square played, as string (1 = highest) and fret. Chords drill: the root's, played or not. */
   string?: number;
   fret?: number;
   /** Intervals drill: the root's square. */
   rootString?: number;
   rootFret?: number;
+  /** Chords drill: which shape (see ChordShape), whether it had to be shown, and each note as it was played: its string, and ms since the chord came up (since the last pause, if there was one). */
+  shape?: string;
+  shown?: boolean;
+  picks?: [string: number, ms: number][];
   /** Fretboard drill: the box the note was played in (added later; older answers have it on their segment only). */
   box?: FretBox;
   /** Added later: missing means guitar. */

@@ -9,10 +9,18 @@
     value,
     onChange,
     goals = ROUND_GOALS,
+    review,
     children,
-  }: { value: RoundChoice; onChange: (patch: RoundChoice) => void; goals?: readonly RoundGoal[]; children?: Snippet } = $props();
+  }: {
+    value: RoundChoice;
+    onChange: (patch: RoundChoice) => void;
+    goals?: readonly RoundGoal[];
+    /** How long a review would be, shown beside it. */
+    review?: string;
+    children?: Snippet;
+  } = $props();
 
-  const GOAL_LABEL: Record<RoundGoal, string> = { learn: 'Learn', time: 'Time', notes: 'Notes', endless: 'Endless', loops: ai('Loops') };
+  const GOAL_LABEL: Record<RoundGoal, string> = { learn: 'Learn', time: 'Time', notes: 'Notes', endless: 'Endless', loops: ai('Loops'), review: ai('Review') };
   /** How the next round will end. */
   let next = $derived(roundLimit(value));
 </script>
@@ -42,6 +50,8 @@
         <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => onChange({ loops: n })}>{n}</button>
       {/each}
     </span>
+  {:else if next.goal === 'review' && review}
+    <span class="right num review">{review}</span>
   {/if}
 </div>
 
@@ -65,5 +75,18 @@
   .top .right {
     grid-column: 3;
     justify-self: start;
+  }
+  .review {
+    color: var(--sub-color);
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+  @media (max-width: 620px) {
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      row-gap: 0.6rem;
+    }
   }
 </style>

@@ -15,13 +15,15 @@ import {
 } from './auth';
 import { answersJson, answersSql, type AnswersRow } from './answers';
 import { ANSWER_MODES, type AnswerMode } from '../shared/answers';
-import { FRET_COUNT, inBox, isFretBox } from '../shared/fretboard';
+import { chordShape, isChordPack } from '../shared/chordShapes';
+import { FRET_COUNT, inBox, isFretBox, pitchAt } from '../shared/fretboard';
 import { validPlace } from '../shared/intervals';
 import { INSTRUMENTS, isInstrumentId, isInstrumentList, type InstrumentId } from '../shared/instruments';
-import { isInterval, isRoot, targetPc } from '../shared/theory';
+import { isInterval, isRoot, mod12, targetPc } from '../shared/theory';
 import {
   AUTO_PAUSE_MAX_SEC,
   AUTO_PAUSE_MIN_SEC,
+  isChordsConfig,
   isDrillMode,
   isFretboardConfig,
   INTERVAL_BY,
@@ -220,6 +222,7 @@ function validSettings(s: unknown): s is SyncedSettings {
     (v.bass === undefined ||
       (!!v.bass && isFretboardConfig(v.bass.fretboard, INSTRUMENTS.bass.tuning) &&
         (v.bass.intervals === undefined || isIntervalsConfig(v.bass.intervals)))) &&
+    (v.chords === undefined || isChordsConfig(v.chords)) &&
     (v.instruments === undefined || isInstrumentList(v.instruments)) &&
     (v.instrument === undefined || isInstrumentId(v.instrument)) &&
     (v.autoPause === undefined || typeof v.autoPause === 'boolean') &&
@@ -281,7 +284,8 @@ function validSegment(s: SegmentRecord): boolean {
     // Added later: older clients leave these out.
     (s.instrument === undefined || isInstrumentId(s.instrument)) &&
     (s.box === undefined || isFretBox(s.box, INSTRUMENTS[instrumentOf(s)].tuning)) &&
-    (s.by === undefined || (INTERVAL_BY as readonly unknown[]).includes(s.by))
+    (s.by === undefined || (INTERVAL_BY as readonly unknown[]).includes(s.by)) &&
+    (s.pack === undefined || isChordPack(s.pack))
   );
 }
 
@@ -319,8 +323,30 @@ function validAttempt(a: AttemptRecord): boolean {
           isSquare(a.rootString, a.rootFret, tuning) &&
           validPlace(a.root, a.interval, { string: a.rootString!, fret: a.rootFret! }, { string: a.string!, fret: a.fret! }, tuning) &&
           a.box === undefined
-        : a.string === undefined && a.fret === undefined && a.box === undefined) &&
-    (isIntervalsMode(a.mode) || (a.rootString === undefined && a.rootFret === undefined))
+        : a.mode === 'chord-shapes'
+          ? validChord(a, tuning) && a.box === undefined
+          : a.string === undefined && a.fret === undefined && a.box === undefined) &&
+    (isIntervalsMode(a.mode) || (a.rootString === undefined && a.rootFret === undefined)) &&
+    (a.mode === 'chord-shapes' || (a.shape === undefined && a.shown === undefined && a.picks === undefined))
+  );
+}
+
+/** A chord's answer: a shape the app has, on its root's square, with each of its strings played once. */
+function validChord(a: AttemptRecord, tuning: readonly number[]): boolean {
+  const shape = typeof a.shape === 'string' ? chordShape(a.shape) : undefined;
+  return (
+    !!shape &&
+    instrumentOf(a) === 'guitar' &&
+    isSquare(a.string, a.fret, tuning) &&
+    a.string === shape.rootString &&
+    mod12(pitchAt(a.string, a.fret!, tuning)) === a.targetPc &&
+    a.interval === '1' &&
+    typeof a.shown === 'boolean' &&
+    Array.isArray(a.picks) &&
+    a.picks.length === shape.notes.length &&
+    a.picks.every((p) => Array.isArray(p) && p.length === 2 && Number.isInteger(p[1]) && p[1] >= 0 && p[1] < 3_600_000) &&
+    new Set(a.picks.map(([string]) => string)).size === shape.notes.length &&
+    shape.notes.every((n) => a.picks!.some(([string]) => string === n.string))
   );
 }
 
@@ -350,7 +376,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
         user.id,
         s.id,
         Math.round(s.startedAt),
-        JSON.stringify({ ...s.drill, ...(s.box && { box: s.box }), ...(s.by && { by: s.by }) }),
+        JSON.stringify({ ...s.drill, ...(s.box && { box: s.box }), ...(s.by && { by: s.by }), ...(s.pack && { pack: s.pack }) }),
         s.source,
         s.mode,
         instrumentOf(s),
@@ -363,8 +389,9 @@ async function sync(req: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         `INSERT OR IGNORE INTO attempts
          (user_id, id, segment_id, at, root, interval, target_pc, response_ms, interrupted, auto_paused, wrong, wrong_count, source,
-          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument, root_string, root_fret)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          mode, midi, string_no, fret, box_lo_string, box_hi_string, box_lo_fret, box_hi_fret, instrument, root_string, root_fret,
+          shape, shown, picks)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         user.id,
         a.id,
@@ -390,6 +417,9 @@ async function sync(req: Request, env: Env): Promise<Response> {
         instrumentOf(a),
         a.rootString ?? null,
         a.rootFret ?? null,
+        a.shape ?? null,
+        a.shown === undefined ? null : a.shown ? 1 : 0,
+        a.picks ? JSON.stringify(a.picks) : null,
       ),
     );
   }

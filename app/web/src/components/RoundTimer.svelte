@@ -10,12 +10,14 @@
     right,
     wrong,
     notes,
-  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number; /** Right notes to play, when the limit doesn't say (loops). */ notes?: number } = $props();
+    share,
+  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number; /** Right notes to play, when the limit doesn't say (loops). */ notes?: number; /** How much of it is done, 0..1, when right notes don't say (a review). */ share?: number } = $props();
 
   /** The time limit; null for notes or endless. */
   let limitMs = $derived(roundMs(limit));
   /** The right notes to play; null for time or endless. */
   let goal = $derived(notes ?? noteGoal(limit));
+  let done = $derived(share ?? (goal == null ? null : Math.min(right, goal) / goal));
 
   /** m:ss; a countdown rounds up, time played rounds down. */
   const clock = (ms: number, up = true) => {
@@ -27,8 +29,8 @@
 <div class="timer" role="timer" aria-label={limitMs == null ? 'Time played in the session' : 'Time left in the round'}>
   {#if limitMs == null}
     <span class="clock num">{clock(msPlayed, false)}</span>
-    {#if goal != null}
-      <span class="track"><span class="fill" style:width={`${(100 * Math.min(right, goal)) / goal}%`}></span></span>
+    {#if done != null}
+      <span class="track"><span class="fill" style:width={`${100 * done}%`}></span></span>
     {/if}
   {:else}
     <span class="clock num">{clock(msLeft)}</span>

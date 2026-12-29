@@ -32,6 +32,9 @@ export interface StageView {
   leadPlayed: boolean;
   /** The note to play now has been missed. */
   missed: boolean;
+  /** Chords drill: the strings played of the current chord, and whether it had to be shown. */
+  picked: number[];
+  shown: boolean;
   feedback: Feedback | null;
   correct: number;
   wrong: number;
@@ -40,7 +43,7 @@ export interface StageView {
 export interface SessionHooks {
   /** Return false to drop a detector event (e.g. a timed round is over). */
   accepts?: (ev: DetectorEvent) => boolean;
-  /** Called after every right or wrong note. */
+  /** Called after every right (or, in a chord, partly right) or wrong note. */
   onOutcome?: (out: NoteOutcome, ev: DetectorEvent) => void;
   /** Extra word shown with a wrong note; `lead`: the lead note was due, not the answer. */
   wrongNote?: (midi: number, target: Target, lead: boolean) => string | undefined;
@@ -55,6 +58,8 @@ export class DrillSession {
     toneIdx: 0,
     leadPlayed: false,
     missed: false,
+    picked: [],
+    shown: false,
     feedback: null,
     correct: 0,
     wrong: 0,
@@ -105,6 +110,8 @@ export class DrillSession {
     v.toneIdx = e.toneIdx;
     v.leadPlayed = e.leadPlayed;
     v.missed = e.missed;
+    v.picked = e.picks.map(([string]) => string);
+    v.shown = e.shown;
     v.correct = e.session.correct;
     v.wrong = e.session.wrong;
   }
@@ -179,8 +186,8 @@ export class DrillSession {
       pluckMs: ev.pluckMs,
       responseMs: out.kind === 'correct' ? out.attempt.responseMs : undefined,
     });
-    if (out.kind === 'correct') {
-      this.view.feedback = { text: out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
+    if (out.kind === 'correct' || out.kind === 'part') {
+      this.view.feedback = { text: out.kind === 'part' ? out.note.spelled : out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'lead' && out.ok) {
       this.view.feedback = { text: out.target.root, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'wrong' || out.kind === 'lead') {
@@ -193,15 +200,15 @@ export class DrillSession {
       };
     }
     this.refresh();
-    if (out.kind === 'correct' || out.kind === 'wrong') this.hooks.onOutcome?.(out, ev);
+    if (out.kind === 'correct' || out.kind === 'part' || out.kind === 'wrong') this.hooks.onOutcome?.(out, ev);
   }
 
   private tick() {
     const e = this.engineRef;
     if (!e || !this.open || !this.view.started) return;
-    const was = e.paused;
+    const { paused, shown } = e;
     e.autoPauseMs = autoPauseMs(synced.settings);
     e.tick(performance.now());
-    if (e.paused !== was) this.refresh();
+    if (e.paused !== paused || e.shown !== shown) this.refresh();
   }
 }

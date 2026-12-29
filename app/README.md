@@ -111,6 +111,34 @@ play from it, on the string to play it on.
   Split ♯ / ♭ on, each on its own part of the shape's square. A shape across guitar's G-B pair
   counts as the same one elsewhere.
 
+**Chords** (guitar). Chord shapes, played one note at a time
+(`web/src/pages/Chords.svelte`). Each diagram has the root's place, the intervals on
+the left and the fingers on the right; the rest of the shape is worked out. The next
+two chords wait beside it.
+
+- The notes count in any order, once each. A repeat, another octave or a note not in
+  the chord is a mistake. A note heard well below the chord goes by: with strings left
+  ringing, the detector can hear one there.
+- After 2 mistakes, or 10 seconds without a right note, the shape shows, and the chord
+  counts as missed. New ones start hidden too.
+- The shapes are in `shared/chordShapes.ts`, from the Jazz Guitar Chord Dictionary
+  (jazzguitar.be): Basic (25), Shell (24) and Extension (67). Shell m7b5 is left out, being m7. A
+  few fingerings that would cross were corrected.
+- Root by fret prints the root's fret; by note leaves it out.
+- What is asked is spaced by FSRS (`shared/chordSrs.ts`, with `ts-fsrs`): 95% retention,
+  at most 30 days. One card per shape, whatever the root. Its grade: Again when the shape was shown, Hard
+  with a mistake or over twice the usual time per note, Easy when clean and under 0.6 of
+  it, else Good. The usual time is the player's own, over the last 30 clean tries.
+- New shapes come in order: one of each chord, and another of each only once all of
+  those were recalled on a later day. 3 a day to start, then 1 to 6: one more after a day
+  when the last 20 reviews are 90% remembered, one fewer under 80%. No more than 3 are
+  being learned at once.
+- **Review** asks what is due and today's new ones, then ends. **Time** and **Endless**
+  go on with practice.
+- Only answers are saved (`chord-shapes`). The schedule is replayed from them, so it can
+  change without losing anything. A day starts at 4:00.
+- Stats → every shape of a pack, faint until it is met, outlined while it is being learned.
+
 **Chart**. The chord tones of a song's changes (`web/src/pages/ChartPage.svelte`), chord
 by chord at the player's own speed. The sheet is to this page what the neck is to
 Fretboard: bars are picked on it, it lights the chord to play, and after a session
@@ -383,5 +411,5 @@ accept it. Release the helper by pushing a tag like `helper-v0.1.0`.
 - Picked notes only (no hammer-ons as answers). Standard tunings only: 6-string
   guitar and 4-string bass (the detector itself only needs a pitch range; bass
   defaults to 35-500 Hz). Bass detection is tested on synthesized strings only.
-- No offline mode, no password reset, no saved drill presets. The fretboard
-  and intervals drills adapt to your results; a chart is asked as written.
+- No offline mode, no password reset, no saved drill presets. The fretboard,
+  intervals and chords drills adapt to your results; a chart is asked as written.

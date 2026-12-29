@@ -24,12 +24,11 @@ import {
   shapeKey,
   type Ask,
   type Prompt,
-  type RootChoice,
   type ShapeTry,
 } from '../../../shared/intervals';
 import { shapeTry } from '../../../shared/stats';
 import { ROOTS, mod12, pitchClass } from '../../../shared/theory';
-import { askedFrets, askedRoots, isOpenEnded, roundLimit, type DrillConfig, type IntervalsConfig, type RoundLimit } from '../../../shared/types';
+import { askedRoots, isOpenEnded, rootChoice, roundLimit, type DrillConfig, type IntervalsConfig, type RoundLimit } from '../../../shared/types';
 import type { Answer } from '../../../shared/answers';
 
 export type IntervalsResult = RoundSummary & {
@@ -68,9 +67,6 @@ let last: Prompt | null = null;
 export function setIntervals(patch: Partial<IntervalsConfig>) {
   updateInstrument({ intervals: { ...intervalSettings(), ...patch } });
 }
-
-const rootChoice = (c: IntervalsConfig): RootChoice =>
-  c.by === 'note' ? { by: 'note', roots: askedRoots(c) } : { by: 'fret', frets: askedFrets(c) };
 
 const drillFor = (c: IntervalsConfig): DrillConfig => ({ roots: c.by === 'note' ? askedRoots(c) : [...ROOTS], intervals: c.intervals });
 

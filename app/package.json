@@ -19,6 +19,9 @@
     "e2e": "playwright test",
     "review": "vite --config tools/ai-review/vite.config.ts --open"
   },
+  "dependencies": {
+    "ts-fsrs": "5.4.2"
+  },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261210.1",
     "@fontsource/lexend-deca": "^5.3.1",

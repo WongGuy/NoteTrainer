@@ -2,18 +2,20 @@
   import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account, lastUser, OFFLINE, rememberUser } from './lib/account.svelte';
-  import { clearSyncedCache, DRILLS, instrument, loadSynced, setStatsDrill, STATS_DRILLS, synced } from './lib/settings.svelte';
+  import { clearSyncedCache, DRILLS, instrument, loadSynced, playable, setStatsDrill, STATS_DRILLS, synced } from './lib/settings.svelte';
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
   import { chartsReset } from './lib/charts.svelte';
+  import { chordsAccountChanged, chordsInstrumentChanged } from './lib/chords.svelte';
   import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
   import { instrumentLock } from './lib/lock';
   import Login from './pages/Login.svelte';
   import AccountSettings from './pages/AccountSettings.svelte';
   import FretboardPage from './pages/FretboardPage.svelte';
   import Intervals from './pages/Intervals.svelte';
+  import Chords from './pages/Chords.svelte';
   import ChartPage from './pages/ChartPage.svelte';
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
@@ -35,6 +37,8 @@
     'M13.9 3.1l.5 2.6a8 8 0 0 1 1.9 1.1l2.5-.9 1.9 3.3-2 1.7a8 8 0 0 1 0 2.2l2 1.7-1.9 3.3-2.5-.9a8 8 0 0 1-1.9 1.1l-.5 2.6h-3.8l-.5-2.6a8 8 0 0 1-1.9-1.1l-2.5.9-1.9-3.3 2-1.7a8 8 0 0 1 0-2.2l-2-1.7 1.9-3.3 2.5.9a8 8 0 0 1 1.9-1.1l.5-2.6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 
   let route = $state<Route>(readRoute());
+  /** The page shown. On an instrument without the drill in the address: the first drill, until it is back. */
+  let page = $derived<Route>(DRILLS.some((d) => d === route && !playable(d)) ? 'fretboard' : route);
   /** Where to go back to after signing in. */
   let returnTo = $state<Route>('fretboard');
 
@@ -42,7 +46,7 @@
 
   // Stats opens on the drill last used.
   $effect(() => {
-    const drill = STATS_DRILLS.find((d) => d === route);
+    const drill = STATS_DRILLS.find((d) => d === page);
     if (drill) setStatsDrill(drill);
   });
 
@@ -56,6 +60,7 @@
     untrack(() => {
       fretboardInstrumentChanged();
       intervalsInstrumentChanged();
+      chordsInstrumentChanged();
       chartsReset();
       void instrumentChanged();
     });
@@ -92,6 +97,7 @@
   function drillsAccountChanged() {
     fretboardAccountChanged();
     intervalsAccountChanged();
+    chordsAccountChanged();
     chartsReset();
   }
 
@@ -243,8 +249,8 @@
       <span class="logo-text">turtlepick</span>
     </a>
     <nav>
-      {#each DRILLS as r}
-        <a href={`#/${r}`} class:active={route === r} aria-current={route === r ? 'page' : undefined}>{PAGE_LABEL[r]}</a>
+      {#each DRILLS.filter(playable) as r}
+        <a href={`#/${r}`} class:active={page === r} aria-current={page === r ? 'page' : undefined}>{PAGE_LABEL[r]}</a>
       {/each}
     </nav>
     <AudioStatus />
@@ -300,23 +306,25 @@
   </header>
   <main>
     {#if account.offline}<p class="offline error" role="status">{OFFLINE}</p>{/if}
-    {#key route}
+    {#key page}
       <div class="page-fade">
-        {#if route === 'login'}
+        {#if page === 'login'}
           {#if !account.user}<Login onSignedIn={loginDone} />{/if}
-        {:else if route === 'account'}
+        {:else if page === 'account'}
           <Stats />
-        {:else if route === 'account-settings'}
+        {:else if page === 'account-settings'}
           {#if account.user}
             <AccountSettings />
           {:else if !account.checking}
             <Login onSignedIn={loginDone} />
           {/if}
-        {:else if route === 'fretboard'}
+        {:else if page === 'fretboard'}
           <FretboardPage />
-        {:else if route === 'intervals'}
+        {:else if page === 'intervals'}
           <Intervals />
-        {:else if route === 'chart'}
+        {:else if page === 'chords'}
+          <Chords />
+        {:else if page === 'chart'}
           <ChartPage />
         {:else}
           <Settings />

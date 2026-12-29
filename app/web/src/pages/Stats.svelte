@@ -12,11 +12,13 @@
   import Fretboard from '../components/Fretboard.svelte';
   import FretTrendChart from '../components/FretTrendChart.svelte';
   import OverallChart from '../components/OverallChart.svelte';
+  import ChordStats from '../components/ChordStats.svelte';
   import IntervalStats from '../components/IntervalStats.svelte';
+  import PackSwitch from '../components/PackSwitch.svelte';
   import BoxTip from '../components/BoxTip.svelte';
   import { latestBoxStats } from '../lib/fretTrend';
   import { Replay } from '../lib/replay.svelte';
-  import { STATS_DRILLS, drillSettings, instrument, local, setStatsDrill, synced } from '../lib/settings.svelte';
+  import { STATS_DRILLS, chordSettings, drillSettings, instrument, local, playable, setStatsDrill, synced } from '../lib/settings.svelte';
   import { setFretboard } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
@@ -35,7 +37,9 @@
   let range = $state<StatsRange>('7d');
 
   /** Which drill's stats show. */
-  let view = $derived(local.statsDrill);
+  let view = $derived(playable(local.statsDrill) ? local.statsDrill : 'fretboard');
+  /** The Chords view's pack. */
+  let pack = $state(chordSettings().pack);
   let cfg = $derived(drillSettings().fretboard);
   let inst = $derived(instrument());
 
@@ -115,9 +119,12 @@
   let pinned = $state<FretBox | null>(null);
   /** The Intervals view's selected shape (see IntervalStats). */
   let pinnedShape = $state<string | null>(null);
+  /** The Chords view's (see ChordStats). */
+  let pinnedChord = $state<string | null>(null);
   function letGo() {
     pinned = null;
     pinnedShape = null;
+    pinnedChord = null;
   }
   $effect(() => {
     void size;
@@ -216,49 +223,55 @@
   <div class="pickers">
     <span class="filters">
       <span class="seg" role="group" aria-label="Stats for">
-        {#each STATS_DRILLS as d}
+        {#each STATS_DRILLS.filter(playable) as d}
           <button class:sel={view === d} aria-pressed={view === d} onclick={() => setStatsDrill(d)}>{PAGE_LABEL[d]}</button>
         {/each}
       </span>
-      <span class="seg" role="group" aria-label="Time range">
-        {#each RANGES as r}
-          <button class:sel={range === r.id} aria-pressed={range === r.id} onclick={() => (range = r.id)}>{r.label}</button>
-        {/each}
-      </span>
-    </span>
-    <span class="filters">
-      <span class="seg" role="group" aria-label="Color the heatmap by">
-        {#each COLOR_BY as c}
-          <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
-            >{COLOR_LABEL[c]}</button
-          >
-        {/each}
-      </span>
-      {#if view === 'fretboard'}
-        <span class="seg" role="group" aria-label="Box shape">
-          {#each presets as p}
-            <button class:sel={size === p.size} aria-pressed={size === p.size} onclick={() => (shown.size = p.size)}>{p.label}</button>
+      {#if view !== 'chords'}
+        <span class="seg" role="group" aria-label="Time range">
+          {#each RANGES as r}
+            <button class:sel={range === r.id} aria-pressed={range === r.id} onclick={() => (range = r.id)}>{r.label}</button>
           {/each}
-          {#if customOn}
-          <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
-            <button
-              class:sel={isCustom}
-              aria-pressed={isCustom}
-              disabled={!customSizes.length}
-              onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
-            >
-            {#if customSizes.length}
-              <span class="menu" role="group" aria-label="Custom shapes played">
-                {#each customSizes as sz}
-                  <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
-                {/each}
-              </span>
-            {/if}
-          </span>
-          {/if}
         </span>
       {/if}
     </span>
+    {#if view === 'chords'}
+      <PackSwitch {pack} onChange={(p) => (pack = p)} />
+    {:else}
+      <span class="filters">
+        <span class="seg" role="group" aria-label="Color the heatmap by">
+          {#each COLOR_BY as c}
+            <button class:sel={cfg.colorBy === c} aria-pressed={cfg.colorBy === c} onclick={() => setFretboard({ colorBy: c })}
+              >{COLOR_LABEL[c]}</button
+            >
+          {/each}
+        </span>
+        {#if view === 'fretboard'}
+          <span class="seg" role="group" aria-label="Box shape">
+            {#each presets as p}
+              <button class:sel={size === p.size} aria-pressed={size === p.size} onclick={() => (shown.size = p.size)}>{p.label}</button>
+            {/each}
+            {#if customOn}
+            <span class="custom" title={customSizes.length ? undefined : 'No custom shapes played yet'}>
+              <button
+                class:sel={isCustom}
+                aria-pressed={isCustom}
+                disabled={!customSizes.length}
+                onclick={(e) => pickSize(isCustom ? size : customSizes[0], e)}>{isCustom ? size : SHAPE_LABEL.custom}</button
+              >
+              {#if customSizes.length}
+                <span class="menu" role="group" aria-label="Custom shapes played">
+                  {#each customSizes as sz}
+                    <button class:sel={size === sz} aria-pressed={size === sz} onclick={(e) => pickSize(sz, e)}>{sz}</button>
+                  {/each}
+                </span>
+              {/if}
+            </span>
+            {/if}
+          </span>
+        {/if}
+      </span>
+    {/if}
   </div>
 
   {#if view === 'fretboard'}
@@ -305,6 +318,8 @@
         <OverallChart tallies={sizedTallies} before={sizedBefore} {by} />
       </section>
     {/if}
+  {:else if view === 'chords'}
+    <ChordStats {pack} bind:pinned={pinnedChord} />
   {:else}
     <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} bind:pinned={pinnedShape} />
   {/if}

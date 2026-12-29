@@ -8,6 +8,7 @@ import type { DetectorParams, ParamKey } from './audio/params';
 import { fitBox, shapeBox, toSpelling } from '../../../shared/fretboard';
 import { INSTRUMENTS, activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
 import {
+  DEFAULT_CHORDS,
   DEFAULT_INTERVALS,
   DEFAULT_SYNCED,
   boxShape,
@@ -15,6 +16,7 @@ import {
   fretCount,
   instrumentPatch,
   instrumentSettings,
+  type ChordsConfig,
   type FretboardConfig,
   type HeatmapChoice,
   type InstrumentSettings,
@@ -50,10 +52,14 @@ function loadInputs(): Record<InstrumentId, InputSelection | null> {
 }
 
 /** The drills' pages, in the header's order. */
-export const DRILLS = ['fretboard', 'intervals', 'chart'] as const;
+export const DRILLS = ['fretboard', 'intervals', 'chords', 'chart'] as const;
+export type Page = (typeof DRILLS)[number];
+/** Chord shapes are a guitar's. */
+const GUITAR_ONLY: readonly Page[] = ['chords'];
+export const playable = (d: Page): boolean => instrument() === 'guitar' || !GUITAR_ONLY.includes(d);
 
 /** The drills with a view on the Stats page. */
-export const STATS_DRILLS = ['fretboard', 'intervals'] as const;
+export const STATS_DRILLS = ['fretboard', 'intervals', 'chords'] as const;
 export type Drill = (typeof STATS_DRILLS)[number];
 
 function loadStatsDrill(): Drill {
@@ -201,6 +207,9 @@ export function drillSettings(inst: InstrumentId = instrument()): InstrumentSett
 export function intervalSettings(): IntervalsConfig {
   return drillSettings().intervals ?? DEFAULT_INTERVALS;
 }
+
+/** The chords drill's choices: guitar only. */
+export const chordSettings = (): ChordsConfig => synced.settings.chords ?? DEFAULT_CHORDS;
 
 /** Change an instrument's drill choices. */
 export function updateInstrument(patch: Partial<InstrumentSettings>, inst: InstrumentId = instrument()) {
