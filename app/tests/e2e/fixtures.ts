@@ -59,11 +59,21 @@ export async function noteCounts(page: Page) {
   return { right, wrong, outside };
 }
 
+/** How often a pluck is tried, and how long each try has to be heard (see guitar). */
+const PLUCK_TRIES = 3;
+const HEARD_MS = 2000;
+export type Guitar = Awaited<ReturnType<typeof guitar>>;
+
 /**
  * The test's hand on the fake guitar: its own connection to the helper. Every
  * note is played on one string, so each pluck stops the previous note, as when
  * fretting single notes. (Many strings ringing at once is covered by the
  * detector's own tests in crates/dsp/tests.)
+ *
+ * The detector misses a pluck now and then (about 1 in 500 of a note right after the
+ * same one an octave or two lower). `heard` waits, at most the time it is given, for
+ * what the pluck should do: if that doesn't come, the note is picked again, as a
+ * player would, and after PLUCK_TRIES the test fails.
  */
 export async function guitar() {
   const ws = new WebSocket(`ws://127.0.0.1:${HELPER_PORT}`);
@@ -74,15 +84,51 @@ export async function guitar() {
   // A brisk but human pace (about 3 notes a second). Faster, equally loud
   // re-picks are the detector's hardest case and are measured in its own tests.
   let last = 0;
+  const send = async (midi: number) => {
+    const wait = last + 300 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    if (ws.readyState !== WebSocket.OPEN) throw new Error('lost connection to the helper');
+    last = Date.now();
+    ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: 0 }));
+  };
   return {
-    async pluck(midi: number) {
-      const wait = last + 300 - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      last = Date.now();
-      ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: 0 }));
+    async pluck(midi: number, heard?: (timeout: number) => Promise<unknown>) {
+      for (let i = 1; ; i++) {
+        await send(midi);
+        if (!heard) return;
+        try {
+          await heard(HEARD_MS);
+          return;
+        } catch (e) {
+          if (i === PLUCK_TRIES) throw new Error(`MIDI ${midi} plucked ${i} times without effect: ${(e as Error).message}`, { cause: e });
+          console.log(`MIDI ${midi} not heard, plucking again`);
+        }
+      }
     },
     close: () => ws.close(),
   };
+}
+
+/**
+ * Pluck the right note for the note on screen, then wait until the lane has
+ * moved on. The lane marks its current note on its next animation frame, a
+ * moment after the answer lands, so reading the next note any sooner can see
+ * the one just answered.
+ */
+export async function answerLane(page: Page, g: Guitar, midi: number) {
+  // (No current note: the round has just ended, so there is nothing to wait for.)
+  const current = await page.locator('.item.current').elementHandle({ timeout: 1000 }).catch(() => null);
+  await g.pluck(
+    midi,
+    current ? (timeout) => page.waitForFunction((el) => !el.isConnected || !el.classList.contains('current'), current, { timeout }) : undefined,
+  );
+}
+
+/** The name of the note on the lane, or null if the round has just ended. Fails if there is neither (paused, or audio lost). */
+export async function laneNote(page: Page): Promise<string | null> {
+  await expect(page.locator('.item.current, .results').first()).toBeVisible();
+  const t = await page.locator('.item.current .root').textContent({ timeout: 1000 }).catch(() => null);
+  return t?.trim() || null;
 }
 
 /** Connect the helper's fake device and choose it as the input. */

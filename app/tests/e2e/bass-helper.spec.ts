@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { boxCells } from '../../shared/fretboard';
 import { INSTRUMENTS } from '../../shared/instruments';
 import { mod12, pitchClass } from '../../shared/theory';
-import { enableCustomBoxes, guitar, register, useHelper, userMenu } from './fixtures';
+import { answerLane, enableCustomBoxes, guitar, laneNote, register, useHelper, userMenu } from './fixtures';
 
 const BASS = INSTRUMENTS.bass;
 const box = (page: Page) => page.getByRole('button', { name: /^Practice box/ });
@@ -44,12 +44,10 @@ test('bass: its own input, board, stats and records; turning guitar off hides th
     await page.getByRole('button', { name: /^Start(?! Audio)\b/ }).click();
     const results = page.locator('.results');
     while (!(await results.isVisible())) {
-      const t = await page.locator('.item.current .root').textContent({ timeout: 1000 }).catch(() => null);
+      const t = await laneNote(page);
       if (!t) continue;
-      const pc = pitchClass(t.trim());
-      const current = await page.locator('.item.current').elementHandle({ timeout: 1000 }).catch(() => null);
-      await g.pluck(boxCells(BASS.defaultBox, BASS.tuning).find((c) => mod12(c.midi) === pc)!.midi);
-      if (current) await page.waitForFunction((el) => !el.isConnected || !el.classList.contains('current'), current);
+      const pc = pitchClass(t);
+      await answerLane(page, g, boxCells(BASS.defaultBox, BASS.tuning).find((c) => mod12(c.midi) === pc)!.midi);
     }
   } finally {
     g.close();

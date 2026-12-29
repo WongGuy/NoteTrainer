@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, register, savedAnswers, useHelper } from './fixtures';
+import { answerLane, guitar, register, savedAnswers, useHelper } from './fixtures';
 
 const API = '**/api/**';
 const note = (page: Page) => page.getByText("Can't reach server. Answers saved on this device.");
@@ -11,11 +11,8 @@ const waiting = (page: Page, user: string) =>
 /** Pluck the notes asked, on the default box: frets 0 to 11 of the low E string. */
 async function play(page: Page, g: Awaited<ReturnType<typeof guitar>>, from: number, to: number) {
   for (let i = from; i <= to; i++) {
-    const current = page.locator('.item.current');
-    const el = await current.elementHandle();
-    const pc = pitchClass((await current.locator('.root').textContent())!.trim());
-    await g.pluck(40 + mod12(pc - 4));
-    await page.waitForFunction((e) => !e!.isConnected || !e!.classList.contains('current'), el);
+    const pc = pitchClass((await page.locator('.item.current .root').textContent())!.trim());
+    await answerLane(page, g, 40 + mod12(pc - 4));
   }
 }
 

@@ -1,9 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { DEFAULT_BOX, boxCells } from '../../shared/fretboard';
 import { mod12, pitchClass } from '../../shared/theory';
-import { enableCustomBoxes, guitar, noteCounts, register, stat, useHelper, userMenu } from './fixtures';
-
-type Guitar = Awaited<ReturnType<typeof guitar>>;
+import { answerLane, enableCustomBoxes, guitar, laneNote, noteCounts, register, stat, useHelper, userMenu } from './fixtures';
 
 /** The pitch inside the default box (frets 5-8, all strings) for the note on screen. */
 async function target(page: Page) {
@@ -11,19 +9,6 @@ async function target(page: Page) {
   const pc = pitchClass(root);
   const cell = boxCells(DEFAULT_BOX).find((c) => mod12(c.midi) === pc)!;
   return { root, pc, cell };
-}
-
-/**
- * Pluck the right note for the note on screen, then wait until the lane has
- * moved on. The lane marks its current note on its next animation frame, a
- * moment after the answer lands, so reading the next note any sooner can see
- * the one just answered.
- */
-async function answer(page: Page, g: Guitar, midi: number) {
-  // (No current note: the round has just ended, so there is nothing to wait for.)
-  const current = await page.locator('.item.current').elementHandle({ timeout: 1000 }).catch(() => null);
-  await g.pluck(midi);
-  if (current) await page.waitForFunction((el) => !el.isConnected || !el.classList.contains('current'), current);
 }
 
 const box = (page: Page) => page.getByRole('button', { name: /^Practice box/ });
@@ -81,7 +66,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
 
     // A right answer lands on its square, which shows notes per minute and accuracy.
     const first = await target(page);
-    await answer(page, g, first.cell.midi);
+    await answerLane(page, g, first.cell.midi);
     await expect(page.locator('.fb.ok')).toBeVisible();
     const square = page.locator(`[data-cell="${first.cell.string}:${first.cell.fret}"]`);
     await expect(square.locator('.time')).toHaveText(/^\d+$/);
@@ -92,16 +77,15 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     const outside = [36, 48, 60, 72, 84]
       .map((o) => o + next.pc)
       .find((m) => m >= 40 && !boxCells(DEFAULT_BOX).some((c) => c.midi === m))!; // on the guitar, not in the box
-    await g.pluck(outside);
-    await expect(page.locator('.fb.bad')).toContainText('outside target box');
+    await g.pluck(outside, (timeout) => expect(page.locator('.fb.bad')).toContainText('outside target box', { timeout }));
 
     // Keep answering until time is up.
     const timesUp = page.locator('.results');
     while (!(await timesUp.isVisible())) {
-      const t = await page.locator('.item.current .root').textContent({ timeout: 1000 }).catch(() => null);
+      const t = await laneNote(page);
       if (!t) continue;
-      const pc = pitchClass(t.trim());
-      await answer(page, g, boxCells(DEFAULT_BOX).find((c) => mod12(c.midi) === pc)!.midi);
+      const pc = pitchClass(t);
+      await answerLane(page, g, boxCells(DEFAULT_BOX).find((c) => mod12(c.midi) === pc)!.midi);
     }
     const counts = await noteCounts(page);
     expect(counts.right).toBeGreaterThan(20);
@@ -118,7 +102,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     // Go again: a new round with the bag weighted by the stats.
     await page.getByRole('button', { name: /^Again/ }).click();
     await expect(page.locator('.item.current .root')).toBeVisible();
-    await answer(page, g, (await target(page)).cell.midi);
+    await answerLane(page, g, (await target(page)).cell.midi);
     await page.keyboard.press('Space');
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 
@@ -137,7 +121,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.getByRole('timer', { name: 'Time played in the session' })).toContainText(/0:0\d/);
     for (let i = 0; i < 3; i++) {
       const t = await target(page);
-      await answer(page, g, t.cell.midi);
+      await answerLane(page, g, t.cell.midi);
       await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
     }
     await page.keyboard.press('Space');

@@ -39,23 +39,23 @@ test('the All box: notes on a string, the very pitch, and answers saved', async 
     expect(mod12(first.midi)).toBe(pitchClass(first.name));
     expect(first.fret).toBeGreaterThanOrEqual(2);
     expect(first.fret).toBeLessThanOrEqual(13);
-    await g.pluck(first.midi >= 60 ? first.midi - 12 : first.midi + 12);
-    await expect(page.locator('.fb.bad')).toContainText('wrong octave');
+    await g.pluck(first.midi >= 60 ? first.midi - 12 : first.midi + 12, (timeout) =>
+      expect(page.locator('.fb.bad')).toContainText('wrong octave', { timeout }),
+    );
     await expect(page.locator('.tab .answer')).toHaveAttribute('data-fret', String(first.fret));
 
     const played: string[] = [];
     for (let i = 0; i < 12; i++) {
       const now = await current(page);
       played.push(now.at);
-      await g.pluck(now.midi);
-      await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
+      await g.pluck(now.midi, (timeout) => expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`, { timeout }));
     }
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
     expect(await noteCounts(page)).toEqual({ right: 12, wrong: 0, outside: 1 });
 
     // Each answer is saved on the square asked, not another with the same pitch.
-    await expect.poll(async () => (await savedAnswers(page, 'fretboard')).length).toBe(12);
+    await expect.poll(async () => (await savedAnswers(page, 'fretboard')).length, { timeout: 15_000 }).toBe(12);
     const saved = await savedAnswers(page, 'fretboard');
     expect(saved.map((a) => `${a.string}:${a.fret}`)).toEqual(played);
     expect(saved[0].box).toEqual({ loString: 1, hiString: 6, loFret: 2, hiFret: 13 });

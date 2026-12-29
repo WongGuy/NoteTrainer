@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mod12, pitchClass } from '../../shared/theory';
-import { guitar, register, useHelper } from './fixtures';
+import { answerLane, guitar, register, useHelper } from './fixtures';
 
 const LOW_E = 40;
 
@@ -23,10 +23,8 @@ test('auto-pause with the ASIO helper (fake device): answers, wrong notes, pausi
   const wrong = page.locator('.count .no');
   /** Play the note asked, and wait until the lane has moved on to the next. */
   const answer = async (n: number) => {
-    const current = await page.locator('.item.current').elementHandle();
-    await g.pluck((await target(page)).midi);
+    await answerLane(page, g, (await target(page)).midi);
     await expect(right).toHaveText(`${n} ✓`);
-    await page.waitForFunction((el) => !el!.isConnected || !el!.classList.contains('current'), current);
   };
   try {
     // Live readout shows what is played.

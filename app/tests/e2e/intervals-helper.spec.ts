@@ -3,9 +3,7 @@ import { REACH } from '../../shared/intervals';
 import { INSTRUMENTS, type InstrumentId } from '../../shared/instruments';
 import { interval, mod12 } from '../../shared/theory';
 import { shapeSteps } from '../../shared/stats';
-import { guitar, noteCounts, register, savedAnswers, stat, useHelper } from './fixtures';
-
-type Guitar = Awaited<ReturnType<typeof guitar>>;
+import { guitar, noteCounts, register, savedAnswers, stat, useHelper, type Guitar } from './fixtures';
 
 /** What is asked, read off the page (the tab staff's current prompt, or Learn's neck), with its root's pitch and its answer worked out from the string's pitches alone. */
 async function target(page: Page, inst: InstrumentId = 'guitar') {
@@ -35,8 +33,7 @@ async function playRoot(page: Page, g: Guitar, midi: number, answers: string[] =
   const interval = page.locator('svg[data-root] :is(.prompt.answering, .string.target:not(.next))');
   await expect(root).toBeVisible();
   await expect(interval).toHaveCount(0);
-  await g.pluck(midi);
-  await expect(root).toHaveCount(0);
+  await g.pluck(midi, (timeout) => expect(root).toHaveCount(0, { timeout }));
   await expect(interval).toHaveCount(1);
   expect(await shown(page, 'answer')).toEqual(answers);
 }
@@ -44,8 +41,7 @@ async function playRoot(page: Page, g: Guitar, midi: number, answers: string[] =
 async function answer(page: Page, g: Guitar, n: number, inst?: InstrumentId) {
   const t = await target(page, inst);
   await playRoot(page, g, t.root);
-  await g.pluck(t.midi);
-  await expect(page.locator('.count .ok')).toHaveText(`${n} ✓`);
+  await g.pluck(t.midi, (timeout) => expect(page.locator('.count .ok')).toHaveText(`${n} ✓`, { timeout }));
   return t;
 }
 
@@ -72,22 +68,18 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     await expect(page.getByRole('button', { name: 'Foundational' })).toHaveCount(0);
     // The root comes first: its answer, or the root in another octave, gets a ✗ but isn't counted.
     const first = await target(page);
-    await g.pluck(first.midi);
-    await expect(page.locator('.fb.bad')).toBeVisible();
-    await g.pluck(first.root + 12);
-    await expect(page.locator('.fb.bad')).toContainText('wrong octave');
+    await g.pluck(first.midi, (timeout) => expect(page.locator('.fb.bad')).toBeVisible({ timeout }));
+    await g.pluck(first.root + 12, (timeout) => expect(page.locator('.fb.bad')).toContainText('wrong octave', { timeout }));
     await expect(page.locator('.count')).toContainText('0 ✗');
     expect(await target(page)).toEqual(first);
     await playRoot(page, g, first.root);
     // The right note in another octave is wrong, and the prompt stays.
-    await g.pluck(first.midi + 12);
-    await expect(page.locator('.fb.bad')).toContainText('wrong octave');
+    await g.pluck(first.midi + 12, (timeout) => expect(page.locator('.fb.bad')).toContainText('wrong octave', { timeout }));
     expect(await target(page)).toEqual(first);
     // The miss shows the answer.
     expect(await shown(page, 'answer')).toEqual([String(first.on)]);
     expect(await shown(page, 'fourths')).toEqual(first.fourths);
-    await g.pluck(first.midi);
-    await expect(page.locator('.count .ok')).toHaveText('1 ✓');
+    await g.pluck(first.midi, (timeout) => expect(page.locator('.count .ok')).toHaveText('1 ✓', { timeout }));
     for (let i = 2; i <= 8; i++) {
       const t = await answer(page, g, i);
       expect([t.fret, t.label]).toEqual([5, '5']);
@@ -128,8 +120,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
       expect(await shown(page, 'answer')).toEqual([String(t.on)]);
       expect(await shown(page, 'fourths')).toEqual(t.fourths);
       await playRoot(page, g, t.root, [String(t.on)]);
-      await g.pluck(t.midi);
-      await expect(page.locator('.count .ok')).toHaveText(`${i} ✓`);
+      await g.pluck(t.midi, (timeout) => expect(page.locator('.count .ok')).toHaveText(`${i} ✓`, { timeout }));
     }
     await endSession(page);
     await expect(page.locator('.results .sub').first()).toHaveText('learn');
