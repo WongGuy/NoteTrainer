@@ -115,16 +115,22 @@ play from it, on the string to play it on.
 Stats → by root, by interval, daily trend (chord tones only; the fretboard
 and intervals have their own stats views).
 
-With **Chart** on, it plays through a song's changes instead (`web/src/pages/Charts.svelte`),
-laid out and run like the Fretboard and Intervals pages:
+**Chart**. The chord tones of a song's changes (`web/src/pages/ChartPage.svelte`), chord
+by chord at the player's own speed. The sheet is to this page what the neck is to
+Fretboard: bars are picked on it, it lights the chord to play, and after a session
+each chord has its time and misses under it.
 
-- Charts come from iReal Pro links (`shared/ireal.ts`): paste a link, or a forum post
-  copied with its links, into **Paste iReal Pro chart**. A playlist adds all its songs.
-  They are read in the browser and stay on that computer. Titles, composers, keys and
-  chords are kept; comments (which can hold lyrics) and chords in brackets are not.
-- Chords are asked in the order they are played (`shared/chart.ts`): repeats, endings,
-  D.C., D.S. and codas are followed, then it starts over. A chord held into the next
-  bar is asked once. There is no tempo: the chart waits for the player.
+- Charts are written in the page's editor (`web/src/components/ChartEditor.svelte`: pick
+  a bar, then its chords' roots and qualities), or come from iReal Pro links
+  (`shared/ireal.ts`): paste a link, or a forum post copied with its links. A playlist
+  adds all its songs. Titles, composers, keys and chords are kept; comments (which can
+  hold lyrics) and chords in brackets are not. Charts stay on that computer.
+- The editor sets sections, repeats and endings. D.C., D.S., codas, Fine and time
+  signatures come in with a pasted chart and are kept, but can't be set there.
+- Chords are asked in the order they are played (`shared/chart.ts`), with repeats,
+  endings and jumps followed. A chord held into the next bar is asked once.
+- Drag over bars, click one, or pick a section to practice only those. **Loops** counts
+  times through them.
 - Any octave counts. A miss shows the note. **Tones** picks which parts of each chord
   are asked: root, 3rd (or the 4 of a sus), 5th, 7th (or 6th) and extensions.
 - Its answers are saved as their own drill (`charts`) and count in no stats yet, since

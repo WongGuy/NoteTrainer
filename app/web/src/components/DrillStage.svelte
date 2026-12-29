@@ -23,7 +23,7 @@
     startLabel = 'Start',
     startDisabled = false,
     wide = false,
-    tones = false,
+    promptHeight = 'calc(var(--root) + 2rem)',
     intro,
     prompt,
     status,
@@ -42,8 +42,8 @@
     startDisabled?: boolean;
     /** The start screen spans the stage's width (e.g. for a results chart). */
     wide?: boolean;
-    /** The lane shows a row of tones under its notes, which makes it taller. */
-    tones?: boolean;
+    /** CSS height of `prompt`; --root is the note lane's note size. Default: the note lane's. */
+    promptHeight?: string;
     /** Shown above the start button (e.g. the last round's results). */
     intro?: Snippet;
     /** What to play, shown in place of the note lane while the drill runs. */
@@ -133,7 +133,7 @@
   <span class="start-help" class:blank={audio.tunerMode}>Click, ⎵, or {@render arpNotes()}</span>
 {/snippet}
 
-<div class="stage panel" class:tones bind:clientWidth={stageWidth} style:--root={`${rootPx}px`}>
+<div class="stage panel" bind:clientWidth={stageWidth} style:--root={`${rootPx}px`} style:--prompt={promptHeight}>
   {#if !live}
     <div class="start" class:wide>
       {#if !currentInput()}
@@ -194,14 +194,11 @@
   /* Height of the running drill: padding, the note lane (see NoteLane.svelte)
      and the bottom bar. --root is the lane's note size, from the stage's width. */
   .stage {
-    min-height: calc(2.4rem + var(--root) + 2rem + 1rem + 2.6rem);
+    min-height: calc(2.4rem + var(--prompt) + 1rem + 2.6rem);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     padding: 1.2rem 0;
-  }
-  .stage.tones {
-    min-height: calc(2.4rem + var(--root) + max(1rem, var(--root) * 0.19) * 1.6 + 2rem + 1rem + 2.6rem);
   }
   .start {
     margin: auto;

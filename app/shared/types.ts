@@ -104,7 +104,9 @@ export function roundLength(c: RoundChoice): RoundLength {
 export const ROUND_GOALS = ['time', 'notes', 'endless'] as const;
 /** The intervals drill's also has Learn: endless, with the answers showing. */
 export const INTERVAL_GOALS = ['learn', ...ROUND_GOALS] as const;
-export type RoundGoal = (typeof INTERVAL_GOALS)[number];
+/** The chart drill's go by times through the chart, not notes. */
+export const CHART_GOALS = ['loops', 'time', 'endless'] as const;
+export type RoundGoal = (typeof INTERVAL_GOALS)[number] | (typeof CHART_GOALS)[number];
 
 /** Notes sessions: right notes to play. */
 export const NOTE_COUNTS = [30, 60, 120] as const;
@@ -113,6 +115,10 @@ export type NoteCount = (typeof NOTE_COUNTS)[number];
 export function isNoteCount(v: unknown): v is NoteCount {
   return (NOTE_COUNTS as readonly unknown[]).includes(v);
 }
+
+/** Loops sessions: times through the chart, or the bars picked in it. */
+export const LOOP_COUNTS = [1, 2, 3, 5] as const;
+export type LoopCount = (typeof LOOP_COUNTS)[number];
 
 /** The counts offered before NOTE_COUNTS; a saved one reads as the new count in its place. */
 const OLD_NOTE_COUNTS: readonly unknown[] = [25, 50, 100];
@@ -126,15 +132,23 @@ function savedNoteCount(v: unknown): NoteCount | undefined {
 /** A session with nothing to end it but End session. */
 export const isOpenEnded = (limit: RoundLimit) => limit.goal === 'endless' || limit.goal === 'learn';
 
-/** How a session ends: after minutes, after right notes, or never. */
-export type RoundLimit = { goal: 'time'; length: RoundLength } | { goal: 'notes'; length: NoteCount } | { goal: 'endless' } | { goal: 'learn' };
+/** How a session ends: after minutes, after right notes, after times through a chart, or never. */
+export type RoundLimit =
+  | { goal: 'time'; length: RoundLength }
+  | { goal: 'notes'; length: NoteCount }
+  | { goal: 'loops'; length: LoopCount }
+  | { goal: 'endless' } | { goal: 'learn' };
 
 /** The saved choices a session's limit is read from. */
-export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'>;
+export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'> & {
+  /** Chart drill only. */
+  loops?: LoopCount;
+};
 
 export function roundLimit(c: RoundChoice): RoundLimit {
   const goal = c.goal ?? (c.length === 'endless' ? 'endless' : 'time');
   if (goal === 'endless' || goal === 'learn') return { goal };
+  if (goal === 'loops') return { goal, length: c.loops ?? LOOP_COUNTS[0] };
   if (goal === 'notes') return { goal, length: savedNoteCount(c.notes) ?? NOTE_COUNTS[0] };
   return { goal, length: roundLength(c) };
 }

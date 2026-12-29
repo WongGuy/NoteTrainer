@@ -2,7 +2,8 @@
   // What ends the next session (time, notes or nothing) and how long it is, above
   // Start. Whatever else a drill sets there goes to the left of them.
   import type { Snippet } from 'svelte';
-  import { NOTE_COUNTS, ROUND_GOALS, ROUND_LENGTHS, roundLimit, type RoundChoice, type RoundGoal } from '../../../shared/types';
+  import { ai } from '../../../shared/ai';
+  import { LOOP_COUNTS, NOTE_COUNTS, ROUND_GOALS, ROUND_LENGTHS, roundLimit, type RoundChoice, type RoundGoal } from '../../../shared/types';
 
   let {
     value,
@@ -11,7 +12,7 @@
     children,
   }: { value: RoundChoice; onChange: (patch: RoundChoice) => void; goals?: readonly RoundGoal[]; children?: Snippet } = $props();
 
-  const GOAL_LABEL: Record<RoundGoal, string> = { learn: 'Learn', time: 'Time', notes: 'Notes', endless: 'Endless' };
+  const GOAL_LABEL: Record<RoundGoal, string> = { learn: 'Learn', time: 'Time', notes: 'Notes', endless: 'Endless', loops: ai('Loops') };
   /** How the next round will end. */
   let next = $derived(roundLimit(value));
 </script>
@@ -33,6 +34,12 @@
     <span class="seg right" role="group" aria-label="Session length in notes">
       {#each NOTE_COUNTS as n}
         <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => onChange({ notes: n })}>{n}</button>
+      {/each}
+    </span>
+  {:else if next.goal === 'loops'}
+    <span class="seg right" role="group" aria-label={ai('Session length in loops')}>
+      {#each LOOP_COUNTS as n}
+        <button class:sel={next.length === n} aria-pressed={next.length === n} onclick={() => onChange({ loops: n })}>{n}</button>
       {/each}
     </span>
   {/if}

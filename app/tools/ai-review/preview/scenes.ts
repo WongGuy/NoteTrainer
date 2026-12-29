@@ -116,7 +116,7 @@ async function intervalsDone() {
   await click('.results .icon');
 }
 
-const withChart = (config: object = {}) => ({ 'nt.chartMode': true, 'nt.charts': [CHART], 'nt.chartDrill': config });
+const withChart = (config: object = {}) => ({ 'nt.charts': [CHART], 'nt.chartDrill': config });
 const charts = () => import('../../../web/src/lib/charts.svelte');
 
 async function pinSquare() {
@@ -262,28 +262,28 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
-  { id: 'chart', label: 'Chord Tones, Chart', page: 'chord-tones', saved: withChart(), act: listen },
+  { id: 'chart', label: 'Chart', page: 'chart', saved: withChart(), act: listen },
   {
     id: 'chart-delete',
-    label: 'Chord Tones, Chart, deleting',
-    page: 'chord-tones',
+    label: 'Chart, deleting',
+    page: 'chart',
     saved: withChart(),
     act: async () => {
       await listen();
-      await click('.head button');
+      await click('.panel .line .ghost:last-of-type');
     },
   },
   {
     id: 'chart-no-tones',
-    label: 'Chord Tones, Chart, nothing to ask',
-    page: 'chord-tones',
+    label: 'Chart, nothing to ask',
+    page: 'chart',
     saved: { ...withChart({ parts: ['ext'] }), 'nt.charts': [{ ...CHART, bars: CHART.bars.slice(0, 4) }] },
     act: listen,
   },
   {
     id: 'chart-session',
-    label: 'Chord Tones, Chart, session',
-    page: 'chord-tones',
+    label: 'Chart, session',
+    page: 'chart',
     saved: withChart(),
     act: async () => {
       await listen();
@@ -292,15 +292,43 @@ export const SCENES: Scene[] = [
   },
   {
     id: 'chart-results',
-    label: 'Chord Tones, Chart, results',
-    page: 'chord-tones',
+    label: 'Chart, results',
+    page: 'chart',
     saved: withChart(),
     act: async () => {
       await listen();
       const c = await charts();
       const { intervalRound } = await import('./data');
-      c.charts.summary = { ...intervalRound(), limit: { goal: 'time', length: 1 }, early: false, activeMs: 60_000, title: CHART.title, parts: ['3', '5', '7'] };
+      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 2 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: 'A', parts: ['3', '5', '7'], marks: { '0.0': { ms: 1240, misses: 0 }, '1.0': { ms: 1810, misses: 2 } } };
       c.charts.phase = 'done';
+    },
+  },
+  {
+    id: 'chart-results-bars',
+    label: 'Chart, results on some bars',
+    page: 'chart',
+    saved: withChart({ range: [1, 3] }),
+    act: async () => {
+      await listen();
+      const c = await charts();
+      const { intervalRound } = await import('./data');
+      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 1 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: '2-4', parts: ['3', '7'], marks: {} };
+      c.charts.phase = 'done';
+    },
+  },
+  { id: 'chart-none', label: 'Chart, none yet', page: 'chart', act: listen },
+  { id: 'chart-new', label: 'Chart, new', page: 'chart', act: async () => (await charts()).editChart() },
+  { id: 'chart-edit', label: 'Chart, editing', page: 'chart', saved: withChart(), act: async () => (await charts()).editChart(CHART) },
+  {
+    id: 'chart-discard',
+    label: 'Chart, leaving changes',
+    page: 'chart',
+    saved: withChart(),
+    act: async () => {
+      const c = await charts();
+      c.editChart(CHART);
+      c.charts.draft!.chart.title = 'Turtle Waltz';
+      await click('.editor .right button');
     },
   },
   { id: 'tuner', label: 'Tuner', page: 'fretboard', tuner: 12, act: tune },

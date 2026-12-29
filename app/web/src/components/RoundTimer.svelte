@@ -9,12 +9,13 @@
     msPlayed,
     right,
     wrong,
-  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number } = $props();
+    notes,
+  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number; /** Right notes to play, when the limit doesn't say (loops). */ notes?: number } = $props();
 
   /** The time limit; null for notes or endless. */
   let limitMs = $derived(roundMs(limit));
   /** The right notes to play; null for time or endless. */
-  let goal = $derived(noteGoal(limit));
+  let goal = $derived(notes ?? noteGoal(limit));
 
   /** m:ss; a countdown rounds up, time played rounds down. */
   const clock = (ms: number, up = true) => {

@@ -9,8 +9,7 @@
 // Only titles, composers, keys and chords are kept: comments written on a chart can
 // hold lyrics, so all but the ones that say what to play next are dropped.
 
-import { ai } from './ai';
-import { chordTones, type Bar, type Chart, type ChartChord, type Jump } from './chart';
+import { SECTION_NAMES, chordTones, type Bar, type Chart, type ChartChord, type Jump } from './chart';
 
 export type ImportedChart = Omit<Chart, 'id'>;
 
@@ -166,7 +165,7 @@ function readBars(music: string): Bar[] {
       n = m[0].length; // another chord that could be played instead
     } else if ((m = /^\*(\w)/.exec(s))) {
       n = m[0].length;
-      bar.section = m[1] === 'i' ? ai('Intro') : m[1] === 'v' ? ai('Verse') : m[1];
+      bar.section = m[1] === 'i' ? SECTION_NAMES[0] : m[1] === 'v' ? SECTION_NAMES[1] : m[1];
     } else if ((m = /^T(\d)(\d)/.exec(s))) {
       n = m[0].length;
       bar.time = m[0] === 'T12' ? '12/8' : `${m[1]}/${m[2]}`;

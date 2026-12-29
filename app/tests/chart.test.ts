@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartSteps, chordTones, playOrder, type Bar } from '../shared/chart';
+import { chartSteps, chordTones, playOrder, refill, sections, trimmed, type Bar } from '../shared/chart';
 import { qualityName, readIReal } from '../shared/ireal';
 import { isInterval } from '../shared/theory';
 
@@ -124,5 +124,45 @@ describe('what a chart drill asks', () => {
     expect(chartSteps(bars, ['1', '3', '5', '7', 'ext']).map((s) => s.bar)).toEqual([0, 2, 3]); // the last C runs into the first
     expect(chartSteps(bars, ['ext'])).toEqual([{ bar: 2, chord: 0, tones: ['b9'] }]);
     expect(chartSteps(bars, ['3', '7'])[0].tones).toEqual(['3', '7']);
+  });
+});
+
+describe('picking bars', () => {
+  const bars = read('*A{C^7XyQ|A7XyQ|N1D-7XyQ}        N2G7XyQ][*BE-7XyQ|A7XyQZ');
+
+  it('knows the sections and their bars', () => {
+    expect(sections(bars)).toEqual([
+      { name: 'A', range: [0, 3] },
+      { name: 'B', range: [4, 5] },
+    ]);
+  });
+
+  it('asks only those, as often as the chart plays them', () => {
+    const asked = (range: [number, number] | null) => chartSteps(bars, ['1'], range).map((s) => s.bar);
+    expect(asked(null)).toEqual([0, 1, 2, 0, 1, 3, 4, 5]);
+    expect(asked([4, 5])).toEqual([4, 5]);
+    expect(asked([1, 2])).toEqual([1, 2]); // the A7 it comes back to runs into the first
+    expect(asked([3, 3])).toEqual([3]);
+  });
+});
+
+describe('editing', () => {
+  const c = (root: string): Bar => ({ chords: [{ root, quality: '' }] });
+
+  it('keeps repeat signs the same as the bar they repeat', () => {
+    const bars = refill([c('D'), { ...c('C'), same: 1 }, { ...c('C'), same: 1, section: 'B' }]);
+    expect(bars.map((b) => b.chords[0].root).join('')).toBe('DDD');
+    expect(bars[2]).toMatchObject({ same: 1, section: 'B' });
+    expect(refill([c('C'), c('D'), { ...c('X'), same: 2 }, { ...c('X'), same: 2 }]).map((b) => b.chords[0].root).join('')).toBe('CDCD');
+  });
+
+  it('makes a repeat sign with nothing to repeat a plain bar', () => {
+    expect(refill([{ ...c('C'), same: 1 }])).toEqual([c('C')]);
+    expect(refill([{ chords: [] }, { ...c('C'), same: 1 }])[1].same).toBeUndefined();
+  });
+
+  it('drops blank bars from the end only', () => {
+    expect(trimmed([{ chords: [] }, c('C'), { chords: [], noChord: true }, { chords: [] }])).toHaveLength(3);
+    expect(trimmed([{ chords: [] }])).toEqual([]);
   });
 });

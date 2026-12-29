@@ -2,13 +2,13 @@
   import { onMount, untrack } from 'svelte';
   import { api, ApiError } from './lib/api';
   import { account, lastUser, OFFLINE, rememberUser } from './lib/account.svelte';
-  import { clearSyncedCache, DRILLS, instrument, loadSynced, setStatsDrill, synced } from './lib/settings.svelte';
+  import { clearSyncedCache, DRILLS, instrument, loadSynced, setStatsDrill, STATS_DRILLS, synced } from './lib/settings.svelte';
   import { instrumentChanged } from './lib/audio/engine.svelte';
   import { activeTheme, applyTheme } from './lib/themes';
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
-  import { charts, chartsReset } from './lib/charts.svelte';
+  import { chartsReset } from './lib/charts.svelte';
   import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
   import { instrumentLock } from './lib/lock';
   import Login from './pages/Login.svelte';
@@ -16,7 +16,7 @@
   import FretboardPage from './pages/FretboardPage.svelte';
   import Intervals from './pages/Intervals.svelte';
   import ChordTones from './pages/ChordTones.svelte';
-  import Charts from './pages/Charts.svelte';
+  import ChartPage from './pages/ChartPage.svelte';
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
@@ -44,7 +44,7 @@
 
   // Stats opens on the drill last used.
   $effect(() => {
-    const drill = DRILLS.find((d) => d === route);
+    const drill = STATS_DRILLS.find((d) => d === route);
     if (drill) setStatsDrill(drill);
   });
 
@@ -321,7 +321,9 @@
         {:else if route === 'intervals'}
           <Intervals />
         {:else if route === 'chord-tones'}
-          {#if charts.on}<Charts />{:else}<ChordTones />{/if}
+          <ChordTones />
+        {:else if route === 'chart'}
+          <ChartPage />
         {:else}
           <Settings />
         {/if}

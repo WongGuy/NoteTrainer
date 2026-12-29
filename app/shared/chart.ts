@@ -2,6 +2,8 @@
 // repeats, endings and jumps), and the order its bars are played in. Knows nothing
 // of where a chart came from (ireal.ts reads iReal Pro's).
 
+import { ai } from './ai';
+
 export interface ChartChord {
   /** Spelled as written: any letter with one sharp or flat at most, so also Cb or E#. */
   root: string;
@@ -249,6 +251,9 @@ export function playOrder(bars: readonly Bar[]): number[] {
 
 // ---- What a drill asks -----------------------------------------------------
 
+/** First and last bar to practice, as written. */
+export type BarRange = [number, number];
+
 /** One chord to play: where it is written, and the tones asked. */
 export interface ChartStep {
   bar: number;
@@ -260,12 +265,14 @@ export interface ChartStep {
 /**
  * Once through the chart, chord by chord. A chord held into the next bar is asked
  * once, also from the end of the chart back to its start, and one with none of
- * `parts` in it is left out.
+ * `parts` in it is left out. With a `range`, only the bars in it, as often as the
+ * whole chart plays them.
  */
-export function chartSteps(bars: readonly Bar[], parts: readonly ChordPart[]): ChartStep[] {
+export function chartSteps(bars: readonly Bar[], parts: readonly ChordPart[], range?: BarRange | null): ChartStep[] {
   const steps: ChartStep[] = [];
   let last: ChartChord | null = null;
   for (const bar of playOrder(bars)) {
+    if (range && (bar < range[0] || bar > range[1])) continue;
     bars[bar].chords.forEach((c, chord) => {
       if (last && sameChord(last, c)) return;
       last = c;
@@ -276,4 +283,43 @@ export function chartSteps(bars: readonly Bar[], parts: readonly ChordPart[]): C
   const at = (s: ChartStep) => bars[s.bar].chords[s.chord];
   if (steps.length > 1 && sameChord(at(steps[0]), at(steps[steps.length - 1]))) steps.pop();
   return steps;
+}
+
+/** The chart's sections, in order: their names and bars. Bars before the first name are in none. */
+export function sections(bars: readonly Bar[]): { name: string; range: BarRange }[] {
+  const starts = bars.flatMap((b, i) => (b.section ? [i] : []));
+  return starts.map((from, n) => ({ name: bars[from].section!, range: [from, (starts[n + 1] ?? bars.length) - 1] }));
+}
+
+// ---- Editing ---------------------------------------------------------------
+
+/** Section names a chart can have: iReal Pro's. */
+export const SECTION_NAMES = [ai('Intro'), ai('Verse'), 'A', 'B', 'C', 'D'];
+
+/** The most chords a bar can hold. */
+export const MAX_CHORDS = 4;
+
+export const isBlank = (b: Bar) => !b.chords.length && !b.noChord && !b.same;
+
+/**
+ * Repeat signs after a change: each holds the chords of the bar it repeats, as
+ * that bar is now. One left with no bar to repeat becomes a plain bar.
+ */
+export function refill(bars: readonly Bar[]): Bar[] {
+  const out: Bar[] = [];
+  for (const b of bars) {
+    const from = b.same ? out[out.length - b.same] : undefined;
+    const { same, ...plain } = b;
+    if (!same) out.push(b);
+    else if (from?.chords.length) out.push({ ...plain, same, chords: from.chords });
+    else out.push(plain);
+  }
+  return out;
+}
+
+/** Without the blank bars at its end. */
+export function trimmed(bars: readonly Bar[]): Bar[] {
+  let end = bars.length;
+  while (end && isBlank(bars[end - 1])) end--;
+  return bars.slice(0, end);
 }

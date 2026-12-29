@@ -19,7 +19,7 @@
   import BoxTip from '../components/BoxTip.svelte';
   import { latestBoxStats } from '../lib/fretTrend';
   import { Replay } from '../lib/replay.svelte';
-  import { DRILLS, drillSettings, instrument, local, setStatsDrill, synced } from '../lib/settings.svelte';
+  import { STATS_DRILLS, drillSettings, instrument, local, setStatsDrill, synced } from '../lib/settings.svelte';
   import { setFretboard } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
@@ -270,7 +270,7 @@
   <div class="pickers">
     <span class="filters">
       <span class="seg" role="group" aria-label="Stats for">
-        {#each DRILLS as d}
+        {#each STATS_DRILLS as d}
           <button class:sel={view === d} aria-pressed={view === d} onclick={() => setStatsDrill(d)}>{PAGE_LABEL[d]}</button>
         {/each}
       </span>

@@ -6,7 +6,8 @@
   import { ai } from '../../../shared/ai';
   import { ROOTS } from '../../../shared/theory';
   import { NOTE_PICKS, type NotePick } from '../../../shared/types';
-  import { BLACK_KEYS, KEY_ROWS, NATURALS, NOTE_PRESETS, sameSet, toggled } from '../lib/noteChoices';
+  import { KEY_ROWS, NOTE_PRESETS, sameSet, toggled } from '../lib/noteChoices';
+  import PianoKeys from './PianoKeys.svelte';
 
   let {
     title,
@@ -26,10 +27,6 @@
   const PICK_LABEL: Record<NotePick, string> = { one: ai('One'), multiple: ai('Multiple') };
 </script>
 
-{#snippet key(n: string)}
-  <button class:on={notes.includes(n)} aria-pressed={notes.includes(n)} onclick={() => onChange(pick === 'one' ? [n] : toggled(notes, n, ROOTS))}>{n}</button>
-{/snippet}
-
 <div class="picker-head">
   <h2>{title}</h2>
   <span class="seg small pick" role="group" aria-label={ai('Number of notes')}>
@@ -45,15 +42,7 @@
     </span>
   {/if}
 </div>
-<div class="picks piano" role="group" aria-label={title}>
-  {#each BLACK_KEYS as b}
-    <!-- Two columns per white key, so this sits half a key to the right of the one before it. -->
-    <span class="black" style:grid-column={`${2 * b.after + 2} / span 2`}>{@render key(b.sharp)}{@render key(b.flat)}</span>
-  {/each}
-  {#each NATURALS as n, i}
-    <span class="white" style:grid-column={`${2 * i + 1} / span 2`}>{@render key(n)}</span>
-  {/each}
-</div>
+<PianoKeys label={title} on={notes} onPick={(n) => onChange(pick === 'one' ? [n] : toggled(notes, n, ROOTS))} />
 
 {#if pick === 'multiple'}
   <h3>{ai('Scales')}</h3>
@@ -69,26 +58,6 @@
   /* Beside the title, so it stays put when the presets come and go. */
   .pick {
     margin: 0 auto 0 0.5rem;
-  }
-  .piano {
-    grid-template-columns: repeat(14, 1fr);
-    row-gap: 0.35rem;
-  }
-  .black,
-  .white {
-    display: flex;
-    gap: 2px;
-  }
-  .black {
-    grid-row: 1;
-    padding-inline: 5px;
-  }
-  .white {
-    grid-row: 2;
-  }
-  .black > :global(button),
-  .white > :global(button) {
-    flex: 1;
   }
   h3 {
     margin: 1rem 0 0.5rem;

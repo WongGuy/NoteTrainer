@@ -3,6 +3,7 @@
   // accuracy big on the left, speed over the round beside them, a row of smaller
   // stats under both, and the notes asked in order behind a toggle (hidden for
   // each new result).
+  import { ai } from '../../../shared/ai';
   import type { Snippet } from 'svelte';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
@@ -189,7 +190,11 @@
           ? result.limit.goal
           : result.limit.goal === 'time'
             ? `${result.limit.length} min`
-            : `${result.limit.length} notes`}</span
+            : result.limit.goal === 'loops'
+              ? result.limit.length === 1
+                ? ai('1 loop')
+                : ai(`${result.limit.length} loops`)
+              : `${result.limit.length} notes`}</span
       >
       {#each details as d}<span class="sub">{d}</span>{/each}
     </div>

@@ -50,12 +50,15 @@ function loadInputs(): Record<InstrumentId, InputSelection | null> {
 }
 
 /** The drills' pages, in the header's order. */
-export const DRILLS = ['fretboard', 'intervals', 'chord-tones'] as const;
-export type Drill = (typeof DRILLS)[number];
+export const DRILLS = ['fretboard', 'intervals', 'chord-tones', 'chart'] as const;
+
+/** The drills with a view on the Stats page. */
+export const STATS_DRILLS = ['fretboard', 'intervals', 'chord-tones'] as const;
+export type Drill = (typeof STATS_DRILLS)[number];
 
 function loadStatsDrill(): Drill {
   const saved = load<Drill>('nt.statsDrill', 'fretboard');
-  return DRILLS.includes(saved) ? saved : 'fretboard';
+  return STATS_DRILLS.includes(saved) ? saved : 'fretboard';
 }
 
 export const local = $state({
