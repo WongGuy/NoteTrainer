@@ -3,7 +3,7 @@
   // quality below. The palette stays on screen while a long chart scrolls.
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { MAX_CHORDS, SECTION_NAMES, isBlank, refill, type Bar, type ChartChord } from '../../../shared/chart';
+  import { KEYS as SONG_KEYS, MAX_CHORDS, SECTION_NAMES, isBlank, keyName, refill, type Bar, type ChartChord } from '../../../shared/chart';
   import { charts, closeDraft, draftChanged, saveDraft } from '../lib/charts.svelte';
   import ChartSheet from './ChartSheet.svelte';
   import PianoKeys from './PianoKeys.svelte';
@@ -97,7 +97,7 @@
 
   function onKey(e: KeyboardEvent) {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest('input')) return;
+    if (!step || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest('input, select')) return;
     e.preventDefault();
     if (draft.bars[at.bar + step]) select(at.bar + step);
   }
@@ -113,6 +113,11 @@
   <div class="line">
     <input type="text" class="title" bind:this={titleEl} bind:value={draft.title} placeholder={ai('Title')} aria-label={ai('Title')} />
     <input type="text" bind:value={draft.composer} placeholder={ai('Composer')} aria-label={ai('Composer')} />
+    <select bind:value={draft.key} aria-label={ai('Key')}>
+      <option value="">{ai('Key')}</option>
+      <!-- Another spelling a chart came with stays on offer. -->
+      {#each [...SONG_KEYS, ...(draft.key && !SONG_KEYS.includes(draft.key) ? [draft.key] : [])] as k (k)}<option value={k}>{keyName(k)}</option>{/each}
+    </select>
     <span class="right">
       {#if discarding}
         <button class="danger" onclick={closeDraft}>{ai('Discard Changes')}</button>

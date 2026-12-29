@@ -6,7 +6,7 @@
 // (github.com/ironss/accompaniser), and unscramble() follows Florin Alexandrescu's
 // version of it (github.com/pianosnake/ireal-reader, MIT License).
 //
-// Only titles, composers, keys and chords are kept: comments written on a chart can
+// Only titles, composers, keys, chords and playlist names are kept: comments written on a chart can
 // hold lyrics, so all but the ones that say what to play next are dropped.
 
 import { SECTION_NAMES, chordTones, type Bar, type Chart, type ChartChord, type Jump } from './chart';
@@ -25,16 +25,22 @@ export function readIReal(text: string): ImportedChart[] {
     } catch {
       continue;
     }
-    const songs = m[1] === 'b' ? scrambledSongs(data) : plainSongs(data);
-    charts.push(...songs.filter((c) => c.bars.some((b) => b.chords.length)));
+    const { songs, playlist } = m[1] === 'b' ? scrambledSongs(data) : plainSongs(data);
+    for (const c of songs) if (c.bars.some((b) => b.chords.length)) charts.push(playlist ? { ...c, playlists: [playlist] } : c);
   }
   return charts;
 }
 
 const MUSIC = '1r34LbKcu7';
 
+/** The songs in a link, and the playlist's name if it is one. */
+interface Songs {
+  songs: ImportedChart[];
+  playlist: string;
+}
+
 /** Songs, then a playlist's name, with === between them: title=composer=(blank)=style=key=transpose=music=... */
-function scrambledSongs(data: string): ImportedChart[] {
+function scrambledSongs(data: string): Songs {
   const songs: ImportedChart[] = [];
   let head = '';
   for (const part of data.split('===')) {
@@ -49,17 +55,19 @@ function scrambledSongs(data: string): ImportedChart[] {
     songs.push({ title: title.trim(), composer: composer.trim(), key: keyIn(rest), bars: readBars(music) });
     head = '';
   }
-  return songs;
+  // What follows the last song is the name, unless it is more fields.
+  const rest = head.replace(/(===)+$/, '').trim();
+  return { songs, playlist: rest.includes('=') ? '' : rest };
 }
 
-/** Six fields a song: title=composer=style=key=n=chords. */
-function plainSongs(data: string): ImportedChart[] {
+/** Six fields a song, then a playlist's name: title=composer=style=key=n=chords. */
+function plainSongs(data: string): Songs {
   const f = data.split('=');
   const songs: ImportedChart[] = [];
   for (let i = 0; i + 5 < f.length; i += 6) {
     songs.push({ title: f[i].trim(), composer: f[i + 1].trim(), key: keyIn([f[i + 3]]), bars: readBars(f[i + 5]) });
   }
-  return songs;
+  return { songs, playlist: f.length % 6 === 1 ? f[f.length - 1].trim() : '' };
 }
 
 const keyIn = (fields: string[]) => fields.find((x) => /^[A-G][b#]?-?$/.test(x)) ?? '';

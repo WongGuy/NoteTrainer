@@ -134,6 +134,8 @@ async function intervalsDone() {
 }
 
 const withChart = (config: object = {}) => ({ 'nt.charts': [CHART], 'nt.chartDrill': config });
+const TRASH = '.panel .icons [aria-expanded]';
+const withPlaylist = () => ({ ...withChart({ playlist: 'Turtle Set' }), 'nt.charts': [{ ...CHART, playlists: ['Turtle Set'] }] });
 const charts = () => import('../../../web/src/lib/charts.svelte');
 
 async function pinSquare() {
@@ -287,7 +289,62 @@ export const SCENES: Scene[] = [
     saved: withChart(),
     act: async () => {
       await listen();
-      await click('.panel .line .ghost:last-of-type');
+      await click(TRASH);
+      await click('.panel .icons .menu button');
+    },
+  },
+  {
+    id: 'chart-key',
+    label: 'Chart, changing key',
+    page: 'chart',
+    saved: { 'nt.charts': [{ ...CHART, playedIn: 'E-' }] },
+    act: async () => {
+      await listen();
+      await click('.panel [aria-expanded].small');
+      await find('.keys button');
+    },
+  },
+  {
+    id: 'chart-add',
+    label: 'Chart, adding one',
+    page: 'chart',
+    saved: withChart(),
+    act: async () => {
+      await listen();
+      await click('.panel .top > span > .icon-button');
+    },
+  },
+  {
+    id: 'chart-trash',
+    label: 'Chart, trash can',
+    page: 'chart',
+    saved: withPlaylist(),
+    act: async () => {
+      await listen();
+      await click(TRASH);
+    },
+  },
+  { id: 'chart-playlist', label: 'Chart, a playlist', page: 'chart', saved: withPlaylist(), act: listen },
+  {
+    id: 'chart-playlist-delete',
+    label: 'Chart, deleting a playlist',
+    page: 'chart',
+    saved: withPlaylist(),
+    act: async () => {
+      await listen();
+      await click(TRASH);
+      await click('.panel .icons .menu button', 1);
+    },
+  },
+  {
+    id: 'chart-search-none',
+    label: 'Chart, search without matches',
+    page: 'chart',
+    saved: withChart(),
+    act: async () => {
+      await listen();
+      (await find('.picker input')).focus();
+      await fill('.picker input', 'zzz');
     },
   },
   {

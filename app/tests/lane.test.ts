@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANE, LaneMotion, LaneScroll } from '../web/src/lib/lane';
+import { LANE, LaneMotion, LaneScroll, laneSpots } from '../web/src/lib/lane';
 
 const DT = 1 / 120;
 
@@ -194,5 +194,41 @@ describe('LaneScroll', () => {
     l.follow(queue(10), 10, 2);
     l.step(DT, true);
     expect(l.motion.pos).toBe(10);
+  });
+});
+
+describe('where the notes go', () => {
+  const SLOPE = 0.08;
+  const slots = [1.42, 2.9, 1.42, 2.2, 3.4, 1.5, 1.42];
+
+  it('puts the tops on a straight line, whatever the widths and at any point of a slide', () => {
+    for (const f of [0, 0.25, 0.7, 1]) {
+      for (const s of laneSpots(slots, 0, f, SLOPE).slice(1)) expect(s.size).toBeCloseTo(1 - SLOPE * s.x, 9);
+    }
+    expect(laneSpots(slots, 0, 0, SLOPE)[0]).toEqual({ x: -0, size: 1 });
+  });
+
+  it('sets the notes side by side, each in its own room', () => {
+    const spots = laneSpots(slots, 0, 0, SLOPE);
+    for (let i = 1; i < slots.length; i++) {
+      const [a, b] = [spots[i - 1], spots[i]];
+      expect(b.x - a.x).toBeCloseTo((slots[i - 1] * a.size + slots[i] * b.size) / 2, 9);
+      expect(b.size).toBeLessThan(a.size);
+    }
+  });
+
+  it('slides without a jump, at an even speed for notes of one width', () => {
+    // One note over is where the next one starts from.
+    const end = laneSpots(slots, 1, 1, SLOPE);
+    const start = laneSpots(slots, 2, 0, SLOPE);
+    for (let i = 2; i < slots.length; i++) {
+      expect(end[i].x).toBeCloseTo(start[i].x, 9);
+      expect(end[i].size).toBeCloseTo(start[i].size, 9);
+    }
+    const even = Array(8).fill(1.42);
+    const xs: number[] = [];
+    for (let pos = 0; pos < 5; pos += 0.01) xs.push(laneSpots(even, Math.floor(pos), pos % 1, SLOPE)[6].x);
+    const steps = xs.slice(1).map((x, i) => xs[i] - x);
+    for (let i = 1; i < steps.length; i++) expect(Math.abs(steps[i] / steps[i - 1] - 1)).toBeLessThan(0.01);
   });
 });

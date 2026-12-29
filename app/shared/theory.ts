@@ -111,6 +111,17 @@ export function drillRoot(spelled: string): Root {
   return natural ?? ROOTS.find((r) => pitchClass(r) === pc)!;
 }
 
+/** A note moved as far as `from` is from `to`, letters included: Bb from C to E is D. */
+export function transposeNote(note: string, from: string, to: string): string {
+  const at = (s: string) => LETTERS.indexOf(s[0]);
+  const letter = LETTERS[(at(note) + at(to) - at(from) + 7) % 7];
+  const pc = mod12(pitchClass(note) + pitchClass(to) - pitchClass(from));
+  const acc = mod12(pc - pitchClass(letter) + 6) - 6;
+  // One sharp or flat at most: a double one is written as another note.
+  if (Math.abs(acc) > 1) return (acc > 0 ? SHARP_NAMES : FLAT_NAMES)[pc];
+  return letter + ['b', '', '#'][acc + 1];
+}
+
 /** Drillable roots of a scale, in ROOTS order. */
 export function scaleRoots(tonic: string, formula: readonly string[]): Root[] {
   const notes = new Set(formula.map((i) => drillRoot(spellInterval(tonic, i))));

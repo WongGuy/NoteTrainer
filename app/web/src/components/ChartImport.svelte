@@ -1,10 +1,10 @@
 <script lang="ts">
   // Paste, type or drop iReal Pro charts here to add them.
-  import { ai } from '../../../shared/ai';
   import { importCharts } from '../lib/charts.svelte';
 
   let { onError }: { /** What went wrong, or undefined once something was added. */ onError: (error?: string) => void } = $props();
 
+  const LABEL = 'Paste iReal (irealb://...)';
   const LINK = /ireal(b|book):\/\//;
 
   /** A forum post's links are only in the HTML that is copied with it. */
@@ -24,7 +24,7 @@
   }
 </script>
 
-<input type="text" value="" placeholder={ai('Paste iReal Pro chart')} aria-label={ai('Paste iReal Pro chart')} onpaste={onPaste} oninput={onInput} />
+<input type="text" value="" placeholder={LABEL} aria-label={LABEL} onpaste={onPaste} oninput={onInput} />
 
 <style>
   input {

@@ -123,8 +123,17 @@ each chord has its time and misses under it.
 - Charts are written in the page's editor (`web/src/components/ChartEditor.svelte`: pick
   a bar, then its chords' roots and qualities), or come from iReal Pro links
   (`shared/ireal.ts`): paste a link, or a forum post copied with its links. A playlist
-  adds all its songs. Titles, composers, keys and chords are kept; comments (which can
-  hold lyrics) and chords in brackets are not. Charts stay on that computer.
+  adds all its songs. Titles, composers, keys, chords and the playlist's name are kept;
+  comments (which can hold lyrics) and chords in brackets are not. Charts stay on that
+  computer.
+- Charts can be picked from one playlist or from all. A song that comes in two playlists
+  is kept once, in both, and deleting a playlist leaves the songs also in another.
+  Starred charts are in one named Favorites, so they stay too. To name the playlist of
+  charts pasted before names were kept, paste its link again.
+- The key is a button that moves the chart to another key: the sheet, and what is asked.
+  The chart is kept as written, with the key it was moved to. Editing its chords or key
+  while moved makes that the key it is written in. A chart without a key can't be moved;
+  the editor sets one.
 - The editor sets sections, repeats and endings. D.C., D.S., codas, Fine and time
   signatures come in with a pasted chart and are kept, but can't be set there.
 - Chords are asked in the order they are played (`shared/chart.ts`), with repeats,

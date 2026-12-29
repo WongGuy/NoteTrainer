@@ -3,6 +3,7 @@
 // of where a chart came from (ireal.ts reads iReal Pro's).
 
 import { ai } from './ai';
+import { pitchClass, transposeNote } from './theory';
 
 export interface ChartChord {
   /** Spelled as written: any letter with one sharp or flat at most, so also Cb or E#. */
@@ -52,6 +53,10 @@ export interface Chart {
   /** e.g. "Eb" or "C-" (minor); empty when unknown. */
   key: string;
   bars: Bar[];
+  /** The key it was moved to, written as `key` is; `key` and `bars` stay as they were. Missing when not moved. */
+  playedIn?: string;
+  /** The playlists it is in, by name: iReal Pro's that it came in, and Favorites. Missing or empty for none. */
+  playlists?: string[];
 }
 
 // ---- Chords ----------------------------------------------------------------
@@ -163,6 +168,33 @@ const sameChord = (a: ChartChord, b: ChartChord) =>
   a.root === b.root && a.quality === b.quality && (a.bass ?? '') === (b.bass ?? '');
 
 export const chordText = (c: ChartChord) => `${c.root}${c.quality}${c.bass ? `/${c.bass}` : ''}`;
+
+// ---- Keys ------------------------------------------------------------------
+
+const MAJOR_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const MINOR_KEYS = ['C-', 'C#-', 'D-', 'Eb-', 'E-', 'F-', 'F#-', 'G-', 'G#-', 'A-', 'Bb-', 'B-'];
+export const KEYS = [...MAJOR_KEYS, ...MINOR_KEYS];
+
+/** As shown: "Cm" for "C-". */
+export const keyName = (key: string) => key.replace('-', 'm');
+
+const tonic = (key: string) => key.replace('-', '');
+
+/** The twelve keys a chart in `key` can be moved to, its own spelled as it is. */
+export const keysFor = (key: string): string[] =>
+  (key.endsWith('-') ? MINOR_KEYS : MAJOR_KEYS).map((k) => (pitchClass(tonic(k)) === pitchClass(tonic(key)) ? key : k));
+
+/** The chart as it is played: in the key it was moved to, if any. */
+export function inPlayedKey(chart: Chart): Chart {
+  const { playedIn, ...written } = chart;
+  if (!playedIn || !chart.key) return written;
+  const move = (note: string) => transposeNote(note, tonic(chart.key), tonic(playedIn));
+  const bars = chart.bars.map((b) => ({
+    ...b,
+    chords: b.chords.map((c) => ({ ...c, root: move(c.root), ...(c.bass && { bass: move(c.bass) }) })),
+  }));
+  return { ...written, key: playedIn, bars };
+}
 
 // ---- Playing order ---------------------------------------------------------
 

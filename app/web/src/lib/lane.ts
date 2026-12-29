@@ -169,6 +169,43 @@ export class LaneScroll<T> {
   }
 }
 
+const smoothstep = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
+export interface Spot {
+  /** The item's middle, from the current one's place. */
+  x: number;
+  /** Relative to the current item's. */
+  size: number;
+}
+
+/**
+ * Where the note lane's items go and how big they are: side by side, each as much
+ * smaller as it is further along, so their tops lie on a straight line.
+ *
+ * `slots`: the room each takes at full size. `at`: the item the lane is on, or
+ * leaving. `f`: how far it has gone to the next one, 0 to 1. `slope`: size lost per
+ * unit of distance. Slots and distances share a unit.
+ */
+export function laneSpots(slots: readonly number[], at: number, f: number, slope: number): Spot[] {
+  const half = slots.map((s) => s / 2);
+  /** An item's size, from the one before it: both sit on the line, their slots touching. */
+  const after = (i: number, size: number) => (size * (1 - slope * half[i - 1])) / (1 + slope * half[i]);
+  const spots: Spot[] = [];
+  // Sizes shrink by a ratio per item, so between two items they do too: the lane
+  // then moves as smoothly as the scroll.
+  const next = at + 1 < slots.length ? after(at + 1, 1) : 1;
+  spots[at] = { x: (f * Math.log(next)) / slope, size: 1 - 0.3 * smoothstep(f / 0.8) };
+  for (let i = at + 1, size = next ** (1 - f); i < slots.length; i++) {
+    if (i > at + 1) size = after(i, size);
+    spots[i] = { x: (1 - size) / slope, size };
+  }
+  for (let i = at - 1; i >= 0; i--) spots[i] = { x: spots[i + 1].x - half[i] - half[i + 1], size: 0.7 };
+  return spots;
+}
+
 /** Call `frame` with the seconds since the last one, every animation frame. Returns a stop function. */
 export function onFrames(frame: (dt: number) => void): () => void {
   let last: number | null = null;

@@ -1,19 +1,27 @@
 <script lang="ts">
-  // The notes to play, on a horizontal lane that scrolls toward a hit spot on the
-  // left. The current note sits on the spot, big; the next ones queue to its right,
+  // The notes to play, on a horizontal lane that scrolls to the left as they are
+  // played. The current one is first and big; the next ones queue to its right,
   // smaller and dimmer the further off they are. Answering slides the lane over
   // instead of redrawing it, and a quick player keeps it cruising at their pace
-  // (see lib/lane.ts), so the eyes can stay on what comes next.
+  // (see lib/lane.ts), so the eyes can stay on what comes next. Every drill with a
+  // queue of names uses it: single notes, roots with their tones, and a chart's chords.
+  import { spellInterval } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
-  import { LaneScroll, laneRootPx, onFrames } from '../lib/lane';
+  import { LaneScroll, laneRootPx, laneSpots, onFrames } from '../lib/lane';
 
   let {
     queue,
     toneIdx,
+    missed,
+    size = 1,
   }: {
     queue: QueueItem[];
     /** Which tone of the current note is asked (chord tones). */
     toneIdx: number;
+    /** That tone has been missed: show which note it is. Leave out for a lane that never does. */
+    missed?: boolean;
+    /** Size of the names (not the tones), where the page has less room. */
+    size?: number;
   } = $props();
 
   interface Tile {
@@ -25,61 +33,31 @@
     mix: number;
   }
 
-  /** Notes on screen: the current one and the next few. */
-  const VISIBLE = 6;
+  /** Size a note would have at the lane's right edge, relative to the current one. */
+  const EDGE_SIZE = 0.5;
+  /** Notes from the current one to the first in the sub color. */
+  const DIMMED = 5;
 
-  const smoothstep = (x: number) => {
-    const t = Math.min(1, Math.max(0, x));
-    return t * t * (3 - 2 * t);
-  };
-
-  /** Size of the last note on screen, relative to the current one. */
-  const LAST_SIZE = 0.45;
-  /** Size lost per note along the queue: a straight line from the current note to the last. */
-  const SLOPE = (1 - LAST_SIZE) / (VISIBLE - 1);
-  /** Floor for notes still sliding in past the last one. */
-  const MIN_SIZE = 0.25;
-  const U_MIN = (1 - MIN_SIZE) / SLOPE;
-
-  // Size and brightness follow position only, so they change exactly as smoothly
-  // as the scroll. `u` is how many notes from the hit spot.
-  /** Size relative to the current note's: falls in a straight line along the queue. */
-  function sizeAt(u: number): number {
-    if (u < 0) return 1 - 0.3 * smoothstep(-u / 0.8); // played, sliding off
-    return Math.max(MIN_SIZE, 1 - SLOPE * u);
-  }
-  /**
-   * Distance from the hit spot in "current-note widths": each note's share of the
-   * lane is proportional to its size, so big notes near the front never crowd and
-   * small ones at the back don't float apart. (The integral of sizeAt.)
-   */
-  function offsetAt(u: number): number {
-    if (u < 0) return u;
-    if (u <= U_MIN) return u - (SLOPE * u * u) / 2;
-    return U_MIN - (SLOPE * U_MIN * U_MIN) / 2 + MIN_SIZE * (u - U_MIN);
-  }
-  /** Opacity of a note still to play, 10% less per note; the lane's right edge fades new ones in. */
-  function opacityAt(u: number): number {
-    return Math.max(0.3, 1 - 0.1 * Math.max(0, u));
-  }
-  /** Color of a note still to play: text at the hit spot, blending to sub by the last one shown. */
-  function mixAt(u: number): number {
-    return Math.min(1, Math.max(0, u / (VISIBLE - 1)));
-  }
+  // Widths, in letters' font size. Roboto Mono: every letter is this wide.
+  const LETTER = 0.6;
+  /** A note's least room: two-letter names like Db and Eb never touch. */
+  const SLOT = 1.42;
+  /** Room between chord names, and between rows of tones. */
+  const CHORD_GAP = 0.6;
+  const TONES_GAP = 0.45;
+  /** Room left of the first note. */
+  const EDGE = 0.11;
 
   // Played notes stay until they have slid off to the left.
   const lane = new LaneScroll<QueueItem>((item) => item.id, 1.2);
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
   let width = $state(0);
   /** The current note's font size, in px: from the lane's width, the same rule on every page. */
-  let rootPx = $derived(laneRootPx(width));
+  let rootPx = $derived(laneRootPx(width) * size);
+  let tonesPx = $derived(Math.max(remPx, laneRootPx(width) * 0.19));
   let tiles: Tile[] = $state([]);
 
-  // Where the hit spot sits, and the spacing (px per unit of offsetAt): enough
-  // that two-letter names like Db and Eb never touch. With laneRootPx, the
-  // VISIBLE notes then span the lane.
-  let hitX = $derived(rootPx * 0.82);
-  let spacing = $derived(rootPx * 1.42);
   let hasTones = $derived(queue.some((q) => q.tones.length > 1 || q.tones[0] !== '1'));
   let current = $derived(queue[0]);
   // Which note is current, and which are played, come straight from the queue,
@@ -92,47 +70,89 @@
   });
 
   $effect(() => {
-    void hitX;
-    void spacing;
+    void rootPx;
+    void tonesPx;
     lane.redraw();
   });
 
   $effect(() => onFrames(render));
 
+  /** The room an item takes at full size, in root letters' font size. */
+  function slotOf({ root, tones, chord }: QueueItem): number {
+    let room = SLOT;
+    if (chord) {
+      // After the root, the quality over the bass note (their sizes are in the styles).
+      const rest = Math.max(chord.quality.length * 0.42, chord.bass ? (chord.bass.length + 1) * 0.36 : 0);
+      room = Math.max(room, (root.length + rest) * LETTER + CHORD_GAP);
+    }
+    // A letter's width between tones.
+    if (hasTones) room = Math.max(room, ((tones.join('').length + tones.length - 1) * LETTER * tonesPx) / rootPx + TONES_GAP);
+    return room;
+  }
+
   function render(dt: number) {
     const items = lane.step(dt, reduceMotion.matches);
-    if (!items) return;
-    const { pos, head } = lane.motion;
-    tiles = items.map((item) => {
-      const u = item.id - pos; // notes from the hit spot
-      const opacity = item.id < head && u < 0 ? Math.min(1, Math.max(0, 1 + u / 0.8)) : opacityAt(u);
-      return { item, x: hitX + spacing * offsetAt(u), scale: sizeAt(u), opacity, mix: mixAt(u) };
+    if (!items || !width) return;
+    const { pos } = lane.motion;
+    const slots = items.map(slotOf);
+    const at = Math.max(0, items.findIndex((it) => it.id === Math.floor(pos)));
+    const f = Math.min(1, Math.max(0, pos - items[at].id));
+    // The current note's middle: the lane starts at its left side, whatever its width.
+    const first = EDGE + (slots[at] + f * ((slots[at + 1] ?? slots[at]) - slots[at])) / 2;
+    const spots = laneSpots(slots, at, f, (1 - EDGE_SIZE) / Math.max(1, width / rootPx - first));
+    tiles = items.map((item, i) => {
+      const u = item.id - pos; // notes from the current one's place
+      return {
+        item,
+        x: (first + spots[i].x) * rootPx,
+        scale: spots[i].size,
+        // Played: gone as it slides off. To play: 10% less per note, and the last one fades in.
+        opacity: u < 0 ? Math.max(0, 1 + u / 0.8) : Math.max(0.3, 1 - 0.1 * u) * Math.min(1, Math.max(0, queue.length - u)),
+        mix: Math.min(1, Math.max(0, u / DIMMED)),
+      };
     });
   }
 </script>
 
-<div class="lane" class:with-tones={hasTones} bind:clientWidth={width} style:--root={`${rootPx}px`}>
-  <div class="track" aria-hidden="true">
-    <span class="floor"></span>
-    <span class="spot" style:left={`${hitX}px`}></span>
-  </div>
+<div
+  class="lane"
+  class:with-tones={hasTones}
+  class:answers={missed != null}
+  bind:clientWidth={width}
+  style:--root={`${rootPx}px`}
+  style:--tones={`${tonesPx}px`}
+>
+  {#if !hasTones}
+    <div class="track" aria-hidden="true">
+      <span class="floor"></span>
+      <span class="spot" style:left={`${(EDGE + SLOT / 2) * rootPx}px`}></span>
+    </div>
+  {/if}
   <div class="notes">
     {#each tiles as t (t.item.id)}
+      {@const now = t.item.id === head}
       <div
         class="item"
-        class:current={t.item.id === head}
+        class:current={now}
         class:done={t.item.id < head}
         style:transform={`translate3d(calc(${t.x.toFixed(2)}px - 50%), 0, 0) scale(${t.scale.toFixed(4)})`}
         style:opacity={t.opacity.toFixed(3)}
         style:--mix={`${(t.mix * 100).toFixed(1)}%`}
       >
-        <div class="root">{t.item.root}</div>
+        <div class="name">
+          <span class="root">{t.item.root}</span>
+          {#if t.item.chord}
+            <span class="rest">
+              <span class="quality">{t.item.chord.quality}</span>
+              {#if t.item.chord.bass}<span class="bass">/{t.item.chord.bass}</span>{/if}
+            </span>
+          {/if}
+        </div>
         {#if hasTones}
           <div class="tones">
             {#each t.item.tones as tone, ti}
-              <span
-                class:hit={t.item.id < head || (t.item.id === head && ti < toneIdx)}
-                class:now={t.item.id === head && ti === toneIdx}>{tone}</span
+              <span class="tone" class:hit={t.item.id < head || (now && ti < toneIdx)} class:now={now && ti === toneIdx}
+                >{tone}{#if now && missed && ti === toneIdx}<b class="answer">{spellInterval(t.item.root, tone)}</b>{/if}</span
               >
             {/each}
           </div>
@@ -142,23 +162,27 @@
   </div>
   {#if current}
     <p class="sr" aria-live="polite">
-      Play {current.root}{hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}
+      Play {current.root}{current.chord?.quality ?? ''}{hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}
     </p>
   {/if}
 </div>
 
 <style>
-  /* --root (the current note's font size) is set from the lane's width. The lane
-     is exactly as tall as the current note needs, so there is no dead space. */
+  /* --root and --tones (the current note's font sizes) are set from the lane's width.
+     The lane is exactly as tall as the current note needs, so there is no dead space. */
   .lane {
-    --tones: max(1rem, calc(var(--root) * 0.19));
     --base: 1.4rem;
     position: relative;
     height: calc(var(--root) + var(--base) + 0.6rem);
     overflow: hidden;
   }
   .lane.with-tones {
-    height: calc(var(--root) + var(--tones) * 1.6 + var(--base) + 0.6rem);
+    --base: 0.2rem;
+    height: calc(var(--root) + var(--tones) * 1.6 + 3px + var(--base) + 0.2rem);
+  }
+  /* Room for the answer under a tone. */
+  .lane.answers {
+    --base: calc(var(--tones) * 1.1);
   }
   .track {
     position: absolute;
@@ -203,19 +227,44 @@
     color: var(--good-ink);
     transition: color 0.3s ease;
   }
-  .root {
+  .name {
+    display: flex;
+    justify-content: center;
     font-size: var(--root);
     font-weight: 700;
     line-height: 1;
+  }
+  .root {
     letter-spacing: -0.04em;
+  }
+  /* As tall as the root's capital: the quality level with its top, the bass note with its foot. */
+  .rest {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0.13em 0 0.12em 0.03em;
+    text-align: left;
+  }
+  .quality {
+    font-size: 0.42em;
+    line-height: 1;
+  }
+  .bass {
+    font-size: 0.36em;
+    line-height: 1;
   }
   .tones {
     display: flex;
     justify-content: center;
     gap: 0.6em;
-    margin-top: 0.3em;
+    margin-top: 0.25em;
     font-size: var(--tones);
     font-weight: 600;
+    line-height: 1.35;
+  }
+  .tone {
+    position: relative;
+    border-bottom: 3px solid transparent;
   }
   .tones .hit {
     color: var(--ink-3);
@@ -226,7 +275,16 @@
   }
   .tones .now {
     color: var(--accent-ink);
-    border-bottom: 3px solid var(--caret-color);
+    border-color: var(--caret-color);
+  }
+  .answer {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.85em;
+    line-height: 1.1;
+    color: var(--ink);
   }
   .sr {
     position: absolute;

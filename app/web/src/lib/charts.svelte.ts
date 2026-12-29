@@ -9,7 +9,7 @@ import { audio } from './audio/engine.svelte';
 import { GRACE_MS, noteGoal, roundMs } from './fretboard.svelte';
 import { instrument } from './settings.svelte';
 import { queueAttempt, queueSegment } from './sync';
-import { CHORD_PARTS, chartSteps, refill, sections, trimmed, type Bar, type BarRange, type Chart, type ChartStep, type ChordPart } from '../../../shared/chart';
+import { CHORD_PARTS, chartSteps, inPlayedKey, refill, sections, trimmed, type Bar, type BarRange, type Chart, type ChartStep, type ChordPart } from '../../../shared/chart';
 import { summarizeRound, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import { readIReal, type ImportedChart } from '../../../shared/ireal';
 import { ROOTS, drillRoot } from '../../../shared/theory';
@@ -18,6 +18,8 @@ import { isOpenEnded, roundLimit, type DrillConfig, type RoundChoice, type Round
 export interface ChartConfig extends RoundChoice {
   /** The chart in use, by id. */
   chart: string | null;
+  /** The playlist charts are picked from; null for all charts. */
+  playlist: string | null;
   /** The parts of each chord asked, in CHORD_PARTS order. */
   parts: ChordPart[];
   order: ToneOrder;
@@ -59,7 +61,7 @@ function load<T>(key: string, fallback: T): T {
 
 export const charts = $state({
   list: load<Chart[]>('nt.charts', []),
-  config: { chart: null, range: null, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
+  config: { chart: null, playlist: null, range: null, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
   /** The chart being written or changed, kept while other pages are open. `saved`: it as last saved. */
   draft: null as { chart: Chart; saved: string } | null,
   phase: 'idle' as 'idle' | 'running' | 'done',
@@ -76,13 +78,60 @@ const save = (key: string, value: unknown) => localStorage.setItem(key, JSON.str
 
 export function setChart(patch: Partial<ChartConfig>) {
   // The bars picked are one chart's.
-  const other = patch.chart !== undefined && patch.chart !== currentChart()?.id;
+  const other = patch.chart !== undefined && patch.chart !== writtenChart()?.id;
   charts.config = { ...charts.config, ...(other && { range: null }), ...patch };
   save('nt.chartDrill', charts.config);
 }
 
-/** The chart in use: the one picked, or the first. */
-export const currentChart = (): Chart | undefined => charts.list.find((c) => c.id === charts.config.chart) ?? charts.list[0];
+const isIn = (c: Chart, playlist: string) => c.playlists?.includes(playlist) ?? false;
+
+/** The playlist of starred charts. */
+export const FAVORITES = 'Favorites';
+
+export const isFavorite = (c: Chart) => isIn(c, FAVORITES);
+
+/** Every playlist's name, Favorites first. */
+export const playlists = (): string[] =>
+  [...new Set(charts.list.flatMap((c) => c.playlists ?? []))].sort((a, b) => Number(b === FAVORITES) - Number(a === FAVORITES) || a.localeCompare(b));
+
+/** The playlist picked, while any chart is in it. */
+export const currentPlaylist = (): string | null => {
+  const name = charts.config.playlist;
+  return name != null && charts.list.some((c) => isIn(c, name)) ? name : null;
+};
+
+/** The charts to pick from: the playlist's, or all. */
+export const listed = (): Chart[] => {
+  const name = currentPlaylist();
+  return name == null ? charts.list : charts.list.filter((c) => isIn(c, name));
+};
+
+/** The chart in use as it is written: the one picked, or the first. */
+const writtenChart = (): Chart | undefined => charts.list.find((c) => c.id === charts.config.chart) ?? listed()[0];
+
+/** The chart in use, in the key it is played in. */
+export const currentChart = (): Chart | undefined => {
+  const chart = writtenChart();
+  return chart && inPlayedKey(chart);
+};
+
+/** The key the chart in use is written in. */
+export const writtenKey = (): string => writtenChart()?.key ?? '';
+
+/** Pick from one playlist (null: all charts). The chart in use stays if it is in it. */
+export function setPlaylist(playlist: string | null) {
+  const now = writtenChart();
+  charts.config.playlist = playlist;
+  const list = listed();
+  setChart({ chart: (list.find((c) => c.id === now?.id) ?? list[0])?.id ?? null });
+}
+
+/** Use this chart, from all charts if it isn't in the playlist picked. */
+function useChart(id: string) {
+  const playlist = currentPlaylist();
+  const inIt = playlist != null && charts.list.some((c) => c.id === id && isIn(c, playlist));
+  setChart({ chart: id, playlist: inIt ? playlist : null });
+}
 
 /** What the next session asks. */
 export const steps = (): ChartStep[] => {
@@ -101,28 +150,64 @@ function store(list: Chart[]): string | undefined {
   charts.list = sorted;
 }
 
-const sameAs = (a: ImportedChart) => (b: Chart) => a.title === b.title && JSON.stringify(a.bars) === JSON.stringify(b.bars);
+/** The same for charts with the same title and bars. */
+const contents = (c: ImportedChart) => JSON.stringify([c.title, c.bars]);
 
 /** Add the charts in some pasted text, and use the first of them. Returns what went wrong, if anything. */
 export function importCharts(text: string): string | undefined {
   const found = readIReal(text);
   if (!found.length) return ai('No iReal Pro chart found.');
-  let first: string | undefined;
-  const added: Chart[] = [];
+  const list = $state.snapshot(charts.list) as Chart[];
+  const have = new Map(list.map((c) => [contents(c), c]));
+  let first: Chart | undefined;
   for (const c of found) {
-    // One already here is only picked, not added twice.
-    const have = [...charts.list, ...added].find(sameAs(c));
-    if (!have) added.push({ ...c, id: crypto.randomUUID() });
-    first ??= (have ?? added[added.length - 1]).id;
+    // One already here is not added twice, only put in the playlist too.
+    let chart = have.get(contents(c));
+    if (!chart) {
+      chart = { ...c, id: crypto.randomUUID() };
+      have.set(contents(c), chart);
+      list.push(chart);
+    } else if (c.playlists) chart.playlists = [...new Set([...(chart.playlists ?? []), ...c.playlists])];
+    first ??= chart;
   }
-  const error = store([...charts.list, ...added]);
-  if (!error) setChart({ chart: first });
-  return error;
+  const error = store(list);
+  if (error) return error;
+  if (found[0].playlists) charts.config.playlist = found[0].playlists[0];
+  useChart(first!.id);
 }
+
+/** Change a chart; it stays the one in use. Returns what went wrong, if anything. */
+function update(id: string, change: (c: Chart) => Partial<Chart>): string | undefined {
+  setChart({ chart: id }); // also when it was only the first of the list
+  return store(charts.list.map((c) => (c.id === id ? { ...c, ...change(c) } : c)));
+}
+
+/** Star a chart, or take its star off. Returns what went wrong, if anything. */
+export const toggleFavorite = (id: string) =>
+  update(id, (c) => {
+    const others = (c.playlists ?? []).filter((p) => p !== FAVORITES);
+    return { playlists: isFavorite(c) ? others : [...others, FAVORITES] };
+  });
+
+/** Move a chart to a key. Returns what went wrong, if anything. */
+export const transposeChart = (id: string, key: string) => update(id, (c) => ({ playedIn: key === c.key ? undefined : key }));
 
 export function deleteChart(id: string) {
   store(charts.list.filter((c) => c.id !== id));
-  setChart({ chart: charts.list[0]?.id ?? null, range: null });
+  setChart({ chart: listed()[0]?.id ?? null, playlist: currentPlaylist(), range: null });
+}
+
+/** The charts that go with a playlist: those in no other one. */
+export const onlyIn = (playlist: string): Chart[] => charts.list.filter((c) => isIn(c, playlist) && c.playlists!.length === 1);
+
+/** Delete a playlist and its charts. Ones also in another playlist stay in that. */
+export function deletePlaylist(playlist: string) {
+  const gone = new Set(onlyIn(playlist).map((c) => c.id));
+  const kept = charts.list.filter((c) => !gone.has(c.id));
+  const before = writtenChart()?.id;
+  store(kept.map((c) => (isIn(c, playlist) ? { ...c, playlists: c.playlists!.filter((p) => p !== playlist) } : c)));
+  const now = writtenChart()?.id ?? null;
+  setChart({ chart: now, playlist: null, ...(now !== before && { range: null }) });
 }
 
 /** Open the editor on a chart, or on eight blank bars. */
@@ -143,10 +228,15 @@ export function closeDraft() {
 export function saveDraft(): string | undefined {
   const c = $state.snapshot(charts.draft!.chart) as Chart;
   const chart: Chart = { ...c, title: c.title.trim() || ai('Untitled'), composer: c.composer.trim(), bars: trimmed(refill(c.bars)) };
+  // The draft is in the key played. With its music as it was, so is the key it is written in; otherwise it is now written in this one.
+  const music = (x: Chart) => JSON.stringify([x.key, x.bars]);
+  const written = charts.list.find((x) => x.id === c.id);
+  if (written && music(c) === music(JSON.parse(charts.draft!.saved))) Object.assign(chart, { key: written.key, bars: written.bars, playedIn: written.playedIn });
   const error = store([...charts.list.filter((x) => x.id !== chart.id), chart]);
   if (error) return error;
   toIdle(); // results were for the chart as it was
-  setChart({ chart: chart.id, range: null });
+  useChart(chart.id);
+  setChart({ range: null });
   closeDraft();
 }
 

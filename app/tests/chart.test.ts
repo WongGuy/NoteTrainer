@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { chartSteps, chordTones, playOrder, refill, sections, trimmed, type Bar } from '../shared/chart';
+import { KEYS, chartSteps, chordTones, inPlayedKey, keysFor, playOrder, refill, sections, trimmed, type Bar } from '../shared/chart';
 import { qualityName, readIReal } from '../shared/ireal';
-import { isInterval } from '../shared/theory';
+import { isInterval, mod12, pitchClass, transposeNote } from '../shared/theory';
 
 const tones = (q: string) => chordTones(q)?.map((t) => t.interval).join(' ');
 
@@ -47,6 +47,49 @@ describe('chord tones', () => {
   });
 });
 
+describe('transposing', () => {
+  it('spells notes for the new key', () => {
+    const move = (notes: string, from: string, to: string) => notes.split(' ').map((n) => transposeNote(n, from, to)).join(' ');
+    expect(move('C F Bb F# B', 'C', 'Eb')).toBe('Eb Ab Db A D');
+    expect(move('Bb Eb F E', 'Bb', 'Gb')).toBe('Gb Cb Db C');
+    expect(move('C F G Eb Bb', 'C', 'C#')).toBe('C# F# G# E B');
+    expect(move('D G A C#', 'D', 'E')).toBe('E A B D#');
+    expect(move('F# C#', 'C', 'B')).toBe('E# B#');
+    expect(move('F#', 'C', 'C#')).toBe('G'); // not F##
+    expect(move('Gb Db', 'C', 'Db')).toBe('G D'); // not Abb and Ebb
+  });
+
+  it('moves every note by the same distance, with one sharp or flat at most', () => {
+    const notes = [...'ABCDEFG'].flatMap((l) => [l, `${l}b`, `${l}#`]);
+    for (const from of KEYS) {
+      for (const to of keysFor(from)) {
+        const [a, b] = [from, to].map((k) => k.replace('-', ''));
+        for (const n of notes) {
+          const got = transposeNote(n, a, b);
+          expect(got).toMatch(/^[A-G][b#]?$/);
+          expect(mod12(pitchClass(got) - pitchClass(n)), `${n} from ${a} to ${b}`).toBe(mod12(pitchClass(b) - pitchClass(a)));
+        }
+      }
+    }
+  });
+
+  it('offers twelve keys, its own spelled as it is', () => {
+    expect(keysFor('Eb')).toHaveLength(12);
+    expect(keysFor('F#')).toContain('F#');
+    expect(keysFor('F#')).not.toContain('Gb');
+    expect(keysFor('Ab-')).toContain('Ab-');
+    expect(keysFor('A-').every((k) => k.endsWith('-'))).toBe(true);
+  });
+
+  it('moves chords and slash notes, and leaves the chart as written', () => {
+    const chart = { id: '1', title: 'T', composer: '', key: 'C-', bars: [{ section: 'A', chords: [{ root: 'C', quality: 'm7', bass: 'Bb' }] }] };
+    expect(inPlayedKey(chart)).toEqual(chart);
+    const moved = inPlayedKey({ ...chart, playedIn: 'E-' });
+    expect(moved).toEqual({ ...chart, key: 'E-', bars: [{ section: 'A', chords: [{ root: 'E', quality: 'm7', bass: 'D' }] }] });
+    expect(chart.bars[0].chords[0].root).toBe('C');
+  });
+});
+
 describe('iReal Pro import', () => {
   const FORM = '{*AT44F-7 Bb7LZEb^7XyQ|C-7(F7) F7LZN1Bb^7XyQKcl  }        LZN2Bb6XyQ][*BD-7b5XyQ|G7b9XyQ| r|XyQ|C-7/BbXyQ|W/AXyQZ ';
 
@@ -63,12 +106,15 @@ describe('iReal Pro import', () => {
 
   it('reads playlists, songs with blank fields and the older plain links', () => {
     const list = link(song('One', 'T44C^7XyQZ'), 'Two===Bossa=A-==' + scramble('T44A-7XyQZ') + '==0=0', 'My list');
-    expect(readIReal(list).map((c) => [c.title, c.composer, c.key])).toEqual([
-      ['One', 'Doe Jane', 'Bb'],
-      ['Two', '', 'A-'],
+    expect(readIReal(list).map((c) => [c.title, c.composer, c.key, c.playlists])).toEqual([
+      ['One', 'Doe Jane', 'Bb', ['My list']],
+      ['Two', '', 'A-', ['My list']],
     ]);
     const plain = `irealbook://${encodeURIComponent('Three=Doe Jane=Swing=C=n=T44C^7   |D-7 G7 Z')}`;
     expect(text(readIReal(plain)[0].bars)).toEqual(['Cmaj7', 'Dm7 G7']);
+    expect(readIReal(`${plain}${encodeURIComponent('=Old list')}`)[0].playlists).toEqual(['Old list']);
+    // A song on its own is in no playlist.
+    for (const l of [plain, link(song('One', 'T44C^7XyQZ'))]) expect(readIReal(l)[0]).not.toHaveProperty('playlists');
   });
 
   it('finds nothing in text without a chart', () => {

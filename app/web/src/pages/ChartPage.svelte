@@ -5,27 +5,39 @@
   import {
     charts,
     currentChart,
-    deleteChart,
+    currentPlaylist,
     editChart,
     endSession,
+    isFavorite,
+    listed,
     partName,
+    playlists,
     session,
     setChart,
+    setPlaylist,
     startOrResume,
     steps,
+    toggleFavorite,
+    transposeChart,
+    writtenKey,
     type ChartResult,
   } from '../lib/charts.svelte';
+  import { blurAfterMouse } from '../lib/focus';
   import { ORDER_LABEL } from '../lib/labels';
   import { toggled } from '../lib/noteChoices';
-  import { CHORD_PARTS, sections, type BarRange, type ChordPart } from '../../../shared/chart';
+  import { CHORD_PARTS, keyName, sections, type BarRange, type ChordPart } from '../../../shared/chart';
   import { INTERVAL_NAMES } from '../../../shared/theory';
   import { CHART_GOALS, TONE_ORDERS } from '../../../shared/types';
+  import ChartAdd from '../components/ChartAdd.svelte';
+  import ChartDelete from '../components/ChartDelete.svelte';
   import ChartEditor from '../components/ChartEditor.svelte';
   import ChartImport from '../components/ChartImport.svelte';
-  import ChartLane from '../components/ChartLane.svelte';
+  import ChartKey from '../components/ChartKey.svelte';
+  import ChartPicker from '../components/ChartPicker.svelte';
   import ChartSheet from '../components/ChartSheet.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import IntervalBreakdown from '../components/IntervalBreakdown.svelte';
+  import NoteLane from '../components/NoteLane.svelte';
   import RoundPicker from '../components/RoundPicker.svelte';
   import RoundResults from '../components/RoundResults.svelte';
   import RoundTimer from '../components/RoundTimer.svelte';
@@ -35,6 +47,8 @@
   const view = session.view;
   let cfg = $derived(charts.config);
   let chart = $derived(currentChart());
+  let playlist = $derived(currentPlaylist());
+  let names = $derived(playlists());
   let inRound = $derived(charts.phase === 'running');
   let live = $derived(inRound && audio.status === 'running');
   let startable = $derived(steps().length > 0);
@@ -46,15 +60,13 @@
   let current = $derived(live && !view.paused ? view.queue[0]?.chord : undefined);
 
   let error = $state<string>();
-  let confirming = $state(false);
   let stageHeight = $state(0);
 
   const same = (a: BarRange | null, b: BarRange | null) => a?.[0] === b?.[0] && a?.[1] === b?.[1];
-  const byline = (c: { composer: string; key: string }) => [c.composer, c.key.replace('-', 'm')].filter(Boolean).join(' · ');
 
-  function imported(e?: string) {
+  /** Charts were changed; `e`: what went wrong, if anything. */
+  function changed(e?: string) {
     error = e;
-    confirming = false;
   }
 
   function details(r: ChartResult): string[] {
@@ -77,7 +89,7 @@
 {:else if !chart}
   <div class="empty">
     <button class="primary big" onclick={() => editChart()}><span class="start-label">{ai('New Chart')}</span></button>
-    <ChartImport onError={imported} />
+    <ChartImport onError={changed} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>
 {:else}
@@ -93,7 +105,7 @@
         startLabel={result ? 'Again' : 'Start'}
         startDisabled={!inRound && !startable}
         wide={result != null}
-        promptHeight="calc(var(--root) * 1.11)"
+        promptHeight="calc(var(--root) * 1.12 + 0.4rem)"
       >
         {#snippet intro()}
           {#if result}
@@ -109,7 +121,8 @@
           {/if}
         {/snippet}
         {#snippet prompt()}
-          <ChartLane queue={view.queue} toneIdx={view.toneIdx} missed={view.missed} />
+          <!-- Smaller than elsewhere: the chart below has to fit on screen too. -->
+          <NoteLane queue={view.queue} toneIdx={view.toneIdx} missed={view.missed} size={0.6} />
         {/snippet}
         {#snippet status()}
           <RoundTimer
@@ -125,40 +138,49 @@
     </div>
 
     <section class="panel" aria-label={ai('Chart')} style:--above={live ? `${stageHeight}px` : undefined}>
-      <div class="line">
-        {#if inRound}
-          <h2>{chart.title}</h2>
-          <span class="muted">{byline(chart)}</span>
-        {:else}
-          <select
-            aria-label={ai('Chart')}
-            value={chart.id}
-            onchange={(e) => {
-              setChart({ chart: e.currentTarget.value });
-              confirming = false;
-            }}
-          >
-            {#each charts.list as c (c.id)}<option value={c.id}>{c.title}</option>{/each}
-          </select>
-          <span class="muted">{byline(chart)}</span>
-          {#if confirming}
-            <button
-              class="small danger"
-              onclick={() => {
-                deleteChart(chart.id);
-                confirming = false;
-              }}>{ai('Delete')}</button
-            >
-            <button class="small" onclick={() => (confirming = false)}>{ai('Cancel')}</button>
+      <div class="top">
+        <div class="line">
+          {#if inRound}
+            <h2>{chart.title}</h2>
+            <span class="muted">{[chart.composer, keyName(chart.key)].filter(Boolean).join(' · ')}</span>
           {:else}
-            <button class="ghost small" onclick={() => editChart(chart)}>{ai('Edit Chart')}</button>
-            <button class="ghost small" onclick={() => (confirming = true)}>{ai('Delete Chart')}</button>
+            {#if names.length}
+              <select
+                aria-label={ai('Playlist')}
+                value={playlist ?? ''}
+                onchange={(e) => setPlaylist(e.currentTarget.value || null)}
+              >
+                <option value="">{ai('All Charts')}</option>
+                {#each names as name (name)}<option value={name}>{name}</option>{/each}
+              </select>
+            {/if}
+            <ChartPicker list={listed()} {chart} onPick={(id) => setChart({ chart: id })} />
+            <button
+              class="icon-button"
+              class:active={isFavorite(chart)}
+              aria-pressed={isFavorite(chart)}
+              aria-label={ai('Favorite')}
+              title={ai('Favorite')}
+              onclick={(e) => {
+                changed(toggleFavorite(chart.id));
+                blurAfterMouse(e);
+              }}
+            >
+              <svg viewBox="0 0 24 24" class:line={!isFavorite(chart)} aria-hidden="true">
+                <path stroke-linejoin="round" d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4-5.7-3.1-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z" />
+              </svg>
+            </button>
+            {#if chart.composer}<span class="muted">{chart.composer}</span>{/if}
+            {#if chart.key}<ChartKey key={chart.key} written={writtenKey()} onPick={(key) => changed(transposeChart(chart.id, key))} />{/if}
+            <span class="icons">
+              <button class="icon-button" aria-label={ai('Edit Chart')} title={ai('Edit Chart')} onclick={() => editChart(chart)}>
+                <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linejoin="round" d="M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19zM14 6.5l3.5 3.5" /></svg>
+              </button>
+              <ChartDelete id={chart.id} {playlist} />
+            </span>
           {/if}
-          <span class="add">
-            <button onclick={() => editChart()}>{ai('New Chart')}</button>
-            <ChartImport onError={imported} />
-          </span>
-        {/if}
+        </div>
+        {#if !inRound}<ChartAdd onAdded={() => changed()} />{/if}
       </div>
       {#if error && !inRound}<p class="error" role="alert">{error}</p>{/if}
 
@@ -247,12 +269,17 @@
     column-gap: 1.6rem;
   }
   select {
-    max-width: 24rem;
+    max-width: 14rem;
   }
-  .add {
-    margin-left: auto;
+  /* What adds a chart stays at the right when the rest wraps. */
+  .top {
     display: flex;
-    gap: 0.6rem;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+  .icons {
+    display: flex;
   }
   .group {
     display: flex;
@@ -270,9 +297,5 @@
   .picks button {
     font-size: 0.8rem;
     padding: 0.25em 0.7em;
-  }
-  button.small {
-    font-size: 0.85rem;
-    padding: 0.3rem 0.7rem;
   }
 </style>

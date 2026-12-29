@@ -9,7 +9,10 @@ const POST = `<p>Here you go: ${song('Test Blues', '[*AT44C7/E   |F#h7 B7b9 ][*B
 
 /** Paste as copied from a page: the links are only in the HTML. */
 async function paste(page: Page, html: string, text = html.replace(/<[^>]*>/g, '')) {
-  await page.getByRole('textbox', { name: 'Paste iReal Pro chart' }).evaluate(
+  // With charts here already, the box is behind the +.
+  const add = page.getByRole('button', { name: 'Add Chart' });
+  if ((await add.isVisible()) && (await add.getAttribute('aria-expanded')) === 'false') await add.click();
+  await page.getByRole('textbox', { name: 'Paste iReal (irealb://...)' }).evaluate(
     (el, [html, text]) => {
       const data = new DataTransfer();
       data.setData('text/html', html);
@@ -18,6 +21,17 @@ async function paste(page: Page, html: string, text = html.replace(/<[^>]*>/g, '
     },
     [html, text],
   );
+}
+
+const songs = (page: Page) => page.getByRole('combobox', { name: 'Chart' });
+
+/** The charts to pick from, or those that match a search. */
+async function listed(page: Page, search?: string) {
+  await songs(page).focus();
+  if (search) await songs(page).fill(search);
+  const found = await page.getByRole('option').locator('visible=true').evaluateAll((els) => els.map((el) => el.firstChild!.textContent!.trim()));
+  await page.keyboard.press('Escape');
+  return found;
 }
 
 async function target(page: Page) {
@@ -38,12 +52,31 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
   await expect(page.getByRole('alert')).toHaveText('No iReal Pro chart found.');
   await paste(page, POST);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  const songs = page.getByRole('combobox', { name: 'Chart' });
-  await expect(songs.locator('option')).toHaveText(['Test Blues', 'Test Vamp']);
+  expect(await listed(page)).toEqual(['Test Blues', 'Test Vamp']);
   await expect(page.locator('.sheet .chord')).toHaveText(['C7/E', 'F#m7b5', 'B7b9', 'Em(maj7)', '%']);
+  // The + opens ready to paste, and closes on Escape, a click elsewhere, and once charts are added.
+  const add = page.getByRole('button', { name: 'Add Chart' });
+  const box = page.getByRole('textbox', { name: 'Paste iReal (irealb://...)' });
+  await expect(box).toHaveCount(0);
+  // Under the mouse it opens without taking the keys, and closes behind it.
+  await add.hover();
+  await expect(box).toBeVisible();
+  await expect(box).not.toBeFocused();
+  await page.mouse.move(5, 5);
+  await expect(box).toHaveCount(0);
+  await add.click();
+  await expect(box).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await add.click();
+  await page.getByText('Tones', { exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await paste(page, '<p>no links</p>');
+  await expect(page.getByRole('alert')).toHaveText('No iReal Pro chart found.');
   // The same charts again are not added twice.
   await paste(page, POST);
-  await expect(songs.locator('option')).toHaveCount(2);
+  await expect(box).toHaveCount(0);
+  expect(await listed(page)).toHaveLength(2);
 
   // Only 3 and 7.
   const tones = page.getByRole('group', { name: 'Tones' });
@@ -69,7 +102,7 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
       await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
     }
     expect(asked).toEqual(['C7 3', 'C7 b7', 'F#m7b5 b3', 'F#m7b5 b7', 'B7b9 3', 'B7b9 b7', 'Em(maj7) b3', 'Em(maj7) 7', 'C7 3']);
-    await expect(songs).toHaveCount(0); // no changing it mid-session
+    await expect(songs(page)).toHaveCount(0); // no changing it mid-session
 
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
@@ -78,13 +111,16 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
     // How each chord went, on the sheet; the second chord is the one missed.
     await expect(page.locator('.sheet .mark')).toHaveText([/^\d\.\ds$/, /^\d\.\ds1✗$/, /^\d\.\ds$/, /^\d\.\ds$/]);
 
+    // Moved from C to D, the chords asked move with it.
+    await page.getByRole('button', { name: 'Key: C' }).click();
+    await page.getByRole('group', { name: 'Key' }).getByRole('button', { name: 'D', exact: true }).click();
     // One loop of section B: its chord's 3 and 7, and the session ends by itself.
     await page.getByRole('group', { name: 'Bars' }).getByRole('button', { name: 'B', exact: true }).click();
     await page.getByRole('button', { name: 'Loops' }).click();
     await page.getByRole('button', { name: /^Again/ }).click();
     for (const tone of ['b3', '7']) {
       const t = await target(page);
-      expect(t).toMatchObject({ chord: 'Em(maj7)', tone });
+      expect(t).toMatchObject({ chord: 'F#m(maj7)', tone });
       await g.pluck(48 + t.pc);
       await page.waitForTimeout(300);
     }
@@ -96,10 +132,98 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
 
   // Charts stay on this computer; the answers go to the account.
   await page.reload();
-  await expect(songs.locator('option')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Delete Chart' }).click();
+  await expect(songs(page)).toHaveValue('Test Blues');
+  expect(await listed(page)).toHaveLength(2);
+  // The trash can opens under the mouse and closes behind it, unless it is asking.
+  const trash = page.getByRole('button', { name: 'Trash' });
+  const remove = page.getByRole('button', { name: 'Delete Chart' });
+  await trash.hover();
+  await expect(page.getByRole('button', { name: 'Delete Playlist' })).toHaveCount(0);
+  await remove.hover();
+  await page.waitForTimeout(300);
+  await expect(remove).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(remove).toHaveCount(0);
+  await trash.hover();
+  await remove.click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(songs(page)).toHaveValue('Test Blues');
+  // A double click doesn't delete.
+  await page.mouse.move(5, 5);
+  await trash.hover();
+  await remove.dblclick();
+  await expect(songs(page)).toHaveValue('Test Blues');
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(songs.locator('option')).toHaveText(['Test Vamp']);
+  await expect(songs(page)).toHaveValue('Test Vamp');
+  expect(await listed(page)).toEqual(['Test Vamp']);
+});
+
+test('playlists: kept apart, searched, a song in two of them, deleted whole', async ({ page }) => {
+  await page.goto('/#/chart');
+  const list = (name: string, ...titles: string[]) =>
+    `irealbook://${encodeURIComponent([...titles.map((t) => `${t}=Doe Jane=Swing=C=n=C7   |F7   Z`), name].join('='))}`;
+  const lists = page.getByRole('combobox', { name: 'Playlist' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+
+  await paste(page, POST);
+  await expect(songs(page)).toBeVisible();
+  await expect(lists).toHaveCount(0); // none yet
+  await paste(page, '', list('Swing Set', "Don't Wait", 'Shared Song', 'Café Waltz'));
+  await expect(lists.locator('option')).toHaveText(['All Charts', 'Swing Set']);
+  await paste(page, '', list('Pop Set', 'Shared Song', 'Pop Song'));
+
+  // The playlist just pasted is the one shown.
+  await expect(lists).toHaveValue('Pop Set');
+  await expect(songs(page)).toHaveValue('Shared Song');
+  expect(await listed(page)).toEqual(['Pop Song', 'Shared Song']);
+  // The chart in use stays when it is in the other playlist too.
+  await lists.selectOption('Swing Set');
+  await expect(songs(page)).toHaveValue('Shared Song');
+  expect(await listed(page)).toEqual(['Café Waltz', "Don't Wait", 'Shared Song']);
+
+  // Search, by title or composer, without accents or punctuation.
+  expect(await listed(page, 'dont')).toEqual(["Don't Wait"]);
+  expect(await listed(page, 'jane cafe')).toEqual(['Café Waltz']);
+  await expect(songs(page)).toHaveValue('Shared Song'); // Escape changes nothing
+  await songs(page).fill('zzz');
+  await expect(page.getByText('No matches')).toBeVisible();
+  await songs(page).fill('wa');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(songs(page)).toHaveValue("Don't Wait");
+  await expect(songs(page)).not.toBeFocused();
+  await songs(page).click();
+  await page.getByRole('option', { name: 'Café Waltz' }).click();
+  await expect(songs(page)).toHaveValue('Café Waltz');
+
+  // Starred charts are a playlist too, the first one. One without its star is still shown, to star again.
+  const star = button('Favorite');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(lists.locator('option')).toHaveText(['All Charts', 'Favorites', 'Pop Set', 'Swing Set']);
+  await lists.selectOption('Favorites');
+  expect(await listed(page)).toEqual(['Café Waltz']);
+  await button('Trash').hover();
+  await expect(button('Delete Chart')).toBeVisible();
+  await expect(button('Delete Playlist')).toHaveCount(0);
+  await star.click();
+  await expect(songs(page)).toHaveValue('Café Waltz');
+  await expect(lists.locator('option')).toHaveText(['All Charts', 'Pop Set', 'Swing Set']);
+  await star.click();
+  await expect(lists).toHaveValue('Favorites');
+
+  // Deleting a playlist leaves the songs that are also in another one, or starred.
+  await lists.selectOption('Swing Set');
+  await button('Trash').hover();
+  await button('Delete Playlist').click();
+  await button('Delete 1 Chart').click();
+  await expect(lists).toHaveValue('');
+  await expect(lists.locator('option')).toHaveText(['All Charts', 'Favorites', 'Pop Set']);
+  await page.reload();
+  await expect(songs(page)).toBeVisible();
+  expect(await listed(page)).toEqual(['Café Waltz', 'Pop Song', 'Shared Song', 'Test Blues', 'Test Vamp']);
 });
 
 test('writing a chart with the palette: chords, repeats, undo, save, edit, pick bars', async ({ page }) => {
@@ -173,4 +297,71 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await button('Cancel').click();
   await button('Discard Changes').click();
   await expect(bars.first()).toHaveText('Cm7');
+});
+
+test('transposing: pick a key, play in it, edit in it, back to the original', async ({ page }) => {
+  await page.goto('/#/chart');
+  await paste(page, POST);
+  const chords = page.locator('.sheet .chord');
+  const key = page.getByRole('button', { name: /^Key: / });
+  const keys = page.getByRole('group', { name: 'Key' });
+  const pick = async (name: string) => {
+    await key.click();
+    await keys.getByRole('button', { name, exact: true }).click();
+    await expect(keys).toHaveCount(0);
+  };
+
+  await expect(key).toHaveText('C');
+  await key.click();
+  await expect(keys.getByRole('button')).toHaveCount(12);
+  await page.keyboard.press('Escape');
+  await expect(keys).toHaveCount(0);
+  await pick('Eb');
+  await expect(key).toHaveText('Eb');
+  const moved = ['Eb7/G', 'Am7b5', 'D7b9', 'Gm(maj7)', '%'];
+  await expect(chords).toHaveText(moved);
+  await page.reload();
+  await expect(chords).toHaveText(moved);
+  // Only this chart, and the same chart pasted again is still the same one.
+  await paste(page, POST);
+  expect(await listed(page)).toHaveLength(2);
+  await expect(chords).toHaveText(moved);
+  await songs(page).fill('vamp');
+  await page.keyboard.press('Enter');
+  await expect(key).toHaveText('C');
+  await songs(page).fill('blues');
+  await page.keyboard.press('Enter');
+
+  // A new title leaves the key it is written in; new chords are written in the key shown.
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Edit Chart').click();
+  await expect(chords).toHaveText(moved);
+  await page.getByRole('textbox', { name: 'Title' }).fill('Moved Blues');
+  await button('Save Chart').click();
+  await expect(chords).toHaveText(moved);
+  await key.click();
+  await expect(page.getByTitle('Original key')).toHaveText('C');
+  await keys.getByRole('button', { name: 'C', exact: true }).click();
+  await expect(chords).toHaveText(['C7/E', 'F#m7b5', 'B7b9', 'Em(maj7)', '%']);
+  await pick('Eb');
+  await button('Edit Chart').click();
+  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'maj7', exact: true }).click();
+  await button('Save Chart').click();
+  await key.click();
+  await expect(page.getByTitle('Original key')).toHaveText('Eb');
+  await page.keyboard.press('Escape');
+
+  // A chart written here has no key to move from until it is given one.
+  await button('Add Chart').click();
+  await button('New Chart').click();
+  await page.getByRole('group', { name: 'Root', exact: true }).getByRole('button', { name: 'D', exact: true }).click();
+  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'm7', exact: true }).click();
+  await button('Save Chart').click();
+  await expect(chords).toHaveText(['Dm7']);
+  await expect(key).toHaveCount(0);
+  await button('Edit Chart').click();
+  await page.getByRole('combobox', { name: 'Key' }).selectOption('Dm');
+  await button('Save Chart').click();
+  await pick('F#m');
+  await expect(chords).toHaveText(['F#m7']);
 });
