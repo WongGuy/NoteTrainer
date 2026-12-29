@@ -1,8 +1,8 @@
 <script lang="ts">
   // A chord on the four frets it is played in, high string on top: its root on the
-  // neck, each string's interval on the left and finger on the right. The frets of
-  // the other notes show only once played, or when the chord has to be shown. A
-  // filled note is still to play, a ring has been.
+  // neck, the other strings' intervals on the left. Each moves to its fret once
+  // played, or when the chord has to be shown. A filled note is still to play, a
+  // ring has been.
   import { ai } from '../../../shared/ai';
   import { SHAPE_FRETS, type Voicing } from '../../../shared/chordShapes';
   import { pitchAt } from '../../../shared/fretboard';
@@ -32,7 +32,7 @@
   const FRET_W = 74;
   const ROW_H = 34;
   const LEFT = 46;
-  const RIGHT = 34;
+  const RIGHT = 6;
   const PAD = 6;
   const NUMBER_H = 26;
   const W = LEFT + SHAPE_FRETS * FRET_W + RIGHT;
@@ -79,27 +79,30 @@
     <circle cx={fx(voicing.rootFret)} cy={sy(rootString)} r="15" class="unplayed" />
     <text x={fx(voicing.rootFret)} y={sy(rootString) + 5.5} class="unplayed-label">R</text>
   {/if}
-  {#each names as _, i}
-    {@const s = i + 1}
-    {@const note = voicing.notes.find((n) => n.string === s)}
-    {#if note}
-      {@const done = picked.includes(s)}
-      {@const root = voicing.shape.rootPlayed && s === rootString}
-      {#if root || done || reveal}
-        <circle cx={fx(note.fret)} cy={sy(s)} r="15.5" class="note" class:root class:done data-string={s} data-fret={note.fret} />
-      {/if}
-      {#if root}
-        <text x={fx(note.fret)} y={sy(s) + 5.5} class="in" class:done>R</text>
+  {#key `${voicing.shape.id} ${voicing.rootFret}`}
+    {#each names as _, i}
+      {@const s = i + 1}
+      {@const note = voicing.notes.find((n) => n.string === s)}
+      {#if note}
+        {@const done = picked.includes(s)}
+        {@const root = voicing.shape.rootPlayed && s === rootString}
+        {@const placed = root || done || reveal}
+        <g
+          class="tone"
+          style:transform={`translate(${placed ? fx(note.fret) : LEFT - 20}px, ${sy(s)}px)`}
+          data-string={placed ? s : undefined}
+          data-fret={placed ? note.fret : undefined}
+          class:done
+        >
+          <circle r="15.5" class="note" class:root class:done />
+          <text y="5.5" class="in" class:done>{root ? 'R' : note.label}</text>
+        </g>
       {:else}
-        <circle cx={LEFT - 20} cy={sy(s)} r="14" class="note" class:done />
-        <text x={LEFT - 20} y={sy(s) + 5} class="in" class:done>{note.label}</text>
+        <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>
       {/if}
-      <text x={W - RIGHT + 18} y={sy(s) + 5} class="finger">{note.finger}</text>
-    {:else}
-      <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>
-    {/if}
-  {/each}
-  {#if byFret}<text x={fx(voicing.rootFret)} y={PAD + neckH + 21} class="finger">{voicing.rootFret}</text>{/if}
+    {/each}
+  {/key}
+  {#if byFret}<text x={fx(voicing.rootFret)} y={PAD + neckH + 21} class="fret">{voicing.rootFret}</text>{/if}
 </svg>
 
 <style>
@@ -130,6 +133,14 @@
   .string {
     stroke: var(--faint-color);
   }
+  .tone {
+    transition: transform 180ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tone {
+      transition: none;
+    }
+  }
   .note {
     fill: var(--text-color);
     stroke: var(--text-color);
@@ -156,7 +167,7 @@
     stroke-dasharray: 5 4.4;
   }
   .unplayed-label,
-  .finger {
+  .fret {
     fill: var(--sub-color);
   }
   .mute {

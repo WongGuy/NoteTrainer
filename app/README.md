@@ -115,8 +115,8 @@ play from it, on the string to play it on.
 
 **Chords** (guitar). Chord shapes, played one note at a time
 (`web/src/pages/Chords.svelte`). Each diagram has the root's place, the intervals on
-the left and the fingers on the right; the rest of the shape is worked out. The next
-two chords wait beside it.
+the left; the rest of the shape is worked out. An interval moves to its fret once played.
+The next two chords wait beside it.
 
 - The notes count in any order, once each. A repeat, another octave or a note not in
   the chord is a mistake. A note heard well below the chord goes by: with strings left

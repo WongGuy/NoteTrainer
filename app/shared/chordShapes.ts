@@ -279,7 +279,7 @@ export interface Voicing {
   root: string;
   /** The root's square, played or not. */
   rootFret: number;
-  notes: { string: number; fret: number; midi: number; label: string; finger: string }[];
+  notes: { string: number; fret: number; midi: number; label: string }[];
 }
 
 export const chordName = ({ shape, root }: Voicing): string => root + shape.quality + (shape.bass ? `/${spellInterval(root, shape.bass)}` : '');
@@ -319,9 +319,9 @@ export function drawVoicing(
 }
 
 export function voicing(shape: ChordShape, root: string, rootFret: number, tuning: readonly number[]): Voicing {
-  const notes = shape.notes.map(({ string, at, label, finger }) => {
+  const notes = shape.notes.map(({ string, at, label }) => {
     const fret = rootFret + at;
-    return { string, fret, midi: pitchAt(string, fret, tuning), label, finger };
+    return { string, fret, midi: pitchAt(string, fret, tuning), label };
   });
   return { shape, root, rootFret, notes };
 }

@@ -48,7 +48,9 @@
   let big = $derived(width >= 860 ? Math.min(500, (width - 2 * GAP) / (1 + 2 * SMALL)) : Math.min(420, (width - GAP) / (1 + SMALL)));
   const place = (slot: number) => (slot === 0 ? 0 : big + GAP + (slot - 1) * (big * SMALL + GAP));
   /** Name and board, in the board's proportions. */
-  let height = $derived(big * 0.79);
+  let height = $derived(big * 0.93);
+  /** The name's size: large, or as large as fits over the neck for a long one (letters are 0.6em wide). */
+  const nameSize = ({ voicing, fresh }: Item) => big * Math.min(0.17, 0.86 / (0.6 * chordName(voicing).length + (fresh ? 1.8 : 0)));
 
   let spoken = $derived.by(() => {
     if (!current) return '';
@@ -57,7 +59,7 @@
   });
 </script>
 
-<div class="lane" bind:clientWidth={width} style:height={`${height}px`} style:--name={`${big * 0.088}px`}>
+<div class="lane" bind:clientWidth={width} style:height={`${height}px`}>
   {#if width}
     {#each leaving ? [leaving, ...items] : items as item (item.id)}
       {@const slot = item.id - current.id}
@@ -71,7 +73,7 @@
         style:transition-duration={`${MS}ms`}
         in:fade={{ duration: MS }}
       >
-        <div class="name">
+        <div class="name" style:font-size={`${nameSize(item)}px`}>
           {chordName(item.voicing)}
           {#if item.fresh}<span class="new">{ai('New')}</span>{/if}
         </div>
@@ -102,8 +104,7 @@
     transition: transform ease-out, opacity ease-out;
   }
   .name {
-    margin: 0 0 0.15em 12%;
-    font-size: var(--name);
+    margin: 0 0 0.15em 13%;
     line-height: 1.2;
     white-space: nowrap;
   }
