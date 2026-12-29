@@ -204,6 +204,16 @@ describe('chord deck', () => {
     expect(CHORD_PACKS.map((p) => decks[p].cards.size)).toEqual([1, 1, 0]);
     expect(decks.basic.day).toBe(1);
   });
+
+  it('makes one pack alone, whatever else was played', () => {
+    const shell = packShapes('shell')[0];
+    const tries = [play(first.id, noon(0)), play(shell.id, noon(0))];
+    for (const p of CHORD_PACKS) {
+      const alone = chordDecks(tries, [p], noon(1), 0);
+      expect(Object.keys(alone)).toEqual([p]);
+      expect(alone[p]).toEqual(chordDecks(tries, CHORD_PACKS, noon(1), 0)[p]);
+    }
+  });
 });
 
 /** Play a session as the page does, with chords asked ahead. */

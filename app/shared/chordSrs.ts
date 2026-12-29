@@ -210,12 +210,12 @@ export class ChordDeck {
   }
 }
 
-/** Every pack's deck, as `tries` (oldest first) left it. */
-export function chordDecks(tries: readonly ChordTry[], packs: readonly ChordPack[], now: number, tzOffsetMin: number): Record<ChordPack, ChordDeck> {
-  const decks = Object.fromEntries(packs.map((p) => [p, new ChordDeck(p, tzOffsetMin)])) as Record<ChordPack, ChordDeck>;
-  for (const t of tries) decks[chordShape(t.shape)!.pack].add(t);
-  for (const p of packs) decks[p].to(now);
-  return decks;
+/** The decks of `packs`, as `tries` (oldest first, of any pack) left them. */
+export function chordDecks<P extends ChordPack>(tries: readonly ChordTry[], packs: readonly P[], now: number, tzOffsetMin: number): Record<P, ChordDeck> {
+  const decks = new Map<ChordPack, ChordDeck>(packs.map((p) => [p, new ChordDeck(p, tzOffsetMin)]));
+  for (const t of tries) decks.get(chordShape(t.shape)!.pack)?.add(t);
+  for (const d of decks.values()) d.to(now);
+  return Object.fromEntries(decks) as Record<P, ChordDeck>;
 }
 
 /**

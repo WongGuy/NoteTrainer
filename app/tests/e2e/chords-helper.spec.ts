@@ -100,6 +100,18 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     expect(answers.map((x) => x.shown)).toEqual([true, false, false, false, false, false]);
     expect(answers.map((x) => x.wrong.length)).toEqual([2, 0, 0, 0, 0, 0]);
 
+    // Another pack starts too, and then this one again, each with its own chords.
+    const pack = page.getByRole('group', { name: 'Chord pack' });
+    await pack.getByRole('button', { name: 'Shell' }).click();
+    await page.getByRole('button', { name: /^Start(?! Audio)/ }).click();
+    const shell = await chord(page);
+    expect(shell.id).toBe(packShapes('shell')[0].id);
+    for (const n of shell.notes) await r.pluck(n);
+    await right(page, shell.notes.length);
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'End session' }).click();
+    await pack.getByRole('button', { name: 'Basic' }).click();
+
     // Endless goes on with them, by note: nothing says which fret.
     await page.getByRole('button', { name: 'Endless' }).click();
     await page.getByRole('group', { name: 'Show root as' }).getByRole('button', { name: 'Note' }).click();
