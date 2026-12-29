@@ -5,6 +5,7 @@
   import { drillSettings } from '../lib/settings.svelte';
   import { chords, endSession, practice, setDrill, startOrResume, syncDrillFromSettings } from '../lib/practice.svelte';
   import DrillStage from '../components/DrillStage.svelte';
+  import ChordModeSwitch from '../components/ChordModeSwitch.svelte';
   import RootsPicker from '../components/RootsPicker.svelte';
   import TonesPicker from '../components/TonesPicker.svelte';
   import { account } from '../lib/account.svelte';
@@ -33,7 +34,11 @@
     onStart={startOrResume}
     onTogglePause={() => chords.togglePause()}
     onEnd={endSession}
-  />
+  >
+    {#snippet intro()}
+      {#if !practice.started}<ChordModeSwitch />{/if}
+    {/snippet}
+  </DrillStage>
 
   <div class="session">
     <div class="tile"><span class="v num">{practice.correct}</span><span class="k">Correct</span></div>

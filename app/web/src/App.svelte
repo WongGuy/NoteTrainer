@@ -8,6 +8,7 @@
   import { startSync, stopSync, flush, clearGuestAttempts } from './lib/sync';
   import { accountChanged, chordsInstrumentChanged } from './lib/practice.svelte';
   import { fretboardAccountChanged, fretboardInstrumentChanged } from './lib/fretboard.svelte';
+  import { charts, chartsReset } from './lib/charts.svelte';
   import { intervalsAccountChanged, intervalsInstrumentChanged } from './lib/intervals.svelte';
   import { instrumentLock } from './lib/lock';
   import Login from './pages/Login.svelte';
@@ -15,6 +16,7 @@
   import FretboardPage from './pages/FretboardPage.svelte';
   import Intervals from './pages/Intervals.svelte';
   import ChordTones from './pages/ChordTones.svelte';
+  import Charts from './pages/Charts.svelte';
   import Stats from './pages/Stats.svelte';
   import Settings from './pages/Settings.svelte';
   import AudioStatus from './components/AudioStatus.svelte';
@@ -57,6 +59,7 @@
       chordsInstrumentChanged();
       fretboardInstrumentChanged();
       intervalsInstrumentChanged();
+      chartsReset();
       void instrumentChanged();
     });
   });
@@ -93,6 +96,7 @@
     accountChanged();
     fretboardAccountChanged();
     intervalsAccountChanged();
+    chartsReset();
   }
 
   function signedOut() {
@@ -317,7 +321,7 @@
         {:else if route === 'intervals'}
           <Intervals />
         {:else if route === 'chord-tones'}
-          <ChordTones />
+          {#if charts.on}<Charts />{:else}<ChordTones />{/if}
         {:else}
           <Settings />
         {/if}

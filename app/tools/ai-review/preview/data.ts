@@ -1,5 +1,6 @@
 // Made-up practice history for the previews: the same every time.
 
+import type { Chart } from '../../../shared/chart';
 import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
 import { INTERVALS, ROOTS, mod12, targetPc } from '../../../shared/theory';
@@ -109,6 +110,22 @@ export function intervalRound() {
   }
   return summarizeRound(events, 60_000);
 }
+
+/** A made-up chart: every kind of bar the page draws. */
+export const CHART: Chart = {
+  id: 'chart',
+  title: 'Turtle Blues',
+  composer: 'Doe Jane',
+  key: 'C-',
+  bars: [
+    { section: 'A', repeatStart: true, chords: [{ root: 'C', quality: 'm7' }] },
+    { chords: [{ root: 'F', quality: '7' }, { root: 'Bb', quality: '7', bass: 'D' }] },
+    { ending: 1, repeatEnd: 2, chords: [{ root: 'Eb', quality: 'maj7' }] },
+    { ending: 2, double: true, chords: [{ root: 'Eb', quality: 'maj7' }] },
+    { section: 'B', chords: [{ root: 'D', quality: 'm7b5' }, { root: 'G', quality: '7b9' }] },
+    { double: true, chords: [{ root: 'C', quality: 'm6' }] },
+  ],
+};
 
 /** A minute of notes, with a few misses. */
 export function round() {

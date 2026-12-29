@@ -2,7 +2,7 @@
 
 import { ai } from '../../../shared/ai';
 import type { BoxShape } from '../../../shared/fretboard';
-import type { ColorBy } from '../../../shared/types';
+import type { ColorBy, ToneOrder } from '../../../shared/types';
 
 export const PAGE_LABEL = {
   fretboard: 'Fretboard',
@@ -30,6 +30,9 @@ export const OCTAVE_LABEL = {
 } as const;
 
 export const COLOR_LABEL: Record<ColorBy, string> = { speed: 'Speed', accuracy: 'Accuracy' };
+
+/** Order a chord's tones are asked in. */
+export const ORDER_LABEL: Record<ToneOrder, string> = { ascending: 'Ascending', descending: 'Descending', random: 'Random' };
 
 /** A square, or a box, with no tries in what is shown. */
 export const NO_TRIES = 'No tries yet';

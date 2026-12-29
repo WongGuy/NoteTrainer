@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { INTERVALS } from '../../../shared/theory';
+  import { ORDER_LABEL } from '../lib/labels';
   import { TONE_ORDERS, type ToneOrder } from '../../../shared/types';
 
   let {
@@ -14,12 +15,6 @@
     onChange: (intervals: string[]) => void;
     onOrder: (order: ToneOrder) => void;
   } = $props();
-
-  const ORDER_LABELS: Record<ToneOrder, string> = {
-    ascending: 'Ascending',
-    descending: 'Descending',
-    random: 'Random',
-  };
 
   const CHORDS: { label: string; tones: string[] }[] = [
     { label: ai('Root only'), tones: ['1'] },
@@ -59,7 +54,7 @@
 <h3>{ai('Order')}</h3>
 <div class="order" role="radiogroup" aria-label={ai('Tone order')}>
   {#each TONE_ORDERS as o}
-    <button role="radio" aria-checked={order === o} class:sel={order === o} onclick={() => onOrder(o)}>{ORDER_LABELS[o]}</button>
+    <button role="radio" aria-checked={order === o} class:sel={order === o} onclick={() => onOrder(o)}>{ORDER_LABEL[o]}</button>
   {/each}
 </div>
 

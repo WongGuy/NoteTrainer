@@ -5,6 +5,7 @@
 import type { SyncedSettings } from '../../../shared/types';
 import { DEFAULT_FRETBOARD, DEFAULT_INTERVALS, type IntervalsConfig } from '../../../shared/types';
 import type { Item } from '../types';
+import { CHART } from './data';
 
 export interface Scene {
   id: string;
@@ -30,6 +31,8 @@ export interface Scene {
   /** Some detection settings differ from the defaults. */
   changed?: boolean;
   colorModel?: 'hsl' | 'rgb';
+  /** More of what this computer has saved, by its key. */
+  saved?: Record<string, unknown>;
   detector?: 'hang';
   micNames?: boolean;
   clipboard?: boolean;
@@ -112,6 +115,9 @@ async function intervalsDone() {
   drill.phase = 'done';
   await click('.results .icon');
 }
+
+const withChart = (config: object = {}) => ({ 'nt.chartMode': true, 'nt.charts': [CHART], 'nt.chartDrill': config });
+const charts = () => import('../../../web/src/lib/charts.svelte');
 
 async function pinSquare() {
   const dot = await find('.stats svg .mean-dot');
@@ -256,6 +262,47 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chord-tones', label: 'Chord Tones', page: 'chord-tones', act: listen },
+  { id: 'chart', label: 'Chord Tones, Chart', page: 'chord-tones', saved: withChart(), act: listen },
+  {
+    id: 'chart-delete',
+    label: 'Chord Tones, Chart, deleting',
+    page: 'chord-tones',
+    saved: withChart(),
+    act: async () => {
+      await listen();
+      await click('.head button');
+    },
+  },
+  {
+    id: 'chart-no-tones',
+    label: 'Chord Tones, Chart, nothing to ask',
+    page: 'chord-tones',
+    saved: { ...withChart({ parts: ['ext'] }), 'nt.charts': [{ ...CHART, bars: CHART.bars.slice(0, 4) }] },
+    act: listen,
+  },
+  {
+    id: 'chart-session',
+    label: 'Chord Tones, Chart, session',
+    page: 'chord-tones',
+    saved: withChart(),
+    act: async () => {
+      await listen();
+      (await charts()).startOrResume();
+    },
+  },
+  {
+    id: 'chart-results',
+    label: 'Chord Tones, Chart, results',
+    page: 'chord-tones',
+    saved: withChart(),
+    act: async () => {
+      await listen();
+      const c = await charts();
+      const { intervalRound } = await import('./data');
+      c.charts.summary = { ...intervalRound(), limit: { goal: 'time', length: 1 }, early: false, activeMs: 60_000, title: CHART.title, parts: ['3', '5', '7'] };
+      c.charts.phase = 'done';
+    },
+  },
   { id: 'tuner', label: 'Tuner', page: 'fretboard', tuner: 12, act: tune },
   { id: 'tuner-in-tune', label: 'Tuner, in tune', page: 'fretboard', tuner: 1, act: tune },
   { id: 'tuner-quiet', label: 'Tuner, no note', page: 'fretboard', notes: false, act: tune },
@@ -484,6 +531,15 @@ export const SCENES: Scene[] = [
     user: true,
     act: async () => {
       (await intervals()).drill.phase = 'running';
+    },
+  },
+  {
+    id: 'account-locked-chart',
+    label: 'Account Settings, chart session running',
+    page: 'account-settings',
+    user: true,
+    act: async () => {
+      (await charts()).charts.phase = 'running';
     },
   },
   {

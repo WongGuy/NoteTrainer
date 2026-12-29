@@ -35,6 +35,8 @@ export interface QueueItem {
   at?: { from: Cell; answer: Cell };
   /** Fretboard drill, All box: the square to play. */
   square?: Cell;
+  /** Chart drill: the rest of the chord's name, and where it is written. */
+  chord?: { quality: string; bass?: string; bar: number; index: number };
 }
 
 export interface Target {

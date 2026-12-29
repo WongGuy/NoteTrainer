@@ -5,15 +5,19 @@
   // instead of redrawing it, and a quick player keeps it cruising at their pace
   // (see lib/lane.ts), so the eyes can stay on what comes next.
   import type { QueueItem } from '../lib/drill';
+  import { spellInterval } from '../../../shared/theory';
   import { LaneScroll, laneRootPx, onFrames } from '../lib/lane';
 
   let {
     queue,
     toneIdx,
+    missed = false,
   }: {
     queue: QueueItem[];
     /** Which tone of the current note is asked (chord tones). */
     toneIdx: number;
+    /** The tone asked has been missed: show which note it is (charts). */
+    missed?: boolean;
   } = $props();
 
   interface Tile {
@@ -69,6 +73,8 @@
 
   // Played notes stay until they have slid off to the left.
   const lane = new LaneScroll<QueueItem>((item) => item.id, 1.2);
+  /** Long qualities (maj7#11) shrink to the width of a five-letter one. */
+  const qualityFit = (q: string) => Math.min(1, 5 / Math.max(1, q.length));
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let width = $state(0);
   /** The current note's font size, in px: from the lane's width, the same rule on every page. */
@@ -78,8 +84,11 @@
   // Where the hit spot sits, and the spacing (px per unit of offsetAt): enough
   // that two-letter names like Db and Eb never touch. With laneRootPx, the
   // VISIBLE notes then span the lane.
-  let hitX = $derived(rootPx * 0.82);
-  let spacing = $derived(rootPx * 1.42);
+  // A chart's chords have the rest of their name after the root, so they sit
+  // further apart and fewer fit.
+  let hasChords = $derived(queue.some((q) => q.chord));
+  let hitX = $derived(rootPx * (hasChords ? 1.25 : 0.82));
+  let spacing = $derived(rootPx * (hasChords ? 2.35 : 1.42));
   let hasTones = $derived(queue.some((q) => q.tones.length > 1 || q.tones[0] !== '1'));
   let current = $derived(queue[0]);
   // Which note is current, and which are played, come straight from the queue,
@@ -126,13 +135,20 @@
         style:opacity={t.opacity.toFixed(3)}
         style:--mix={`${(t.mix * 100).toFixed(1)}%`}
       >
-        <div class="root">{t.item.root}</div>
+        <div class="root">
+          {t.item.root}{#if t.item.chord}{@const { quality, bass } = t.item.chord}<span class="rest" style:--fit={qualityFit(quality)}
+              ><span class="quality">{quality}</span>{#if bass}<span class="bass">/{bass}</span>{/if}</span
+            >{/if}
+        </div>
         {#if hasTones}
           <div class="tones">
             {#each t.item.tones as tone, ti}
               <span
                 class:hit={t.item.id < head || (t.item.id === head && ti < toneIdx)}
-                class:now={t.item.id === head && ti === toneIdx}>{tone}</span
+                class:now={t.item.id === head && ti === toneIdx}
+                >{tone}{#if missed && t.item.chord && t.item.id === head && ti === toneIdx}<b class="answer"
+                    >{spellInterval(t.item.root, tone)}</b
+                  >{/if}</span
               >
             {/each}
           </div>
@@ -142,7 +158,7 @@
   </div>
   {#if current}
     <p class="sr" aria-live="polite">
-      Play {current.root}{hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}
+      Play {current.root}{current.chord?.quality ?? ''}{hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}
     </p>
   {/if}
 </div>
@@ -208,6 +224,30 @@
     font-weight: 700;
     line-height: 1;
     letter-spacing: -0.04em;
+  }
+  /* The rest of a chord's name: its quality raised beside the root, its bass note under that. */
+  .rest {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-start;
+    /* As tall as the root's capital, less the line's own space above and below it. */
+    height: 1em;
+    padding: 0.13em 0 0.12em 0.05em;
+    vertical-align: top;
+    letter-spacing: -0.02em;
+  }
+  .quality {
+    font-size: calc(0.36em * var(--fit));
+    line-height: 1;
+  }
+  .bass {
+    font-size: 0.32em;
+    line-height: 1;
+  }
+  .tones .answer {
+    margin-left: 0.35em;
+    color: var(--ink);
   }
   .tones {
     display: flex;

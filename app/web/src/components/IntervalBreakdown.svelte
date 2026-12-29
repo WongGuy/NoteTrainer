@@ -4,10 +4,17 @@
   import type { RoundSummary } from '../../../shared/fretboard';
   import { DRILL_INTERVALS } from '../../../shared/intervals';
 
-  let { history }: { history: RoundSummary['history'] } = $props();
+  let {
+    history,
+    names = DRILL_INTERVALS,
+  }: {
+    history: RoundSummary['history'];
+    /** The intervals a drill can ask, in column order. */
+    names?: readonly string[];
+  } = $props();
 
   let columns = $derived(
-    DRILL_INTERVALS.flatMap((name) => {
+    names.flatMap((name) => {
       const tries = history.filter((n) => n.done && n.name === name);
       if (!tries.length) return [];
       const times = tries.filter((n) => !n.interrupted && n.ms != null).map((n) => n.ms!);

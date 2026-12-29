@@ -19,9 +19,9 @@
     result: RoundSummary & { limit: RoundLimit; early: boolean; activeMs: number };
     /** What the round was played with, a line each. */
     details: string[];
-    /** A right note that didn't count, e.g. "outside the box". */
-    outsideWord: string;
-    /** What the three note counts are. */
+    /** A right note that didn't count, e.g. "outside the box". Missing: the drill has none, and they aren't shown. */
+    outsideWord?: string;
+    /** What the note counts are. */
     countsTitle: string;
     /** More stats, under the row of small ones. */
     children?: Snippet;
@@ -199,8 +199,8 @@
     </div>
     <div class="stat" title={countsTitle}>
       <span class="k">notes</span>
-      <span class="v num" aria-label={`${result.right} right, ${result.wrong} wrong, ${result.outside} ${outsideWord}`}
-        >{result.right}/{result.wrong}/{result.outside}</span
+      <span class="v num" aria-label={`${result.right} right, ${result.wrong} wrong${outsideWord ? `, ${result.outside} ${outsideWord}` : ''}`}
+        >{result.right}/{result.wrong}{outsideWord ? `/${result.outside}` : ''}</span
       >
     </div>
     <div class="stat" title="100% = same speed on all notes">

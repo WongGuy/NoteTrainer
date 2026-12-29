@@ -20,8 +20,9 @@ import { ROOTS, isRoot } from './theory';
 /**
  * Which drill a record comes from. Records made before the fretboard drill have none: chord tones.
  * Intervals answered in Learn, with the answer showing, are 'intervals-learn': kept, but in no stats.
+ * So are chord tones played through a chart ('charts'), where the next chord is seen coming.
  */
-export const DRILL_MODES = ['chords', 'fretboard', 'intervals', 'intervals-learn'] as const;
+export const DRILL_MODES = ['chords', 'fretboard', 'intervals', 'intervals-learn', 'charts'] as const;
 export type DrillMode = (typeof DRILL_MODES)[number];
 
 export function isDrillMode(v: unknown): v is DrillMode {

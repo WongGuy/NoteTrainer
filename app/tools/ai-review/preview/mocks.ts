@@ -181,6 +181,7 @@ export function install(scene: Scene, records: AttemptRecord[]) {
       ...(scene.user ? { 'nt.user': 'turtle' } : {}),
       ...(scene.changed ? { 'nt.params': { [`helper:${HELPER_DEVICE}`]: { gateDb: -48, onsetDb: 10 } } } : {}),
       ...(scene.colorModel ? { 'nt.colorModel': scene.colorModel } : {}),
+      ...scene.saved,
     }),
   );
   set('sessionStorage', storage(scene.user ? {} : { 'nt.guest.attempts': records }));
