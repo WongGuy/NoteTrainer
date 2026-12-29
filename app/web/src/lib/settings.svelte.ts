@@ -116,6 +116,14 @@ export function setParam(sel: InputSelection | null, key: ParamKey, value: numbe
   save('nt.params', local.params);
 }
 
+/** Set several at once; a value that is the default (`defaults`) is no longer an override. */
+export function setParams(sel: InputSelection | null, values: Partial<DetectorParams>, defaults: DetectorParams) {
+  const k = inputKey(sel);
+  const all = { ...(local.params[k] ?? {}), ...values };
+  local.params[k] = Object.fromEntries(Object.entries(all).filter(([key, v]) => v !== defaults[key as ParamKey]));
+  save('nt.params', local.params);
+}
+
 export function resetParams(sel: InputSelection | null) {
   delete local.params[inputKey(sel)];
   save('nt.params', local.params);

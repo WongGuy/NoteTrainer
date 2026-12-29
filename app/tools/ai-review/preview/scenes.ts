@@ -78,6 +78,23 @@ async function listen() {
 }
 
 const openTuner = () => engine().then((e) => e.setTunerMode(true));
+const calibration = () => import('../../../web/src/lib/calibration.svelte');
+type Cal = Awaited<ReturnType<typeof calibration>>['cal'];
+/** Calibration's popup, as far along as `state` says. */
+const calibrate = (state: Partial<Cal> = {}) => async () => {
+  await click('.setting .wide button');
+  await find('dialog[open]');
+  Object.assign((await calibration()).cal, state);
+};
+const CALIBRATED = {
+  before: { picks: 12, heard: 9, octave: 2, extra: 6, double: 1 },
+  after: { picks: 12, heard: 12, octave: 0, extra: 1, double: 0 },
+  clipped: true,
+  tooQuiet: true,
+  changes: { gateDb: -48, onsetDb: 5, subharmonicCheck: 1 },
+  from: { gateDb: -60, onsetDb: 7, subharmonicCheck: 0 },
+} as Cal['result'] & object;
+
 async function tune() {
   await openTuner();
   await listen();
@@ -357,6 +374,15 @@ export const SCENES: Scene[] = [
       await click('.scope button');
     },
   },
+  { id: 'calibrate', label: 'Calibrate', page: 'settings', input: 'browser', act: calibrate() },
+  { id: 'calibrate-silence', label: 'Calibrate, silence', page: 'settings', input: 'browser', act: calibrate({ phase: 'silence', waiting: false, progress: 0.4 }) },
+  { id: 'calibrate-strings-next', label: 'Calibrate, open strings up next', page: 'settings', input: 'browser', act: calibrate({ phase: 'normal', strings: Array(6).fill(null) }) },
+  { id: 'calibrate-strings', label: 'Calibrate, open strings', page: 'settings', input: 'browser', act: calibrate({ phase: 'normal', waiting: false, strings: ['heard', 'heard', null, null, null, null], note: 45 }) },
+  { id: 'calibrate-soft', label: 'Calibrate, softly', page: 'settings', input: 'browser', act: calibrate({ phase: 'soft', waiting: false, strings: ['heard', 'skipped', 'heard', null, null, null], note: 50 }) },
+  { id: 'calibrate-hand', label: 'Calibrate, hand noise', page: 'settings', input: 'browser', act: calibrate({ phase: 'hand', waiting: false, progress: 0.6 }) },
+  { id: 'calibrate-working', label: 'Calibrate, testing settings', page: 'settings', input: 'browser', act: calibrate({ phase: 'working', progress: 0.3 }) },
+  { id: 'calibrate-done', label: 'Calibrate, result', page: 'settings', input: 'browser', act: calibrate({ phase: 'done', result: CALIBRATED }) },
+  { id: 'calibrate-same', label: 'Calibrate, nothing to change', page: 'settings', input: 'browser', act: calibrate({ phase: 'done', result: { ...CALIBRATED, changes: {}, before: CALIBRATED.after, clipped: false, tooQuiet: false } }) },
   { id: 'settings-silent', label: 'Settings, no sound yet', page: 'settings', helper: 'silent', act: listen },
   { id: 'settings-fake-helper', label: 'Settings, test helper', page: 'settings', fakeHelper: true },
   { id: 'settings-no-helper', label: 'Settings, helper not running', page: 'settings', helper: 'off' },
@@ -607,6 +633,7 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
   { id: 'error-register', label: 'Register, refused', page: 'login', at: 'POST /api/register', act: () => register('password1') },
   { id: 'error-password', label: 'Update Password, refused', page: 'account-settings', user: true, at: 'POST /api/account/password', act: changePassword },
   { id: 'error-stats', label: 'Stats, failed', page: 'account', user: true, at: 'GET /api/stats', act: () => click(`${VIEW} button`, 2) },
+  { id: 'error-calibrate', label: 'Calibrate, error', page: 'settings', input: 'browser', act: (error) => calibrate({ phase: 'error', error })() },
   { id: 'error-intervals', label: 'Intervals, failed', page: 'intervals', user: true, at: 'GET /api/answers' },
   {
     id: 'error-interval-steps',
@@ -623,6 +650,7 @@ const ERROR_SCENES: (Scene & { api?: never; at?: string })[] = [
 export function errorScene({ file, fn }: Pick<Item, 'file' | 'fn'>): string | null {
   if (file.startsWith('web/src/lib/audio/')) return 'error-audio';
   if (file === 'web/src/lib/intervals.svelte.ts') return 'error-intervals';
+  if (file === 'web/src/lib/calibration.svelte.ts') return 'error-calibrate';
   if (file === 'web/src/lib/api.ts') return 'error-login';
   if (file !== 'worker/index.ts') return null;
   switch (fn) {

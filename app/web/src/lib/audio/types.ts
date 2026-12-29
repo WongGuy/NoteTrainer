@@ -61,6 +61,13 @@ export interface AudioInput {
   start(params: DetectorParams): Promise<InputInfo>;
   setParams(params: DetectorParams): void;
   stop(): void;
+  /**
+   * Hand over the raw input as well, in order; `first` is the device frame of `samples[0]`.
+   * Missing where the input can't (the ASIO helper).
+   */
+  startRecording?(onAudio: (samples: Float32Array, first: number) => void): void;
+  /** Resolves once the last samples have been handed over. */
+  stopRecording?(): Promise<void>;
   onEvent: (e: DetectorEvent) => void;
   onMeter: (m: MeterReading) => void;
   onScope: (c: ScopeChunk) => void;

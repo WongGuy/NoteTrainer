@@ -2,6 +2,8 @@
 //! the end-to-end tests).
 //!
 //!   cargo run --release -p nt-dsp --example make_wav -- out.wav [gap_ms] [midi ...]
+//!
+//! A midi of 0 is a rest: `gap_ms` with nothing ringing.
 
 use nt_dsp::synth::GuitarSynth;
 use std::io::Write;
@@ -22,7 +24,11 @@ fn main() {
     let mut pcm: Vec<i16> = Vec::with_capacity(gap * notes.len());
     for (i, &m) in notes.iter().enumerate() {
         synth.mute((i + 1) % 2);
-        synth.pluck(i % 2, nt_dsp::midi_to_hz(m, 440.0), 0.35);
+        if m > 0.0 {
+            synth.pluck(i % 2, nt_dsp::midi_to_hz(m, 440.0), 0.35);
+        } else {
+            synth.mute(i % 2);
+        }
         for _ in 0..gap {
             pcm.push((synth.next().clamp(-1.0, 1.0) * 32767.0) as i16);
         }

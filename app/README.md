@@ -168,6 +168,19 @@ each computer, plus an input gain. The plot above them shows what the detector s
 over the last 6 s (level against the noise gate, pick signal against pick
 sensitivity, and each pick's result); drag the dashed lines to set them.
 
+**Calibrate** (browser audio only for now) sets the ones that depend on the guitar,
+the player and the input. In steps the user starts one by one, it records some silence, each open string picked, the same
+softly, and the hand sliding along the strings; then it replays the recording through
+the detector with about 50 combinations of settings (`web/src/lib/calibrate.ts`) and
+offers the one that hears the most picks with the fewest false notes, a missed pick
+counting as three false ones.
+
+- Always: the noise gate, pick detection threshold and pitch strictness.
+- Only when needed: the same-note repeat window (a pick read as two) and the octave
+  check (a string read in the wrong octave).
+- Settings that already do as well as any stay. The recording is kept in memory, and
+  only until the popup closes.
+
 To check detection against a recording (a WAV file):
 
 ```powershell

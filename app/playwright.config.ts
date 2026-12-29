@@ -7,7 +7,17 @@ import { fileURLToPath } from 'node:url';
 //  - Chrome's fake microphone, playing a synthesized WAV.
 export const SITE = 'http://localhost:8788';
 export const HELPER_PORT = 8767;
-const MIC_WAV = fileURLToPath(new URL('./.e2e/fake-mic.wav', import.meta.url));
+/** Chrome with a microphone that plays a file from global-setup.ts. */
+const mic = (wav: string) => ({
+  launchOptions: {
+    args: [
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      `--use-file-for-fake-audio-capture=${fileURLToPath(new URL(`./.e2e/${wav}.wav`, import.meta.url))}`,
+      '--autoplay-policy=no-user-gesture-required',
+    ],
+  },
+});
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -19,20 +29,8 @@ export default defineConfig({
   projects: [
     { name: 'helper', testMatch: /helper\.spec\.ts/ },
     { name: 'account', testMatch: /account\.spec\.ts/ },
-    {
-      name: 'mic',
-      testMatch: /mic\.spec\.ts/,
-      use: {
-        launchOptions: {
-          args: [
-            '--use-fake-ui-for-media-stream',
-            '--use-fake-device-for-media-stream',
-            `--use-file-for-fake-audio-capture=${MIC_WAV}`,
-            '--autoplay-policy=no-user-gesture-required',
-          ],
-        },
-      },
-    },
+    { name: 'mic', testMatch: /mic\.spec\.ts/, use: mic('fake-mic') },
+    { name: 'calibrate', testMatch: /calibrate\.spec\.ts/, use: mic('fake-strings') },
   ],
   webServer: [
     {

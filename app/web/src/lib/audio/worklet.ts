@@ -1,32 +1,15 @@
 // AudioWorkletProcessor running the Rust detector (WASM) on one input channel.
 // Messages out: {type:'events', frame, ev: Float64Array} immediately when the
 // detector reports something, and {type:'meter', ...} about 30 times a second.
+// While recording (or debug capture), also the raw input: {type:'audio', frame, data, recording}.
+
+import type { DspExports } from './dsp';
 
 declare const sampleRate: number;
 declare function registerProcessor(name: string, ctor: unknown): void;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
   constructor();
-}
-
-interface DspExports {
-  memory: WebAssembly.Memory;
-  nt_param_count(): number;
-  nt_params_ptr(): number;
-  nt_init(sr: number): void;
-  nt_apply_params(): void;
-  nt_input_ptr(): number;
-  nt_input_capacity(): number;
-  nt_events_ptr(): number;
-  nt_event_stride(): number;
-  nt_process(n: number): number;
-  nt_take_peak(): number;
-  nt_level_db(): number;
-  nt_frame_pos(): number;
-  nt_scope_ptr(): number;
-  nt_scope_len(): number;
-  nt_scope_count(): number;
-  nt_scope_hop_frames(): number;
 }
 
 interface Options {
@@ -41,14 +24,16 @@ class NtDetector extends AudioWorkletProcessor {
   private sinceMeter = 0;
   private stride: number;
   private scopeRead = 0;
-  /** Debug capture: raw input, posted in ~0.25 s chunks. */
-  private tap: Float32Array | null = null;
+  /** Raw input for recording or debug capture, posted in ~0.25 s chunks. */
+  private tap = new Float32Array(Math.round(sampleRate / 4 / 128) * 128);
   private tapLen = 0;
+  private capture: boolean;
+  private recording = false;
 
   constructor(options: Options) {
     super();
     const { wasm, params, channel, capture } = options.processorOptions;
-    if (capture) this.tap = new Float32Array(Math.round(sampleRate / 4 / 128) * 128);
+    this.capture = !!capture;
     // Synchronous compile is allowed off the main thread.
     const instance = new WebAssembly.Instance(new WebAssembly.Module(wasm), {});
     this.ex = instance.exports as unknown as DspExports;
@@ -65,6 +50,10 @@ class NtDetector extends AudioWorkletProcessor {
         this.ex.nt_apply_params();
       } else if (m.type === 'channel') {
         this.channel = m.channel;
+      } else if (m.type === 'record') {
+        this.postTap(); // up to here belongs to what was on before
+        this.recording = m.on;
+        if (!m.on) this.port.postMessage({ type: 'recorded' });
       }
     };
     this.port.postMessage({ type: 'ready', sampleRate });
@@ -86,14 +75,10 @@ class NtDetector extends AudioWorkletProcessor {
     if (this.input.buffer !== this.ex.memory.buffer) this.views();
     this.input.set(data);
     const n = this.ex.nt_process(data.length);
-    if (this.tap) {
+    if (this.capture || this.recording) {
       this.tap.set(data, this.tapLen);
       this.tapLen += data.length;
-      if (this.tapLen + 128 > this.tap.length) {
-        const chunk = this.tap.slice(0, this.tapLen);
-        this.port.postMessage({ type: 'audio', frame: this.ex.nt_frame_pos(), data: chunk }, [chunk.buffer]);
-        this.tapLen = 0;
-      }
+      if (this.tapLen + 128 > this.tap.length) this.postTap();
     }
     if (n > 0) {
       const frame = this.ex.nt_frame_pos();
@@ -113,6 +98,14 @@ class NtDetector extends AudioWorkletProcessor {
       this.postScope();
     }
     return true;
+  }
+
+  /** Send the raw input gathered so far. `frame` is where it ends. */
+  private postTap() {
+    if (!this.tapLen) return;
+    const data = this.tap.slice(0, this.tapLen);
+    this.tapLen = 0;
+    this.port.postMessage({ type: 'audio', frame: this.ex.nt_frame_pos(), data, recording: this.recording }, [data.buffer]);
   }
 
   /** New scope points since the last call, as {first, hopFrames, level, onset, flags}. */

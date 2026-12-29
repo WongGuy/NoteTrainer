@@ -4,7 +4,7 @@
   import { fade, slide } from 'svelte/transition';
   import SettingsSection from '../components/SettingsSection.svelte';
   import SettingRow from '../components/SettingRow.svelte';
-  import { audio, applyParams, instrumentDefaults, startAudio, stopAudio } from '../lib/audio/engine.svelte';
+  import { audio, applyParams, canCalibrate, instrumentDefaults, startAudio, stopAudio } from '../lib/audio/engine.svelte';
   import { listBrowserInputs, type BrowserDevice } from '../lib/audio/browser';
   import { probeHelper, type HelperHello } from '../lib/audio/helper';
   import { PARAM_META, type DetectorParams, type ParamMeta } from '../lib/audio/params';
@@ -27,7 +27,9 @@
     updateSynced,
     type InputSelection,
   } from '../lib/settings.svelte';
+  import Calibrate from '../components/Calibrate.svelte';
   import Meter from '../components/Meter.svelte';
+  import { AUDIO_LABEL } from '../lib/labels';
   import { INSTRUMENT_LABEL } from '../lib/instruments';
   import Scope from '../components/Scope.svelte';
   import ThemePreview from '../components/ThemePreview.svelte';
@@ -128,6 +130,7 @@
     await startAudio(sel);
   }
 
+  let calibrating = $state(false);
   let current = $derived(currentInput());
   let overrides = $derived(local.params[inputKey(current)] ?? {});
   const value = (m: ParamMeta) => (overrides[m.key] ?? defaults?.[m.key] ?? 0) as number;
@@ -450,12 +453,18 @@
         {/if}
 
         <div class="rows">
-          <SettingRow title="Reset to defaults">
+          <SettingRow title={ai('Device settings')}>
             {#snippet description()}
               Locally saved settings for {current ? (current.kind === 'browser' ? current.label : current.device) : '[no input]'}
             {/snippet}
             {#snippet inputs()}
-              <button onclick={() => { resetParams(current); void applyParams(); }}>Reset to defaults</button>
+              <div class="wide opts">
+                <!-- On the span: a disabled button shows no tooltip. -->
+                <span title={canCalibrate(current) ? undefined : current ? ai('Browser audio only') : AUDIO_LABEL.notSetUp}>
+                  <button onclick={() => (calibrating = true)} disabled={!canCalibrate(current)}>{ai('Calibrate')}</button>
+                </span>
+                <button onclick={() => { resetParams(current); void applyParams(); }}>Reset to defaults</button>
+              </div>
             {/snippet}
           </SettingRow>
           {#if defaults}
@@ -657,6 +666,8 @@
   </div>
 </div>
 
+<Calibrate bind:open={calibrating} />
+
 <style>
   .settings {
     display: grid;
@@ -704,6 +715,13 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
     gap: 0.5rem;
+  }
+  .wide {
+    grid-template-columns: 1fr auto;
+    white-space: nowrap;
+  }
+  .wide span {
+    display: grid;
   }
   select {
     width: 100%;

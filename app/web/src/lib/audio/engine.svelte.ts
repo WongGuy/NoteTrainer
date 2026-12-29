@@ -30,6 +30,8 @@ export const audio = $state({
   pitch: null as DetectorEvent | null,
   /** The tuner is open: what is played is for it, not for the drills. */
   tunerMode: false,
+  /** Calibrating: what is played is for that, not for the drills. */
+  calibrating: false,
   /** The user let go of the device; don't start it again until they ask. */
   released: false,
 });
@@ -42,11 +44,13 @@ let current: AudioInput | null = null;
 let currentSel: InputSelection | null = null;
 let defaults: DetectorParams | null = null;
 const listeners = new Set<(e: DetectorEvent) => void>();
-/** When the tuner last closed: notes picked before then were for it. */
-let tunerClosedMs = -Infinity;
+/** When the tuner or calibration last closed: notes picked before then were for it. */
+let drillsFromMs = -Infinity;
+/** Calibration, while it runs: it takes the notes, and changes some detection settings. */
+let calibrator: { onEvent: (e: DetectorEvent) => void; params: Partial<DetectorParams> } | null = null;
 
-/** The drills can hear what is played: audio is running, and the tuner is closed. */
-export const drillsHear = () => audio.status === 'running' && !audio.tunerMode;
+/** The drills can hear what is played: audio is running, and neither the tuner nor calibration is open. */
+export const drillsHear = () => audio.status === 'running' && !audio.tunerMode && !audio.calibrating;
 
 /** Subscribe to what is played for the drills (nothing while tuning). Returns an unsubscribe function. */
 export function onDetector(fn: (e: DetectorEvent) => void): () => void {
@@ -72,6 +76,7 @@ export async function effectiveParams(sel: InputSelection | null = currentInput(
     ...(local.params[inputKey(sel)] ?? {}),
     a4Hz: synced.settings.a4Hz,
     tunerMode: audio.tunerMode ? 1 : 0,
+    ...calibrator?.params,
   };
 }
 
@@ -111,7 +116,8 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
     } else if (e.kind === 'pitch' && audio.tunerMode) {
       audio.pitch = e;
     }
-    if (audio.tunerMode || e.pluckMs < tunerClosedMs) return;
+    if (calibrator) return calibrator.onEvent(e);
+    if (audio.tunerMode || e.pluckMs < drillsFromMs) return;
     listeners.forEach((fn) => fn(e));
   };
   input.onMeter = (m) => {
@@ -202,7 +208,37 @@ export async function setTunerMode(on: boolean) {
   if (on === audio.tunerMode) return;
   audio.tunerMode = on;
   audio.pitch = null;
-  if (!on) tunerClosedMs = performance.now();
+  if (!on) drillsFromMs = performance.now();
+  await applyParams();
+}
+
+/** Calibration needs the raw input, which the ASIO helper doesn't send. */
+export const canCalibrate = (sel: InputSelection | null) => sel?.kind === 'browser';
+
+/** Hand the input over to calibration: notes to `onEvent`, raw audio to `onAudio`. */
+export function startCalibrating(onEvent: (e: DetectorEvent) => void, onAudio: (samples: Float32Array, first: number) => void) {
+  calibrator = { onEvent, params: {} };
+  audio.calibrating = true;
+  current?.startRecording?.(onAudio);
+}
+
+/** Detection settings to use while calibrating, on top of the user's own. */
+export async function setCalibratingParams(params: Partial<DetectorParams>) {
+  if (!calibrator) return;
+  calibrator.params = params;
+  await applyParams();
+}
+
+/** The recording is complete once this resolves. */
+export const stopRecording = () => current?.stopRecording?.() ?? Promise.resolve();
+
+/** Give the input back, with the user's own settings. */
+export async function endCalibrating() {
+  if (!calibrator) return;
+  calibrator = null;
+  audio.calibrating = false;
+  drillsFromMs = performance.now();
+  void stopRecording();
   await applyParams();
 }
 

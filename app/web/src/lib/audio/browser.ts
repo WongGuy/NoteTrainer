@@ -50,6 +50,8 @@ export class BrowserInput implements AudioInput {
   private stream: MediaStream | null = null;
   private node: AudioWorkletNode | null = null;
   private clock: FrameClock | null = null;
+  private onAudio: ((samples: Float32Array, first: number) => void) | null = null;
+  private onRecorded: (() => void) | null = null;
 
   constructor(
     private deviceId: string,
@@ -107,7 +109,10 @@ export class BrowserInput implements AudioInput {
         if (this.info) this.info.channels = m.channels;
         this.onMeter({ peak: m.peak, levelDb: m.level, dropouts: 0 });
       } else if (m.type === 'audio') {
-        capAudio(capSeg, ctx.sampleRate, m.data);
+        if (m.recording) this.onAudio?.(m.data, m.frame - m.data.length);
+        if (capturing) capAudio(capSeg, ctx.sampleRate, m.data);
+      } else if (m.type === 'recorded') {
+        this.onRecorded?.();
       } else if (m.type === 'scope') {
         this.onScope(m as ScopeChunk);
       }
@@ -129,6 +134,25 @@ export class BrowserInput implements AudioInput {
 
   setParams(params: DetectorParams) {
     this.node?.port.postMessage({ type: 'params', params: toArray(params) });
+  }
+
+  startRecording(onAudio: (samples: Float32Array, first: number) => void) {
+    this.onAudio = onAudio;
+    this.node?.port.postMessage({ type: 'record', on: true });
+  }
+
+  stopRecording(): Promise<void> {
+    const { onAudio } = this;
+    return new Promise((resolve) => {
+      const done = () => {
+        if (this.onAudio === onAudio) this.onAudio = null; // unless a new recording has started
+        this.onRecorded = null;
+        resolve();
+      };
+      if (!this.node) return done();
+      this.onRecorded = done;
+      this.node.port.postMessage({ type: 'record', on: false });
+    });
   }
 
   /**
@@ -160,6 +184,7 @@ export class BrowserInput implements AudioInput {
 
   stop() {
     this.dropResume?.();
+    this.onRecorded?.();
     this.node?.port.close();
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
