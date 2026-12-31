@@ -451,13 +451,13 @@ export interface AttemptRecord {
   mode: DrillMode;
   /** MIDI note of the correct pick (added later). */
   midi?: number;
-  /** Fretboard and intervals drills: the square played, as string (1 = highest) and fret. Chords drill: the root's, played or not. */
+  /** Fretboard and intervals drills: the square played, as string (1 = highest) and fret. Chords drill, and a chart's chords: the root's, played or not. */
   string?: number;
   fret?: number;
   /** Intervals drill: the root's square. */
   rootString?: number;
   rootFret?: number;
-  /** Chords drill: which shape (see ChordShape), whether it had to be shown, and each note as it was played: its string, and ms since the chord came up (since the last pause, if there was one). */
+  /** Chords drill, and a chart's chords: which shape (see ChordShape), whether it had to be shown, and each note as it was played: its string, and ms since the chord came up (since the last pause, if there was one). */
   shape?: string;
   shown?: boolean;
   picks?: [string: number, ms: number][];

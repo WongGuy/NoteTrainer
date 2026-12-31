@@ -14,12 +14,51 @@
 //!   sound better than every near miss (a note one or two frets off, the shape a fret off),
 //!   and whether each of its strings can be heard. A strum that is neither clearly
 //!   right nor clearly wrong is [`Heard::Unsure`].
+//! - **Any of many**: a chart leaves the shape to the player, so there the strum is compared
+//!   with every way to play the chord ([`Chords`]) and the near misses of those that explain it
+//!   best, a few in each frame so that no block takes long.
 //!
 //! Developed on a recorded guitar, which [`HARMONICS`] are from (see
 //! `examples/score_chords.rs`), and checked on a brighter one (`tests/ringing.rs`). Runs at about 12 kHz. Never allocates after `new`.
 
 /// Notes in a chord, at most.
 pub const CHORD_MAX: usize = 6;
+
+/// Ways to play one chord, at most.
+pub const CHORDS_MAX: usize = 64;
+
+/// Every way to play the chord asked for, where the player may pick one.
+#[derive(Clone, Copy, Debug)]
+pub struct Chords {
+    /// Each list's own: reported with the one that was heard, so that it is looked up in the right list. 0: none.
+    pub id: u32,
+    len: usize,
+    /// MIDI notes; 0 = none.
+    notes: [[u8; CHORD_MAX]; CHORDS_MAX],
+}
+
+impl Chords {
+    pub const NONE: Self = Self { id: 0, len: 0, notes: [[0; CHORD_MAX]; CHORDS_MAX] };
+
+    /// Those over the most there can be, and their notes over the most, are left out.
+    pub fn new<'a>(id: u32, chords: impl Iterator<Item = &'a [u8]>) -> Self {
+        let mut all = Self { id, ..Self::NONE };
+        for (to, from) in all.notes.iter_mut().zip(chords) {
+            to.iter_mut().zip(from).for_each(|(t, f)| *t = *f);
+            all.len += 1;
+        }
+        all
+    }
+
+    /// As one row after another of [`CHORD_MAX`] notes.
+    pub fn from_rows(id: u32, rows: &[u8]) -> Self {
+        Self::new(id, rows.chunks_exact(CHORD_MAX))
+    }
+
+    fn get(&self, i: usize) -> impl Iterator<Item = i32> + '_ {
+        self.notes[i].iter().filter(|m| **m > 0).map(|m| *m as i32 - LOW)
+    }
+}
 
 /// Lowest MIDI note told apart, and how many from there.
 const LOW: i32 = 38;
@@ -89,6 +128,13 @@ const SOUNDED: f32 = 0.006;
 const WRONG: f32 = 0.08;
 const EXPLAINED: f32 = 0.3;
 
+/// With many ways to play it, each note more has to explain at least this much, or fewer do.
+const PER_NOTE: f32 = 0.02;
+/// The ways that explain a strum best, whose near misses it is compared with.
+const CLOSEST: usize = 8;
+/// Fits tried in each frame.
+const PER_FRAME: usize = 12;
+
 const HISTORY: usize = 8192;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +144,8 @@ pub enum Heard {
     Again { midi: i32, clarity: f32 },
     /// The chord asked for, all of it.
     Chord,
+    /// This one of the ways to play it.
+    Way { index: usize },
     /// That chord but for this note.
     WrongChord { midi: i32 },
     Unsure,
@@ -110,6 +158,50 @@ struct Wait {
     at: u64,
     strength: f32,
     stage: usize,
+}
+
+/// A few notes, as indexes from `LOW`.
+#[derive(Clone, Copy)]
+struct Few {
+    len: usize,
+    notes: [i32; CHORD_MAX],
+}
+
+impl Few {
+    const NONE: Self = Self { len: 0, notes: [0; CHORD_MAX] };
+
+    fn new(notes: impl Iterator<Item = i32>) -> Self {
+        let mut f = Self::NONE;
+        for m in notes.take(CHORD_MAX) {
+            f.notes[f.len] = m;
+            f.len += 1;
+        }
+        f
+    }
+
+    fn all(&self) -> &[i32] {
+        &self.notes[..self.len]
+    }
+
+    /// The same notes, in any order.
+    fn is(&self, other: &Few) -> bool {
+        self.len == other.len && self.all().iter().all(|m| other.all().contains(m))
+    }
+}
+
+/// A strum being compared with the ways to play the chord.
+#[derive(Clone, Copy)]
+struct Search {
+    first: u64,
+    b: [f32; NOTES],
+    /// What it is if it is no chord: one note, with how clear.
+    note: Option<(usize, f32)>,
+    /// Fits tried so far: every way, then the near misses of `best`.
+    done: usize,
+    /// Those that explain it best so far, best first.
+    best: [(f32, usize); CLOSEST],
+    /// The best near miss, and the note that is wrong in it.
+    miss: (f32, i32),
 }
 
 /// What the notes of a strum look like, after `WINDOWS[2]`.
@@ -153,6 +245,13 @@ pub struct Ringing {
     wait: Option<Wait>,
     chord: [i32; CHORD_MAX],
     chord_len: usize,
+    /// Every way to play the chord, where the player picks one.
+    ways: [Few; CHORDS_MAX],
+    ways_len: usize,
+    ways_id: u32,
+    search: Option<Search>,
+    /// Lowest note of the range set, and the lowest listened for with what is asked.
+    least: usize,
     lo: usize,
     hi: usize,
     floor_db: f32,
@@ -224,6 +323,11 @@ impl Ringing {
             wait: None,
             chord: [0; CHORD_MAX],
             chord_len: 0,
+            ways: [Few::NONE; CHORDS_MAX],
+            ways_len: 0,
+            ways_id: 0,
+            search: None,
+            least: 0,
             lo: 0,
             hi: NOTES,
             floor_db: -59.0,
@@ -238,8 +342,8 @@ impl Ringing {
             self.built = 0;
         }
         let index = |hz: f32| crate::hz_to_midi(hz, a4) - LOW as f32;
-        self.lo = index(min_hz).ceil().clamp(0.0, NOTES as f32 - 1.0) as usize;
-        self.hi = (index(max_hz).floor() + 1.0).clamp(self.lo as f32 + 1.0, NOTES as f32) as usize;
+        self.least = index(min_hz).ceil().clamp(0.0, NOTES as f32 - 1.0) as usize;
+        self.hi = (index(max_hz).floor() + 1.0).clamp(self.least as f32 + 1.0, NOTES as f32) as usize;
         self.floor_db = gate_db + 1.0;
         self.chord_len = 0;
         for m in chord.take(CHORD_MAX) {
@@ -249,14 +353,43 @@ impl Ringing {
                 self.chord_len += 1;
             }
         }
-        // A strum can look like one note far below it, which has a harmonic near everything.
-        if let Some(least) = self.chord[..self.chord_len].iter().min() {
-            self.lo = self.lo.max((least - BELOW) as usize).min(self.hi - 1);
+        self.listen_from();
+    }
+
+    /// Never allocates. Every way to play the chord asked for; with none, it is the one in `configure`.
+    /// The same list again (by its id) changes nothing.
+    pub fn set_ways(&mut self, chords: &Chords) {
+        if chords.id == self.ways_id {
+            return;
         }
+        self.ways_id = chords.id;
+        self.ways_len = chords.len;
+        for (i, w) in self.ways[..chords.len].iter_mut().enumerate() {
+            *w = Few::new(chords.get(i));
+            if w.all().iter().any(|m| *m < 2 || *m >= NOTES as i32 - 2) {
+                *w = Few::NONE;
+            }
+        }
+        self.search = None;
+        self.listen_from();
+    }
+
+    /// Which of the lists given to `set_ways` it has now.
+    pub fn ways_id(&self) -> u32 {
+        self.ways_id
+    }
+
+    /// A strum can look like one note far below it, which has a harmonic near everything.
+    fn listen_from(&mut self) {
+        let ways = self.ways[..self.ways_len].iter().flat_map(|w| w.all()).copied();
+        let chord = self.chord[..self.chord_len].iter().map(|m| m - BELOW);
+        // Of the many ways the lowest is lower than most, so nothing is under it.
+        self.lo = ways.chain(chord).min().map_or(self.least, |m| self.least.max(m.max(0) as usize).min(self.hi - 1));
     }
 
     pub fn reset(&mut self) {
         self.wait = None;
+        self.search = None;
         self.x.fill(0.0);
         self.fir_hist.fill(0.0);
         self.levels = [[0.0; FRAME / 2 + 1]; 9];
@@ -293,11 +426,14 @@ impl Ringing {
         if self.built < NOTES {
             self.build();
         }
+        let ago = |s: &Self, first: u64| (s.n - first) * s.decim as u64 + s.fir.len() as u64 / 2;
         let mut out = None;
-        if let Some(w) = self.wait {
+        if let Some(s) = self.search {
+            out = self.compare(s).map(|h| (ago(self, s.first), h));
+        } else if let Some(w) = self.wait {
             let need = self.samples(SKIP_MS) + self.lens[w.stage] as u64;
             if self.n >= w.at + need {
-                out = self.read(w).map(|h| ((self.n - w.first) * self.decim as u64 + self.fir.len() as u64 / 2, h));
+                out = self.read(w).map(|h| (ago(self, w.first), h));
             }
         }
         if rise >= PICK_DB {
@@ -357,16 +493,110 @@ impl Ringing {
             self.wait = Some(Wait { stage: w.stage + 1, ..w });
             return None;
         }
+        if w.stage == 2 && self.ways_len > 0 && self.built == NOTES {
+            self.search = Some(Search {
+                first: w.first,
+                b: self.on_templates(),
+                note: sure.then_some((j, clarity)),
+                done: 0,
+                best: [(f32::INFINITY, 0); CLOSEST],
+                miss: (f32::INFINITY, 0),
+            });
+            return None;
+        }
         if w.stage == 2 {
             let strum = self.judge(w);
             if strum == Heard::Chord || !sure {
                 return Some(strum);
             }
         }
+        Some(self.note(w.first, j, clarity))
+    }
+
+    fn note(&mut self, first: u64, j: usize, clarity: f32) -> Heard {
         let midi = j as i32 + LOW;
-        let again = self.last[j] > 0 && w.first < self.last[j] + self.samples(AGAIN_MS);
-        self.last[j] = w.first;
-        Some(if again { Heard::Again { midi, clarity } } else { Heard::Note { midi, clarity } })
+        let again = self.last[j] > 0 && first < self.last[j] + self.samples(AGAIN_MS);
+        self.last[j] = first;
+        if again {
+            Heard::Again { midi, clarity }
+        } else {
+            Heard::Note { midi, clarity }
+        }
+    }
+
+    /// How much of the sound is like each note's.
+    fn on_templates(&self) -> [f32; NOTES] {
+        let mut b = [0.0f32; NOTES];
+        for (v, row) in b.iter_mut().zip(self.set.rows.chunks_exact(self.bins)) {
+            *v = dot(&self.diff, row);
+        }
+        b
+    }
+
+    /// A string picked just before was ringing already, so it doesn't stand out.
+    fn early(&self, first: u64, m: i32) -> bool {
+        self.last[m as usize] > 0 && first < self.last[m as usize] + self.samples(FIRST_STRINGS_MS)
+    }
+
+    /// Compare a strum with a few more. Some once it is clear, or is clear that it won't be.
+    fn compare(&mut self, mut s: Search) -> Option<Heard> {
+        let score = |notes: &[i32]| misfit(&self.set.gram, &s.b, notes) + PER_NOTE * notes.iter().filter(|m| !self.early(s.first, **m)).count() as f32;
+        const SHIFTS: [i32; 4] = [-2, -1, 1, 2];
+        const MISSES: usize = CHORD_MAX * SHIFTS.len();
+        let mut left = PER_FRAME;
+        while left > 0 {
+            if s.done < self.ways_len {
+                let way = self.ways[s.done].all();
+                if way.len() > 1 {
+                    let e = score(way);
+                    left -= 1;
+                    let at = s.best.partition_point(|b| b.0 <= e);
+                    if at < CLOSEST {
+                        s.best[at..].rotate_right(1);
+                        s.best[at] = (e, s.done);
+                    }
+                }
+            } else {
+                let i = s.done - self.ways_len;
+                let Some(&(_, way)) = s.best.get(i / MISSES).filter(|b| b.0.is_finite()) else {
+                    self.search = None;
+                    return Some(self.verdict(&s));
+                };
+                let mut test = self.ways[way];
+                let (n, shift) = (i % MISSES / SHIFTS.len(), SHIFTS[i % SHIFTS.len()]);
+                if n < test.len && !self.early(s.first, test.notes[n]) {
+                    let m = test.notes[n] + shift;
+                    if !test.all().contains(&m) {
+                        test.notes[n] = m;
+                        if !self.ways[..self.ways_len].iter().any(|w| w.is(&test)) {
+                            let e = score(test.all());
+                            left -= 1;
+                            if e < s.miss.0 {
+                                s.miss = (e, m);
+                            }
+                        }
+                    }
+                }
+            }
+            s.done += 1;
+        }
+        self.search = Some(s);
+        None
+    }
+
+    fn verdict(&mut self, s: &Search) -> Heard {
+        let (own, index) = s.best[0];
+        #[cfg(feature = "trace")]
+        eprintln!("strum {:.2}s best {index} {:?} {own:.3} near miss {:.3} ({})", s.first as f32 / self.fs, self.ways[index].all().iter().map(|m| m + LOW).collect::<Vec<_>>(), s.miss.0, s.miss.1 + LOW);
+        // How much of it is left unexplained says more of the guitar than of the chord.
+        if own < s.miss.0 {
+            return Heard::Way { index };
+        }
+        match s.note {
+            Some((j, clarity)) => self.note(s.first, j, clarity),
+            None if s.miss.0 < own - WRONG && s.miss.0 < EXPLAINED => Heard::WrongChord { midi: s.miss.1 + LOW },
+            None => Heard::Unsure,
+        }
     }
 
     /// The note likeliest to have been picked, if one was, and how clearly it was that one alone, up to 1.
@@ -442,14 +672,10 @@ impl Ringing {
         if want.len() < 2 || self.built < NOTES {
             return Heard::Unsure;
         }
-        let mut b = [0.0f32; NOTES];
-        for (v, row) in b.iter_mut().zip(self.set.rows.chunks_exact(self.bins)) {
-            *v = dot(&self.diff, row);
-        }
+        let b = self.on_templates();
         let error = |notes: &[i32]| misfit(&self.set.gram, &b, notes);
         let own = error(want);
-        // A string picked just before was ringing already, so it doesn't stand out.
-        let early = |m: i32| self.last[m as usize] > 0 && w.first < self.last[m as usize] + self.samples(FIRST_STRINGS_MS);
+        let early = |m: i32| self.early(w.first, m);
 
         let mut best = (f32::INFINITY, 0);
         let mut test = [0i32; CHORD_MAX];

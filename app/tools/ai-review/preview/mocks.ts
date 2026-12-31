@@ -163,7 +163,7 @@ function api(scene: Scene, records: AttemptRecord[], method: string, url: URL): 
 }
 
 /** The detector's defaults, by its own names, in the order the page reads them. */
-const DETECTOR = [440, 70, 1400, -60, 7, 1, 2, 40, 40, 3, 0.03, 3, 2.5, 150, 0, 0, 1, 6, 0, 120];
+const DETECTOR = [440, 70, 1400, -60, 7, 1, 2, 40, 40, 3, 0.03, 3, 2.5, 150, 0, 0, 1, 6, 0, 120, 0, 0, 0, 0, 0, 0, 0];
 
 export function install(scene: Scene, records: AttemptRecord[]) {
   const helper = { kind: 'helper', device: HELPER_DEVICE, channel: 0, bufferSize: 64 };

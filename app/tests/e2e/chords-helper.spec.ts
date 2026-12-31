@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { HELPER_PORT } from '../../playwright.config';
 import { CHORD_PACKS, chordShape, packShapes, voicing } from '../../shared/chordShapes';
 import { STANDARD_TUNING } from '../../shared/fretboard';
-import { guitar, register, savedAnswers, untilHeard, useHelper, type Heard } from './fixtures';
+import { guitar, register, ringing, savedAnswers, useHelper } from './fixtures';
 
 /** The chord to play, read off its diagram, with each note's pitch worked out from its shape. */
 async function chord(page: Page) {
@@ -17,39 +16,6 @@ async function chord(page: Page) {
 /** The strings whose fret shows on the neck, and those shown as played. */
 const strings = (page: Page, which = '') =>
   page.locator(`.chord.current svg [data-string]${which}`).evaluateAll((all) => all.map((c) => Number(c.getAttribute('data-string'))).sort());
-
-/**
- * A guitar whose strings ring on under each other. About 1 in 100 of its notes goes
- * unheard (crates/dsp/tests/ringing.rs), and is then picked again.
- */
-async function ringing() {
-  const ws = new WebSocket(`ws://127.0.0.1:${HELPER_PORT}`);
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error('helper not reachable'));
-  });
-  return {
-    async pluck({ midi, string }: { midi: number; string: number }, heard: Heard) {
-      const play = async () => {
-        ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
-        await new Promise((r) => setTimeout(r, 450));
-      };
-      await untilHeard(`MIDI ${midi}`, play, heard);
-    },
-    /** Every string of a chord in one stroke. */
-    async strum(notes: { midi: number; string: number }[], heard: Heard) {
-      const play = async () => {
-        for (const { midi, string } of notes) {
-          ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
-          await new Promise((r) => setTimeout(r, 8));
-        }
-        await new Promise((r) => setTimeout(r, 450));
-      };
-      await untilHeard('strum', play, heard);
-    },
-    close: () => ws.close(),
-  };
-}
 
 const right = (page: Page, n: number, timeout?: number) => expect(page.locator('.count .ok')).toHaveText(`${n} ✓`, { timeout });
 const wrong = (page: Page, n: number, timeout?: number) => expect(page.locator('.count .no')).toHaveText(`${n} ✗`, { timeout });

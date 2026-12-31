@@ -4,6 +4,7 @@
 // While recording (or debug capture), also the raw input: {type:'audio', frame, data, recording}.
 
 import type { DspExports } from './dsp';
+import type { AskedWays } from './types';
 
 declare const sampleRate: number;
 declare function registerProcessor(name: string, ctor: unknown): void;
@@ -13,7 +14,7 @@ declare class AudioWorkletProcessor {
 }
 
 interface Options {
-  processorOptions: { wasm: ArrayBuffer; params: number[]; channel: number; capture?: boolean };
+  processorOptions: { wasm: ArrayBuffer; params: number[]; ways: AskedWays; channel: number; capture?: boolean };
 }
 
 class NtDetector extends AudioWorkletProcessor {
@@ -32,13 +33,14 @@ class NtDetector extends AudioWorkletProcessor {
 
   constructor(options: Options) {
     super();
-    const { wasm, params, channel, capture } = options.processorOptions;
+    const { wasm, params, ways, channel, capture } = options.processorOptions;
     this.capture = !!capture;
     // Synchronous compile is allowed off the main thread.
     const instance = new WebAssembly.Instance(new WebAssembly.Module(wasm), {});
     this.ex = instance.exports as unknown as DspExports;
     this.writeParams(params);
     this.ex.nt_init(sampleRate);
+    this.writeWays(ways);
     this.channel = channel;
     this.stride = this.ex.nt_event_stride();
     this.meterEvery = Math.round(sampleRate / 30);
@@ -48,6 +50,7 @@ class NtDetector extends AudioWorkletProcessor {
       if (m.type === 'params') {
         this.writeParams(m.params);
         this.ex.nt_apply_params();
+        this.writeWays(m.ways);
       } else if (m.type === 'channel') {
         this.channel = m.channel;
       } else if (m.type === 'record') {
@@ -66,6 +69,14 @@ class NtDetector extends AudioWorkletProcessor {
   private writeParams(p: number[]) {
     const n = this.ex.nt_param_count();
     new Float32Array(this.ex.memory.buffer, this.ex.nt_params_ptr(), n).set(p.slice(0, n));
+  }
+
+  /** Six notes to a chord, 0 for none. */
+  private writeWays({ id, list }: AskedWays) {
+    const n = Math.min(list.length, this.ex.nt_chords_capacity());
+    const rows = new Uint8Array(this.ex.memory.buffer, this.ex.nt_chords_ptr(), n * 6).fill(0);
+    for (let i = 0; i < n; i++) rows.set(list[i].slice(0, 6), i * 6);
+    this.ex.nt_set_chords(id, n);
   }
 
   process(inputs: Float32Array[][]): boolean {

@@ -1,21 +1,30 @@
-// The Chart page's drill: the chord tones of a song's changes, chord
-// by chord in the order they are played, over and over at the player's own speed.
+// The Chart page's drill: the chord tones of a song's changes, or whole chords in any
+// shape, chord by chord in the order they are played, over and over at the player's own speed.
 // Charts and the choices made here stay on this computer.
 
 import { ai } from '../../../shared/ai';
-import { DrillEngine, shuffle, type QueueItem } from './drill';
+import { DrillEngine, itemName, shuffle, type NoteOutcome, type QueueItem } from './drill';
+import type { DetectorEvent } from './audio/types';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
 import { GRACE_MS, noteGoal, roundMs } from './fretboard.svelte';
 import { instrument } from './settings.svelte';
 import { queueAttempt, queueSegment } from './sync';
-import { CHORD_PARTS, chartSteps, inPlayedKey, refill, sections, trimmed, type Bar, type BarRange, type Chart, type ChartStep, type ChordPart } from '../../../shared/chart';
-import { summarizeRound, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
+import { CHORD_PARTS, chartSteps, chordTones, inPlayedKey, refill, sections, trimmed, type Bar, type BarRange, type Chart, type ChartStep, type ChordPart } from '../../../shared/chart';
+import { SRS } from '../../../shared/chordSrs';
+import { playable, waysToPlay } from '../../../shared/chordWays';
+import { summarizeRound, type HistoryNote, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import { readIReal, type ImportedChart } from '../../../shared/ireal';
-import { ROOTS, drillRoot } from '../../../shared/theory';
+import { INSTRUMENTS } from '../../../shared/instruments';
+import { ROOTS, drillRoot, interval, mod12, pitchClass } from '../../../shared/theory';
 import { isOpenEnded, roundLimit, type DrillConfig, type RoundChoice, type RoundLimit, type ToneOrder } from '../../../shared/types';
 
+/** What a chart asks of each chord: its tones one by one, or the chord itself. */
+export const CHART_ASKS = ['intervals', 'chords'] as const;
+export type ChartAsk = (typeof CHART_ASKS)[number];
+
 export interface ChartConfig extends RoundChoice {
+  ask: ChartAsk;
   /** The chart in use, by id. */
   chart: string | null;
   /** The playlist charts are picked from; null for all charts. */
@@ -29,7 +38,7 @@ export interface ChartConfig extends RoundChoice {
 
 /** How a written chord went in a session. */
 export interface ChordMark {
-  /** Mean time per right note; null when none was timed. */
+  /** Mean time per right note, or per chord when those are asked; null when none was timed. */
   ms: number | null;
   misses: number;
 }
@@ -46,7 +55,10 @@ export type ChartResult = RoundSummary & {
   title: string;
   /** The bars played: a section's name, or "5-8"; null for all of them. */
   part: string | null;
+  ask: ChartAsk;
   parts: ChordPart[];
+  /** Chords asked: each kind of chord played, with its time per note. */
+  kinds: HistoryNote[];
   /** By markKey. */
   marks: Record<string, ChordMark>;
 };
@@ -61,12 +73,12 @@ function load<T>(key: string, fallback: T): T {
 
 export const charts = $state({
   list: load<Chart[]>('nt.charts', []),
-  config: { chart: null, playlist: null, range: null, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
+  config: { ask: 'intervals', chart: null, playlist: null, range: null, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
   /** The chart being written or changed, kept while other pages are open. `saved`: it as last saved. */
   draft: null as { chart: Chart; saved: string } | null,
   phase: 'idle' as 'idle' | 'running' | 'done',
   limit: { goal: 'time', length: 1 } as RoundLimit,
-  /** Right notes that end the session; null when time or nothing does. */
+  /** Right notes (or chords, when those are asked) that end the session; null when time or nothing does. */
   goal: null as number | null,
   right: 0,
   msLeft: 60_000,
@@ -133,10 +145,17 @@ function useChart(id: string) {
   setChart({ chart: id, playlist: inIt ? playlist : null });
 }
 
-/** What the next session asks. */
+/** What the next session asks for. Chord shapes are the guitar's only. */
+export const chartAsk = (): ChartAsk => (instrument() === 'guitar' ? charts.config.ask : 'intervals');
+
+/** What the next session asks. A chord is one answer: its root stands for it. */
 export const steps = (): ChartStep[] => {
   const chart = currentChart();
-  return chart ? chartSteps(chart.bars, charts.config.parts, charts.config.range) : [];
+  if (!chart) return [];
+  if (chartAsk() === 'intervals') return chartSteps(chart.bars, charts.config.parts, charts.config.range);
+  return chartSteps(chart.bars, CHORD_PARTS, charts.config.range)
+    .filter((s) => playable(chart.bars[s.bar].chords[s.chord].quality))
+    .map((s) => ({ ...s, tones: ['1'] }));
 };
 
 /** Keep this list of charts. Returns what went wrong, if anything. */
@@ -243,12 +262,23 @@ export function saveDraft(): string | undefined {
 /** The session's chart and steps, fixed when it starts, and the next step to queue. */
 let chart: Chart | undefined;
 let playing: ChartStep[] = [];
+let ask: ChartAsk = 'intervals';
 let next = 0;
 let events: RoundEvent[] = [];
 /** Each written chord's right-note times and misses this session. */
 let tally = new Map<string, { times: number[]; misses: number }>();
 /** The chord a right note was for: the queue has moved on by the time it is counted. */
 let asked = '';
+/** Chords asked: the ones played, by name and by kind, and the current one with its wrong notes. */
+let history: HistoryNote[] = [];
+let kinds: HistoryNote[] = [];
+let current: QueueItem | undefined;
+let misses: number[] = [];
+
+function nextUp() {
+  current = session.engine.queue[0];
+  asked = markKey(current.chord!);
+}
 
 const drillFor = (): DrillConfig => ({
   roots: ROOTS.filter((r) => playing.some((s) => drillRoot(chart!.bars[s.bar].chords[s.chord].root) === r)),
@@ -260,6 +290,7 @@ function drawItem(): Omit<QueueItem, 'id'> | null {
   const step = playing[next++ % playing.length];
   if (!step) return null;
   const { root, quality, bass } = chart!.bars[step.bar].chords[step.chord];
+  if (ask === 'chords') return { root, tones: step.tones, chord: { quality, bass, bar: step.bar, index: step.chord }, ways: waysToPlay({ root, quality }, INSTRUMENTS.guitar.tuning) };
   const tones = [...step.tones];
   if (charts.config.order === 'descending') tones.reverse();
   else if (charts.config.order === 'random') shuffle(tones, Math.random);
@@ -273,6 +304,7 @@ export const session = new DrillSession(
       mode: 'charts',
       instrument: instrument(),
       drawItem,
+      help: { wrong: SRS.failWrong, ms: SRS.showMs },
       // Any octave. A chart can name roots the drills don't (Cb): saved under the one they do.
       judge: (midi, { root, pc }) => {
         asked = markKey(session.engine.queue[0].chord!);
@@ -291,7 +323,15 @@ export const session = new DrillSession(
       }
       return true;
     },
+    // A note of the chord that no shape has together with the ones before it.
+    wrongNote: (midi, { root }): string | undefined => {
+      const { chord, ways, voicing } = session.engine.queue[0];
+      if (!ways) return;
+      if (voicing!.notes.some((n) => n.midi === midi && session.engine.picks.some(([string]) => string === n.string))) return ai('repeat');
+      return chordTones(chord!.quality)!.some((x) => mod12(pitchClass(root) + interval(x.interval).semitones) === mod12(midi)) ? ai('no such shape') : undefined;
+    },
     onOutcome: (out, ev) => {
+      if (ask === 'chords') return onChord(out, ev);
       const t = session.engine.activeMs(ev.pluckMs);
       const mark = tally.get(asked) ?? { times: [], misses: 0 };
       tally.set(asked, mark);
@@ -309,6 +349,34 @@ export const session = new DrillSession(
   },
 );
 
+function onChord(out: NoteOutcome, ev: DetectorEvent) {
+  const t = session.engine.activeMs(ev.pluckMs);
+  const mark = tally.get(asked) ?? { times: [], misses: 0 };
+  tally.set(asked, mark);
+  if (out.kind === 'wrong') {
+    mark.misses++;
+    misses.push(out.midi);
+    events.push({ t, name: out.target.root, midi: out.midi, ok: false, outside: false });
+    return;
+  }
+  if (out.kind === 'lead' || out.kind === 'ignored') return;
+  const notes = out.kind === 'strum' ? out.notes : out.note ? [out.note] : [];
+  for (const { midi, ms, interrupted, spelled } of notes) events.push({ t, name: spelled, midi, ok: true, ms, interrupted });
+  if (out.kind === 'part') return;
+  const { responseMs, interrupted, picks } = out.attempt;
+  const entry = { done: true, interrupted, misses: misses.map((midi) => ({ midi, outside: false })) };
+  history.push({ ...entry, name: itemName(current!), ms: responseMs });
+  kinds.push({ ...entry, name: kindName(current!.chord!.quality), ms: responseMs / picks!.length });
+  if (!interrupted) mark.times.push(responseMs);
+  misses = [];
+  charts.right++;
+  nextUp();
+  if (charts.goal != null && charts.right >= charts.goal) endRound(false);
+}
+
+/** A kind of chord on its own: a plain major one has no name without its root. */
+const kindName = (quality: string) => quality || 'maj';
+
 /** Start a session, from the top of the chart, or resume one cut short by lost audio. */
 export function startOrResume() {
   if (charts.phase === 'running') {
@@ -319,8 +387,12 @@ export function startOrResume() {
   if (!todo.length) return;
   chart = $state.snapshot(currentChart()) as Chart;
   playing = todo;
+  ask = chartAsk();
   next = 0;
   events = [];
+  history = [];
+  kinds = [];
+  misses = [];
   tally = new Map();
   charts.limit = roundLimit(charts.config);
   charts.goal = charts.limit.goal === 'loops' ? charts.limit.length * todo.reduce((n, s) => n + s.tones.length, 0) : noteGoal(charts.limit);
@@ -330,6 +402,7 @@ export function startOrResume() {
   session.engine.setConfig(drillFor(), performance.now());
   session.resetSession();
   session.start();
+  nextUp();
   charts.phase = 'running';
   charts.msLeft = roundMs(charts.limit) ?? 0;
   charts.msPlayed = 0;
@@ -343,14 +416,18 @@ export function endSession() {
 function endRound(early: boolean) {
   if (charts.phase !== 'running') return;
   session.suspend();
-  if (charts.right === 0) return toIdle(); // no right notes: no results
+  if (charts.right === 0) return toIdle(); // nothing right: no results
   const limit = roundMs(charts.limit);
   const played = session.engine.activeMs(performance.now());
+  if (misses.length) history.push({ name: itemName(current!), done: false, misses: misses.map((midi) => ({ midi, outside: false })) });
   charts.phase = 'done';
   charts.msLeft = 0;
   charts.msPlayed = limit == null ? played : Math.min(played, limit);
   charts.summary = {
     ...summarizeRound(events, charts.msPlayed),
+    ...(ask === 'chords' && { history }),
+    ask,
+    kinds,
     limit: charts.limit,
     early: early || isOpenEnded(charts.limit),
     activeMs: charts.msPlayed,

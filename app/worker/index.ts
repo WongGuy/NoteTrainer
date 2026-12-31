@@ -313,7 +313,8 @@ function validAttempt(a: AttemptRecord): boolean {
     isDrillMode(a.mode) &&
     // Added later: older clients leave it out.
     (a.midi === undefined || isMidi(a.midi)) &&
-    // Fretboard and interval answers say where they were played; chart answers don't.
+    // Fretboard and interval answers say where they were played; chart answers only when they are chords.
+    // Those have the root's place as the chart's chord has it, which can be another string than the shape's own (an Am7 is a C6).
     (a.mode === 'fretboard'
       ? isSquare(a.string, a.fret, tuning) &&
         // Added later: the box the note was played in, which holds the square played.
@@ -323,11 +324,11 @@ function validAttempt(a: AttemptRecord): boolean {
           isSquare(a.rootString, a.rootFret, tuning) &&
           validPlace(a.root, a.interval, { string: a.rootString!, fret: a.rootFret! }, { string: a.string!, fret: a.fret! }, tuning) &&
           a.box === undefined
-        : a.mode === 'chord-shapes'
+        : a.mode === 'chord-shapes' || (a.mode === 'charts' && a.shape !== undefined)
           ? validChord(a, tuning) && a.box === undefined
-          : a.string === undefined && a.fret === undefined && a.box === undefined) &&
+          : a.string === undefined && a.fret === undefined && a.box === undefined && a.shown === undefined && a.picks === undefined) &&
     (isIntervalsMode(a.mode) || (a.rootString === undefined && a.rootFret === undefined)) &&
-    (a.mode === 'chord-shapes' || (a.shape === undefined && a.shown === undefined && a.picks === undefined))
+    (a.mode === 'chord-shapes' || a.mode === 'charts' || (a.shape === undefined && a.shown === undefined && a.picks === undefined))
   );
 }
 
@@ -338,8 +339,8 @@ function validChord(a: AttemptRecord, tuning: readonly number[]): boolean {
     !!shape &&
     instrumentOf(a) === 'guitar' &&
     isSquare(a.string, a.fret, tuning) &&
-    a.string === shape.rootString &&
-    mod12(pitchAt(a.string, a.fret!, tuning)) === a.targetPc &&
+    (a.mode === 'charts' || a.string === shape.rootString) &&
+    mod12(pitchAt(a.string!, a.fret!, tuning)) === a.targetPc &&
     a.interval === '1' &&
     typeof a.shown === 'boolean' &&
     Array.isArray(a.picks) &&

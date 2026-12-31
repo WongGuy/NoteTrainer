@@ -26,6 +26,7 @@ pub mod wav;
 
 pub use detector::{Detector, Event, EventKind, ScopePoint, MAX_EVENTS, SCOPE_LEN};
 pub use params::Params;
+pub use ringing::Chords;
 
 /// Lowest `min_freq_hz` the detector supports. Buffers are sized for this up
 /// front, so changing settings never allocates. 25 Hz leaves room for a 5-string bass.

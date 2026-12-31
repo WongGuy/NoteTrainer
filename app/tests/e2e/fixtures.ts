@@ -156,3 +156,36 @@ export async function savedAnswers(page: Page, mode: AnswerMode) {
   expect(res.ok()).toBe(true);
   return readAnswers(await res.json(), mode, 'guitar');
 }
+
+/**
+ * A guitar whose strings ring on under each other. About 1 in 100 of its notes goes
+ * unheard (crates/dsp/tests/ringing.rs), and is then picked again.
+ */
+export async function ringing() {
+  const ws = new WebSocket(`ws://127.0.0.1:${HELPER_PORT}`);
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('helper not reachable'));
+  });
+  return {
+    async pluck({ midi, string }: { midi: number; string: number }, heard: Heard) {
+      const play = async () => {
+        ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
+        await new Promise((r) => setTimeout(r, 450));
+      };
+      await untilHeard(`MIDI ${midi}`, play, heard);
+    },
+    /** Every string of a chord in one stroke. */
+    async strum(notes: { midi: number; string: number }[], heard: Heard) {
+      const play = async () => {
+        for (const { midi, string } of notes) {
+          ws.send(JSON.stringify({ type: 'fake_pluck', midi, amp: 0.3, voice: string }));
+          await new Promise((r) => setTimeout(r, 8));
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      };
+      await untilHeard('strum', play, heard);
+    },
+    close: () => ws.close(),
+  };
+}

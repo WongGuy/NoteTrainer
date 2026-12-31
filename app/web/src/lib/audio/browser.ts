@@ -6,6 +6,7 @@ import { capAudio, capAudioStart, capturing } from '../debug/capture';
 import {
   FrameClock,
   decodeEvents,
+  type AskedWays,
   type AudioInput,
   type DetectorEvent,
   type InputInfo,
@@ -59,7 +60,7 @@ export class BrowserInput implements AudioInput {
     private channel: number,
   ) {}
 
-  async start(params: DetectorParams): Promise<InputInfo> {
+  async start(params: DetectorParams, ways: AskedWays): Promise<InputInfo> {
     const dsp = await loadDsp();
     // Every browser "improvement" adds delay or changes the sound: turn them all off.
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -89,7 +90,7 @@ export class BrowserInput implements AudioInput {
       channelCount: 2,
       channelCountMode: 'explicit',
       channelInterpretation: 'discrete',
-      processorOptions: { wasm: dsp.bytes.slice(0), params: toArray(params), channel: this.channel, capture: capturing },
+      processorOptions: { wasm: dsp.bytes.slice(0), params: toArray(params), ways, channel: this.channel, capture: capturing },
     });
     this.node = node;
     const track = this.stream.getAudioTracks()[0];
@@ -132,8 +133,8 @@ export class BrowserInput implements AudioInput {
     return this.info;
   }
 
-  setParams(params: DetectorParams) {
-    this.node?.port.postMessage({ type: 'params', params: toArray(params) });
+  setParams(params: DetectorParams, ways: AskedWays) {
+    this.node?.port.postMessage({ type: 'params', params: toArray(params), ways });
   }
 
   startRecording(onAudio: (samples: Float32Array, first: number) => void) {

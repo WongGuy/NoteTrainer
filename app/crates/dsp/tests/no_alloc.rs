@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nt_dsp::synth::GuitarSynth;
-use nt_dsp::{Detector, Params};
+use nt_dsp::{Chords, Detector, Params};
 
 struct Counting;
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
@@ -55,6 +55,11 @@ fn process_does_not_allocate() {
             if b == 1200 {
                 // Strums, too: every string at once, with a chord to compare them with.
                 det.set_params(Params { ringing: 1.0, chord1: 43.0, chord2: 47.0, chord3: 50.0, chord4: 55.0, ..Params::default() });
+            }
+            if b == 3600 {
+                // And with many chords it may be.
+                let ways: [[u8; 4]; 12] = std::array::from_fn(|i| [43, 47, 50, 55].map(|m| m + i as u8));
+                det.set_chords(&Chords::new(1, ways.iter().map(|w| w.as_slice())));
             }
             if b > 1200 && b % 160 == 0 {
                 (0..6).for_each(|v| synth.pluck(v, 98.0 * (1.0 + v as f32 / 4.0), 0.2));

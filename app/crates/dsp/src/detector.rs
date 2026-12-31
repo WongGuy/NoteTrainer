@@ -40,7 +40,7 @@
 //! reads the picks.
 
 use crate::params::Params;
-use crate::ringing::{Heard, Ringing};
+use crate::ringing::{Chords, Heard, Ringing};
 use crate::{hz_to_midi, midi_to_hz, MIN_FREQ_FLOOR_HZ};
 
 /// Most events a single `process` call can report. Extra events are dropped.
@@ -83,7 +83,8 @@ pub enum EventKind {
     /// A pick that gave the same note as the previous pick within `repeat_ms`, or the
     /// note already sounding without getting louder: not a new note.
     Repeat = 5,
-    /// `ringing` only: the chord asked for, strummed.
+    /// `ringing` only: the chord asked for, strummed. With several ways to play it (`set_chords`),
+    /// `freq_hz` is the list's id and `midi` the place in it of the one played.
     Chord = 6,
     /// `ringing` only: that chord strummed with one note wrong, which is `midi`.
     WrongChord = 7,
@@ -387,6 +388,12 @@ impl Detector {
         det.aa[1].set(sample_rate, aa_fc, 1.3066, false);
         det.set_params(params);
         det
+    }
+
+    /// `ringing` only: every way to play the chord asked for, any of which a strum may be.
+    /// With none, a strum is compared with the settings' chord. Never allocates.
+    pub fn set_chords(&mut self, chords: &Chords) {
+        self.strings.set_ways(chords);
     }
 
     /// Apply new settings. Never allocates, so it may be called from the audio thread.
@@ -717,6 +724,7 @@ impl Detector {
             Heard::Note { midi, clarity } => (EventKind::Note, midi, clarity),
             Heard::Again { midi, clarity } => (EventKind::Repeat, midi, clarity),
             Heard::Chord => (EventKind::Chord, 0, 1.0),
+            Heard::Way { index } => (EventKind::Chord, index as i32, 1.0),
             Heard::WrongChord { midi } => (EventKind::WrongChord, midi, 1.0),
             Heard::Unsure => (EventKind::Unpitched, 0, 0.0),
         };
@@ -728,7 +736,9 @@ impl Detector {
             ..Event::default()
         };
         self.push(event);
-        let freq_hz = if midi > 0 { midi_to_hz(midi as f32, self.params.a4_hz) } else { 0.0 };
+        let freq_hz = if kind == EventKind::Chord {
+            self.strings.ways_id() as f32
+        } else if midi > 0 { midi_to_hz(midi as f32, self.params.a4_hz) } else { 0.0 };
         self.push(Event { kind, freq_hz, midi: midi as f32, clarity, ..event });
     }
 

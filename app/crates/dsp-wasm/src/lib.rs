@@ -11,14 +11,18 @@
 //!    `nt_events_ptr()`, each `EVENT_STRIDE` f64 values:
 //!    `[kind, onset_frame, emit_frame, freq_hz, midi, clarity, level_db]`.
 //! 4. After editing the params buffer, call `nt_apply_params()`.
-//! 5. Scope trace: `nt_scope_count()` points so far; point `i` is the 3 x 4 bytes
+//! 5. For a chord that may be played in many ways: write up to `nt_chords_capacity()` of
+//!    them at `nt_chords_ptr()`, 6 MIDI notes each (0 = none), and call `nt_set_chords(id, n)`.
+//!    A strum is then reported with `freq_hz` = that id and `midi` = which of them it was.
+//! 6. Scope trace: `nt_scope_count()` points so far; point `i` is the 3 x 4 bytes
 //!    `[f32 level_db, f32 onset_db, u32 flags]` at index `i % nt_scope_len()` of
 //!    `nt_scope_ptr()`, while `i >= count - len`. Each covers `nt_scope_hop_frames()` frames.
 //!
 //! All memory is allocated in `nt_init`, never during `nt_process`.
 
 use core::cell::UnsafeCell;
-use nt_dsp::{Detector, Params, ScopePoint, MAX_EVENTS, SCOPE_LEN};
+use nt_dsp::ringing::{CHORDS_MAX, CHORD_MAX};
+use nt_dsp::{Chords, Detector, Params, ScopePoint, MAX_EVENTS, SCOPE_LEN};
 
 pub const INPUT_CAPACITY: usize = 4096;
 pub const EVENT_STRIDE: usize = 7;
@@ -27,6 +31,7 @@ struct State {
     detector: Option<Detector>,
     input: [f32; INPUT_CAPACITY],
     params: [f32; Params::COUNT],
+    chords: [u8; CHORDS_MAX * CHORD_MAX],
     events: [f64; MAX_EVENTS * EVENT_STRIDE],
 }
 
@@ -38,6 +43,7 @@ static STATE: Global = Global(UnsafeCell::new(State {
     detector: None,
     input: [0.0; INPUT_CAPACITY],
     params: [0.0; Params::COUNT],
+    chords: [0; CHORDS_MAX * CHORD_MAX],
     events: [0.0; MAX_EVENTS * EVENT_STRIDE],
 }));
 
@@ -76,6 +82,25 @@ pub extern "C" fn nt_apply_params() {
     let p = Params::from_array(&s.params);
     if let Some(d) = s.detector.as_mut() {
         d.set_params(p);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nt_chords_ptr() -> *mut u8 {
+    st().chords.as_mut_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn nt_chords_capacity() -> u32 {
+    CHORDS_MAX as u32
+}
+
+#[no_mangle]
+pub extern "C" fn nt_set_chords(id: u32, n: u32) {
+    let s = st();
+    let chords = Chords::from_rows(id, &s.chords[..(n as usize).min(CHORDS_MAX) * CHORD_MAX]);
+    if let Some(d) = s.detector.as_mut() {
+        d.set_chords(&chords);
     }
 }
 

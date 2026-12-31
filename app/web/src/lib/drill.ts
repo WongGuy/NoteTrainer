@@ -5,9 +5,11 @@
 // `pluckMs` is when the string was picked (mapped from the audio clock), not when
 // detection finished, so detection and driver delay never inflate response times.
 
-import { INTERVAL_NAMES, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
+import { INTERVAL_NAMES, drillRoot, mod12, pitchClass, spellInterval, targetPc } from '../../../shared/theory';
 import type { Cell } from '../../../shared/fretboard';
-import type { Voicing } from '../../../shared/chordShapes';
+import { chordText } from '../../../shared/chart';
+import { chordName, type Voicing } from '../../../shared/chordShapes';
+import { nearest, type Ways } from '../../../shared/chordWays';
 import type { InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_SYNCED,
@@ -30,6 +32,11 @@ export const RESUME_PICK_MS = 50;
  * counted against the player.
  */
 const PHANTOM_BELOW = 2;
+/**
+ * A chord can be done with fewer notes than the player means to play of it: a shell
+ * inside a larger shape. Notes that go on with it this soon after are still of that one.
+ */
+const REST_MS = 1500;
 
 export type Rng = () => number;
 
@@ -46,9 +53,14 @@ export interface QueueItem {
   chord?: { quality: string; bass?: string; bar: number; index: number };
   /** Chords drill: the notes to play, once each in any order. They are one answer. */
   voicing?: Voicing;
+  /** Chart drill, chords: every way to play it, any of which will do. `voicing` is then the likeliest so far, once it is the chord to play. */
+  ways?: Ways;
   /** Chords drill: a shape never played before. */
   fresh?: boolean;
 }
+
+/** A chord as it is asked: as the chart writes it, or by its shape. */
+export const itemName = ({ root, chord, voicing }: QueueItem): string => (chord ? chordText({ root, ...chord }) : voicing ? chordName(voicing) : root);
 
 export interface Target {
   root: string;
@@ -238,7 +250,7 @@ export class DrillEngine {
   toneIdx = 0;
   /** The current target's lead note has been played, so its answer is due. */
   leadPlayed = false;
-  /** The current chord's notes so far, in the order played: the string, and ms since the chord came up. */
+  /** The current chord's notes so far, in the order played: the string, and ms since the chord came up. With many ways to play it, the strings of the likeliest. */
   picks: [string: number, ms: number][] = [];
   /** The current chord had to be shown. */
   shown = false;
@@ -261,6 +273,15 @@ export class DrillEngine {
   private interrupted = false;
   private autoPaused = false;
   private wrong: number[] = [];
+  /** A chord with many ways: its right notes so far (MIDI, and ms since it came up), and the notes since the last of them that fit no way with the others. */
+  private heard: [midi: number, ms: number][] = [];
+  private astray: [midi: number, ms: number][] = [];
+  /** Notes that went on with the chord before. They may have been this one's after all. */
+  private loose: number[] = [];
+  /** The chord before, while more of it may come. */
+  private rest: { ways: Ways; midis: number[]; until: number } | null = null;
+  /** The last chord played, which the next is suggested near to. */
+  lastWay: Voicing | null = null;
   /** When the wait for a chord's next note began, the unpaused wait before that, and whether a pause cut into it. */
   private waitSince = 0;
   private waited = 0;
@@ -334,6 +355,8 @@ export class DrillEngine {
     this.queue = [];
     this.fillQueue();
     this.toneIdx = 0;
+    this.lastWay = null;
+    this.rest = null;
     this.newSegment();
     this.resetAttempt(nowMs);
   }
@@ -382,7 +405,20 @@ export class DrillEngine {
     this.leadPlayed = false;
     this.picks = [];
     this.shown = false;
+    this.heard = [];
+    this.astray = [];
+    this.loose = [];
+    this.guess();
     this.waitFrom(nowMs, this.interrupted);
+  }
+
+  /** The way the current chord is likeliest being played, of `from` (or of all with its notes so far), and its notes so far on that one's strings. */
+  private guess(from?: Voicing[]) {
+    const item = this.queue[0];
+    if (!item?.ways) return;
+    const v = (item.voicing = nearest(from ?? item.ways.with(this.heard.map(([m]) => m)), this.lastWay));
+    const on = (midi: number) => v.notes.find((n) => n.midi === midi);
+    this.picks = [...this.loose.map((m): [number, number] => [m, 0]), ...this.heard].flatMap(([m, ms]) => (on(m) ? [[on(m)!.string, ms] as [number, number]] : []));
   }
 
   private waitFrom(ms: number, cut = false) {
@@ -456,7 +492,8 @@ export class DrillEngine {
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
     const target = this.current;
     const played = Math.round(midi);
-    const { voicing } = this.queue[0];
+    const { voicing, ways } = this.queue[0];
+    if (ways) return this.onAnyWay(ways, target, played, pluckMs);
     if (voicing) return this.onChordNote(voicing, target, played, pluckMs);
     const lead = this.leadPlayed ? undefined : this.opts.lead?.(target);
     if (lead !== undefined) {
@@ -494,6 +531,59 @@ export class DrillEngine {
     return { kind: 'correct', spelled, note, attempt: this.answered(target, played, pluckMs, { ...square, shape: shape.id, shown: this.shown, picks: this.picks }) };
   }
 
+  /**
+   * A note played toward a chord that may be played in many ways: right while some way
+   * has every note so far. Two in a row that don't fit those, but do fit each other, are
+   * the player starting over with another shape.
+   */
+  private onAnyWay(ways: Ways, target: Target, played: number, pluckMs: number): NoteOutcome {
+    const midis = this.heard.map(([m]) => m);
+    const { rest } = this;
+    if (rest && !this.heard.length && !this.wrong.length && pluckMs < rest.until && !rest.midis.includes(played) && rest.ways.with([...rest.midis, played]).length) {
+      rest.midis.push(played);
+      rest.until = pluckMs + REST_MS;
+      this.loose.push(played);
+      this.becameCurrentMs = pluckMs;
+      this.waitFrom(pluckMs);
+      return { kind: 'ignored' };
+    }
+    if (played < Math.min(...ways.with(midis).flatMap((v) => v.notes.map((n) => n.midi))) - PHANTOM_BELOW) return { kind: 'ignored' };
+    const note: [number, number] = [played, Math.round(Math.max(0, pluckMs - this.becameCurrentMs))];
+    if (!midis.includes(played) && ways.with([...midis, played]).length) this.heard.push(note);
+    else {
+      this.astray.push(note);
+      const again = this.astray.map(([m]) => m);
+      if (again.length < 2 || new Set(again).size < again.length || !ways.with(again).length) return this.wrongInChord(target, played);
+      this.heard = this.astray;
+      this.loose = [];
+    }
+    this.astray = [];
+    this.rest = null;
+    const now = this.heard.map(([m]) => m);
+    const left = ways.with(now);
+    const whole = left.filter((v) => v.notes.every((n) => now.includes(n.midi) || this.loose.includes(n.midi)));
+    this.guess(whole.length ? whole : left);
+    const { voicing } = this.queue[0];
+    const { label } = voicing!.notes.find((n) => n.midi === played)!;
+    const spelled = spellInterval(target.root, label);
+    const heard: ChordNote = { spelled, midi: played, ms: Math.max(0, pluckMs - this.waitSince), interrupted: this.waitCut };
+    this.session.correct++;
+    this.waitFrom(pluckMs);
+    if (!whole.length) return { kind: 'part', note: heard };
+    const attempt = this.anyWayDone(ways, voicing!, target, played, pluckMs, this.picks);
+    return { kind: 'correct', spelled, note: heard, attempt };
+  }
+
+  private anyWayDone(ways: Ways, voicing: Voicing, target: Target, played: number, pluckMs: number, picks: [string: number, ms: number][]): AttemptRecord {
+    this.lastWay = voicing;
+    const { shape, rootFret, root, notes } = voicing;
+    // A chart can name roots the drills don't (Cb): saved under the one they do.
+    const saved = { root: drillRoot(root), string: shape.rootString, fret: rootFret, shape: shape.id, shown: this.shown, picks };
+    const attempt = this.answered(target, played, pluckMs, saved);
+    this.rest = { ways, midis: notes.map((n) => n.midi), until: pluckMs + REST_MS };
+    return attempt;
+  }
+
   private wrongInChord(target: Target, played: number): NoteOutcome {
     this.wrong.push(played);
     this.session.wrong++;
@@ -501,8 +591,20 @@ export class DrillEngine {
     return { kind: 'wrong', midi: played, target };
   }
 
-  /** The chord was strummed: right, or with `wrong` (a MIDI note) in it. */
-  onStrum(wrong: number | null, pluckMs: number, nowMs: number): NoteOutcome {
+  /** The chord was strummed: right, or with `wrong` (a MIDI note) in it. `played`: where any way to play it will do, the notes of the one that was. */
+  onStrum(wrong: number | null, pluckMs: number, nowMs: number, played?: readonly number[]): NoteOutcome {
+    const { ways } = this.queue[0];
+    if (ways && !this.paused && pluckMs >= this.ignoreBeforeMs) {
+      // The other strings of the chord before, or a chord that was already counted.
+      if (wrong !== null && this.rest && !this.heard.length && pluckMs < this.rest.until - REST_MS / 2) return { kind: 'ignored' };
+      if (wrong === null) {
+        const same = played ? ways.exactly(played) : [];
+        if (!same.length) return { kind: 'ignored' };
+        this.heard = this.heard.filter(([m]) => played!.includes(m));
+        this.loose = [];
+        this.guess(same);
+      }
+    }
     const { voicing } = this.queue[0];
     if (this.paused || pluckMs < this.ignoreBeforeMs || !voicing) return { kind: 'ignored' };
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
@@ -516,7 +618,9 @@ export class DrillEngine {
     this.session.correct += left.length;
     const at = Math.round(Math.max(0, pluckMs - this.becameCurrentMs));
     const picks = [...this.picks, ...left.map((n): [number, number] => [n.string, at])];
-    const attempt = this.answered(target, left[0].midi, pluckMs, { string: shape.rootString, fret: rootFret, shape: shape.id, shown: this.shown, picks });
+    const attempt = ways
+      ? this.anyWayDone(ways, voicing, target, voicing.notes[0].midi, pluckMs, picks)
+      : this.answered(target, left[0].midi, pluckMs, { string: shape.rootString, fret: rootFret, shape: shape.id, shown: this.shown, picks });
     return { kind: 'strum', voicing, attempt, notes };
   }
 

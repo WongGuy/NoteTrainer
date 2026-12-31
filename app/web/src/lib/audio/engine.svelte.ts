@@ -3,7 +3,7 @@
 import { BrowserInput } from './browser';
 import { HelperInput } from './helper';
 import { loadDsp, type DetectorParams } from './params';
-import type { AudioInput, DetectorEvent, InputInfo } from './types';
+import type { AskedWays, AudioInput, DetectorEvent, InputInfo } from './types';
 import { addScopeChunk, addScopeEvent, resetScope } from './scope';
 import { currentInput, inputKey, instrument, local, synced, type InputSelection } from '../settings.svelte';
 import { INSTRUMENTS, type InstrumentId } from '../../../../shared/instruments';
@@ -53,6 +53,9 @@ let calibrator: { onEvent: (e: DetectorEvent) => void; params: Partial<DetectorP
 let ringing = false;
 /** The chord it asks for, as MIDI notes: a strum is compared with it. */
 let chord: readonly number[] = [];
+/** Or every way to play it, where any will do. The list before is kept too: a strum may have been heard by that one still. */
+let ways: AskedWays = { id: 0, list: [] };
+let waysBefore = ways;
 /** For a helper from before it could listen that way: a picked note still reads as one through strings ringing under it with the pitch reading no stricter than this. */
 const RINGING_YIN = 0.15;
 
@@ -60,6 +63,9 @@ function ringingParams(own: DetectorParams): Partial<DetectorParams> {
   const [chord1 = 0, chord2 = 0, chord3 = 0, chord4 = 0, chord5 = 0, chord6 = 0] = chord;
   return { ringing: 1, chord1, chord2, chord3, chord4, chord5, chord6, yinThreshold: Math.max(own.yinThreshold, RINGING_YIN) };
 }
+
+/** What a strum is compared with now. */
+const waysNow = (): AskedWays => (ringing && !audio.tunerMode && !calibrator ? ways : { id: 0, list: [] });
 
 /** The drills can hear what is played: audio is running, and neither the tuner nor calibration is open. */
 export const drillsHear = () => audio.status === 'running' && !audio.tunerMode && !audio.calibrating;
@@ -120,6 +126,7 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
   input.onScope = addScopeChunk;
   input.onEvent = (e) => {
     addScopeEvent(e);
+    if (e.kind === 'chord' && e.freqHz) e.notes = [ways, waysBefore].find((w) => w.id === e.freqHz)?.list[e.midi];
     if (e.kind !== 'pitch') capLog('det', { ...e });
     if (e.kind === 'note') {
       audio.lastNote = e;
@@ -145,7 +152,7 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
   };
   try {
     const params = await effectiveParams(sel);
-    const info = await input.start(params);
+    const info = await input.start(params, waysNow());
     capLog('input-start', { sel, info, params });
     if (current !== input) return input.stop();
     audio.gateDb = params.gateDb;
@@ -194,8 +201,9 @@ export function releaseAudio() {
 export async function applyParams() {
   if (current) {
     const params = await effectiveParams();
-    capLog('params', { params });
-    current.setParams(params);
+    const asked = waysNow();
+    capLog('params', { params, ways: asked });
+    current.setParams(params, asked);
     audio.gateDb = params.gateDb;
   }
 }
@@ -210,6 +218,14 @@ export async function setRinging(on: boolean) {
 export async function askChord(notes: readonly number[]) {
   if (notes.join() === chord.join()) return;
   chord = notes;
+  if (ringing) await applyParams();
+}
+
+/** While ringing: every way to play the chord asked for, any of which a strum may be. None: nothing is asked. */
+export async function askWays(list: AskedWays['list']) {
+  if (!list.length && !ways.list.length) return;
+  waysBefore = ways;
+  ways = { id: (ways.id % 9999) + 1, list };
   if (ringing) await applyParams();
 }
 

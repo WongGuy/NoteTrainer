@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use nt_dsp::{Event, Params, ScopePoint};
+use nt_dsp::{Chords, Event, Params, ScopePoint};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::capture::{Capture, Shared, StreamSpec};
@@ -20,6 +20,7 @@ pub struct OpenReq {
     pub channel: usize,
     pub buffer_size: Option<u32>,
     pub params: Params,
+    pub chords: Chords,
 }
 
 /// Builds the callback state once the device format is known.
@@ -65,7 +66,7 @@ pub trait Backend {
 pub enum Cmd {
     List { reply: oneshot::Sender<Result<(bool, Vec<DeviceInfo>), HelperError>> },
     Open { client: u64, req: OpenReq, out: UnboundedSender<Out>, reply: oneshot::Sender<Result<Opened, HelperError>> },
-    Params { client: u64, params: Params },
+    Params { client: u64, params: Params, chords: Chords },
     Close { client: u64 },
     FakePluck { midi: f32, amp: f32, voice: usize },
     StreamFailed { gen: u64, message: String },
@@ -76,7 +77,7 @@ struct Active {
     client: u64,
     gen: u64,
     stream: Box<dyn ActiveStream>,
-    params: rtrb::Producer<Params>,
+    params: rtrb::Producer<(Params, Chords)>,
     pump: Option<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     out: UnboundedSender<Out>,
@@ -139,9 +140,9 @@ pub fn run(mut backend: Box<dyn Backend>, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
                     opened
                 }));
             }
-            Cmd::Params { client, params } => {
+            Cmd::Params { client, params, chords } => {
                 if let Some(a) = active.as_mut().filter(|a| a.client == client) {
-                    let _ = a.params.push(params);
+                    let _ = a.params.push((params, chords));
                 }
             }
             Cmd::Close { client } => {
@@ -190,7 +191,7 @@ fn open(
 ) -> Result<(Active, Opened), HelperError> {
     let shared = Shared::new();
     let stop = Arc::new(AtomicBool::new(false));
-    let (params_tx, params_rx) = rtrb::RingBuffer::<Params>::new(16);
+    let (params_tx, params_rx) = rtrb::RingBuffer::<(Params, Chords)>::new(16);
     let (events_tx, events_rx) = rtrb::RingBuffer::<Event>::new(512);
     let (scope_tx, scope_rx) = rtrb::RingBuffer::<(u64, ScopePoint)>::new(1024);
 
@@ -202,7 +203,7 @@ fn open(
             .map_err(|e| HelperError::new("failed", e.to_string()))?
     };
     let waker = pump.thread().clone();
-    let params = req.params.sanitized();
+    let params = (req.params.sanitized(), req.chords);
     let make: MakeCapture = {
         let shared = shared.clone();
         Box::new(move |spec| Capture::new(spec, params, params_rx, events_tx, scope_tx, shared, waker))

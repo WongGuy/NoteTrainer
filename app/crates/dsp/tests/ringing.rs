@@ -2,7 +2,7 @@
 //! the guitar it was developed on, and each chord rings on into the next.
 
 use nt_dsp::synth::{GuitarSynth, Rng};
-use nt_dsp::{midi_to_hz, Detector, Event, EventKind, Params};
+use nt_dsp::{midi_to_hz, Chords, Detector, Event, EventKind, Params};
 
 /// Chords as the drill asks for them, low to high; one string each from the low E up, 0 = not played.
 const CHORDS: [[i32; 6]; 8] = [
@@ -125,6 +125,40 @@ fn strummed() {
     }
     println!("{right} of {n} strums right, {told_wrong} told wrong; {passed} of {} near misses passed", n * 3);
     assert!(right * 100 >= n * 80 && told_wrong * 100 <= n * 5 && passed * 100 <= n * 3 * 5);
+}
+
+/// A chart's chord, which any way to play it will do for: here one shape, every three frets.
+#[test]
+fn strummed_any_way() {
+    let (mut right, mut told_wrong, mut passed, mut n) = (0, 0, 0, 0);
+    for seed in 1..=4 {
+        for near in [0, -1, 1, 2] {
+            let mut g = Guitar::new(48_000.0, seed);
+            for (c, chord) in CHORDS.iter().enumerate() {
+                let strings: Vec<usize> = (0..6).filter(|s| chord[*s] > 0).collect();
+                let mut asked = *chord;
+                asked[strings[(c + seed as usize) % strings.len()]] += near;
+                let ways: Vec<Vec<u8>> = (-5..=5).map(|up| asked.iter().filter(|m| **m > 0).map(|m| (m + up * 3) as u8).collect()).collect();
+                g.det.set_chords(&Chords::new(c as u32 + 1, ways.iter().map(|w| w.as_slice())));
+                for &s in &strings {
+                    g.pick(s, chord[s]);
+                    g.wait(0.008);
+                }
+                g.wait(0.9);
+                let heard: Vec<Event> = g.heard.drain(..).collect();
+                let way = heard.iter().find(|e| e.kind == EventKind::Chord);
+                if near == 0 {
+                    n += 1;
+                    right += way.is_some_and(|e| e.midi == 5.0 && e.freq_hz == c as f32 + 1.0) as usize;
+                    told_wrong += heard.iter().any(|e| e.kind == EventKind::WrongChord) as usize;
+                } else {
+                    passed += way.is_some() as usize;
+                }
+            }
+        }
+    }
+    println!("{right} of {n} strums right, {told_wrong} told wrong; {passed} of {} near misses passed", n * 3);
+    assert!(right * 100 >= n * 70 && told_wrong * 100 <= n * 5 && passed * 100 <= n * 3 * 5);
 }
 
 #[test]

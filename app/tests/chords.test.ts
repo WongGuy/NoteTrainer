@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, chordName, chordShape, drawVoicing, packShapes, type ChordShape } from '../shared/chordShapes';
+import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, packShapes, type ChordShape } from '../shared/chordShapes';
 import { ChordDeck, ChordQueue, SRS, chordDecks, chordStats, chordTry, type ChordTry } from '../shared/chordSrs';
 import { FRET_COUNT, STANDARD_TUNING, cellKey } from '../shared/fretboard';
 import { ROOT_FRETS } from '../shared/intervals';
@@ -20,8 +20,8 @@ const FRETS = { by: 'fret', frets: ROOT_FRETS } as const;
 const at = (s: ChordShape, fret: number) => drawVoicing(s, { by: 'fret', frets: [fret] }, STANDARD_TUNING);
 
 describe('chord shapes', () => {
-  it('has the three packs, each shape once', () => {
-    expect(CHORD_PACKS.map((p) => packShapes(p).length)).toEqual([25, 24, 67]);
+  it('has its packs, each shape once', () => {
+    expect(CHORD_PACKS.map((p) => packShapes(p).length)).toEqual([25, 24, 67, 33]);
     expect(new Set(all.map((s) => s.id)).size).toBe(all.length);
     for (const p of CHORD_PACKS) {
       // Two shapes with the same frets are only both there when the notes in them do different jobs.
@@ -48,7 +48,8 @@ describe('chord shapes', () => {
       }
     }
     const frets = [0, ...s.notes.map((n) => n.at)];
-    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(SHAPE_FRETS);
+    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(shapeFrets(s));
+    expect(shapeFrets(s)).toBeLessThanOrEqual(SHAPE_FRETS + 1);
   });
 
   it('puts the root where it is told, on the neck and off the open strings', () => {
@@ -90,7 +91,7 @@ describe('chord shapes', () => {
     expect(name('basic m7 8-x-8-8-8-x', 9)).toBe('C#m7');
     const bass = all.find((s) => s.bass)!;
     expect(chordName(at(bass, 3))).toMatch(/^[A-G][b#]?13\/[A-G][b#]?$/);
-    expect(all.filter((s) => !s.rootPlayed).map((s) => s.type)).toEqual(['mMaj9', 'm11']); // in the order they are learned
+    expect(all.filter((s) => !s.rootPlayed).map((s) => s.type)).toEqual(['mMaj9', 'm11', '13b9']); // in the order they are learned
     for (const s of all.filter((x) => !x.rootPlayed)) {
       const v = at(s, 5);
       expect(v.notes.map((n) => cellKey(n.string, n.fret))).not.toContain(cellKey(s.rootString, v.rootFret));
@@ -212,7 +213,7 @@ describe('chord deck', () => {
   it('keeps packs apart', () => {
     const shell = packShapes('shell')[0];
     const decks = chordDecks([play(first.id, noon(0)), play(shell.id, noon(0))], CHORD_PACKS, noon(1), 0);
-    expect(CHORD_PACKS.map((p) => decks[p].cards.size)).toEqual([1, 1, 0]);
+    expect(CHORD_PACKS.map((p) => decks[p].cards.size)).toEqual([1, 1, 0, 0]);
     expect(decks.basic.day).toBe(1);
   });
 

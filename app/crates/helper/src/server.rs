@@ -110,9 +110,9 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
                     Err(_) => HelperError::new("failed", "helper is shutting down").to_out(), // ai-text
                 });
             }
-            ClientMsg::Open { device, channel, buffer_size, params } => {
+            ClientMsg::Open { device, channel, buffer_size, params, chords } => {
                 let (reply, rx) = oneshot::channel();
-                let req = OpenReq { device, channel, buffer_size, params };
+                let req = OpenReq { device, channel, buffer_size, params, chords: chords.chords() };
                 let _ = ctl.send(Cmd::Open { client, req, out: out.clone(), reply });
                 let _ = out.send(match rx.await {
                     Ok(Ok(opened)) => Out::Text(ServerMsg::Opened(&opened).json()),
@@ -123,8 +123,8 @@ async fn serve(tcp: TcpStream, allowed: Arc<Vec<String>>, ctl: Sender<Cmd>) -> R
                     Err(_) => HelperError::new("failed", "helper is shutting down").to_out(), // ai-text
                 });
             }
-            ClientMsg::Params { params } => {
-                let _ = ctl.send(Cmd::Params { client, params });
+            ClientMsg::Params { params, chords } => {
+                let _ = ctl.send(Cmd::Params { client, params, chords: chords.chords() });
             }
             ClientMsg::Close => {
                 let _ = ctl.send(Cmd::Close { client });

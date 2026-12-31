@@ -1,13 +1,12 @@
 <script lang="ts">
   // The chord to play, large, with the next ones smaller after it. When it is
-  // done the others move up a place.
+  // done the others move up a place. One with many ways to play it starts as an
+  // empty neck.
   import { ai } from '../../../shared/ai';
   import { fade } from 'svelte/transition';
-  import { chordName, type Voicing } from '../../../shared/chordShapes';
-  import type { QueueItem } from '../lib/drill';
+  import type { Voicing } from '../../../shared/chordShapes';
+  import { itemName, type QueueItem } from '../lib/drill';
   import ChordBoard from './ChordBoard.svelte';
-
-  type Item = QueueItem & { voicing: Voicing };
 
   let {
     tuning,
@@ -15,6 +14,7 @@
     picked,
     shown,
     byFret,
+    lastWay,
   }: {
     tuning: readonly number[];
     queue: QueueItem[];
@@ -22,21 +22,23 @@
     picked: readonly number[];
     shown: boolean;
     byFret: boolean;
+    /** How the last chord was played, if that was the player's choice. */
+    lastWay?: Voicing | null;
   } = $props();
 
   const GAP = 36;
   const SMALL = 0.7;
   const MS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
 
-  let items = $derived(queue.filter((q): q is Item => !!q.voicing));
+  let items = $derived(queue.filter((q) => q.voicing || q.ways));
   let current = $derived(items[0]);
 
   /** The chord just finished, while it leaves. It stays up to show its last note played. */
-  let leaving = $state.raw<Item | null>(null);
-  let before: Item | undefined;
+  let leaving = $state.raw<QueueItem | null>(null);
+  let before: QueueItem | undefined;
   $effect.pre(() => {
     if (before && current && before.id < current.id) {
-      const item = before;
+      const item = before.ways ? { ...before, voicing: lastWay ?? before.voicing } : before;
       leaving = item;
       setTimeout(() => leaving === item && (leaving = null), MS);
     }
@@ -50,12 +52,12 @@
   /** Name and board, in the board's proportions. */
   let height = $derived(big * 0.93);
   /** The name's size: large, or as large as fits over the neck for a long one (letters are 0.6em wide). */
-  const nameSize = ({ voicing, fresh }: Item) => big * Math.min(0.17, 0.86 / (0.6 * chordName(voicing).length + (fresh ? 1.8 : 0)));
+  const nameSize = (item: QueueItem) => big * Math.min(0.17, 0.86 / (0.6 * itemName(item).length + (item.fresh ? 1.8 : 0)));
 
   let spoken = $derived.by(() => {
     if (!current) return '';
-    const { voicing: v } = current;
-    return [chordName(v), ...v.notes.map((n) => (shown ? ai(`${n.label} on fret ${n.fret}`) : n.label))].join(', ');
+    const notes = current.ways && !shown ? [] : (current.voicing?.notes ?? []);
+    return [itemName(current), ...notes.map((n) => (shown ? ai(`${n.label} on fret ${n.fret}`) : n.label))].join(', ');
   });
 </script>
 
@@ -74,15 +76,16 @@
         in:fade={{ duration: MS }}
       >
         <div class="name" style:font-size={`${nameSize(item)}px`}>
-          {chordName(item.voicing)}
+          {itemName(item)}
           {#if item.fresh}<span class="new">{ai('New')}</span>{/if}
         </div>
         <ChordBoard
           voicing={item.voicing}
-          name={chordName(item.voicing)}
+          name={itemName(item)}
           {tuning}
           {byFret}
-          picked={now ? picked : slot < 0 ? item.voicing.notes.map((n) => n.string) : []}
+          open={!!item.ways}
+          picked={now ? picked : slot < 0 && item.voicing ? item.voicing.notes.map((n) => n.string) : []}
           reveal={now && shown}
         />
       </div>

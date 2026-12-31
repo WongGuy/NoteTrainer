@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, QUEUE_LEN, type EngineOptions, type QueueItem } from '../web/src/lib/drill';
 import { DEFAULT_BOX, STANDARD_TUNING, cellForMidi } from '../shared/fretboard';
 import { packShapes, voicing } from '../shared/chordShapes';
+import { waysToPlay } from '../shared/chordWays';
 import { chordTry } from '../shared/chordSrs';
 import { mod12 } from '../shared/theory';
 import { pitchClass, targetPc } from '../shared/theory';
@@ -385,6 +386,105 @@ describe('lead note', () => {
     expect(e.leadPlayed).toBe(true);
     e.onNote(64, 9400, 9400);
     expect(attempts[1]).toMatchObject({ responseMs: 400, interrupted: true });
+  });
+});
+
+describe('chords played any way', () => {
+  /** A chart's C7, then F7, then C7 and so on, as they come up at 0 ms. */
+  function anyWay(names: [string, string][] = [['C', '7'], ['F', '7']]) {
+    let i = 0;
+    const got = engine(['C'], ['1'], 1, undefined, {
+      mode: 'charts',
+      help: { wrong: 2, ms: 10_000 },
+      drawItem: () => {
+        const [root, quality] = names[i++ % names.length];
+        return { root, tones: ['1'], chord: { quality, bar: i, index: 0 }, ways: waysToPlay({ root, quality }, STANDARD_TUNING) };
+      },
+    });
+    got.e.start(0);
+    let t = 0;
+    /** Notes half a second apart; what became of each. */
+    const play = (...midis: number[]) => midis.map((m) => e.onNote(m, (t += 500), t).kind);
+    const { e } = got;
+    return { ...got, play, wait: (ms: number) => (t += ms) };
+  }
+  // x 3 5 3 5 x, 8 x 8 9 8 x (or x 3 x 3 5 3, the same notes), and x x 10 12 11 12.
+  const LOW = [48, 55, 58, 64];
+  const MIDDLE = [48, 58, 64, 67];
+  const HIGH = [60, 67, 70, 76];
+
+  it('takes any shape anywhere, in any order, and says which', () => {
+    for (const [notes, shape] of [[LOW, 'basic 7 x-3-5-3-5-x'], [MIDDLE, 'basic 7 x-3-x-3-5-3'], [HIGH, 'basic 7 x-x-10-12-11-12']] as const) {
+      const { e, attempts, play } = anyWay();
+      expect(play(...[...notes].reverse())).toEqual(['part', 'part', 'part', 'correct']);
+      expect(attempts[0]).toMatchObject({ mode: 'charts', root: 'C', interval: '1', shape, shown: false, wrong: [] });
+      expect(attempts[0].picks).toHaveLength(4);
+      expect(e.queue[0].root).toBe('F');
+      expect(e.lastWay!.shape.id).toBe(shape);
+    }
+  });
+
+  it('shows the likeliest shape with the notes so far, near the last one played', () => {
+    const { e, play } = anyWay();
+    play(67, 58);
+    const v = e.queue[0].voicing!;
+    expect([58, 67].every((m) => v.notes.some((n) => n.midi === m))).toBe(true);
+    expect(e.picks.map(([s]) => v.notes.find((n) => n.string === s)!.midi)).toEqual([67, 58]);
+    const high = anyWay();
+    high.play(...HIGH);
+    const frets = high.e.queue[0].voicing!.notes.map((n) => n.fret);
+    expect(Math.min(...frets)).toBeGreaterThanOrEqual(7);
+  });
+
+  it('counts a note that is in no shape with the others as a mistake, and a repeat', () => {
+    const { e, play } = anyWay();
+    expect(play(48, 49, 48, 55)).toEqual(['part', 'wrong', 'wrong', 'part']);
+    expect(e.shown).toBe(true);
+    expect(play(58, 64)).toEqual(['part', 'correct']);
+  });
+
+  it('follows a player who starts over with another shape, at one mistake', () => {
+    const { e, attempts, play } = anyWay();
+    expect(play(48, 55, ...HIGH)).toEqual(['part', 'part', 'wrong', 'part', 'part', 'correct']);
+    expect(attempts[0]).toMatchObject({ shape: 'basic 7 x-x-10-12-11-12', wrong: [60] });
+    expect(e.session.wrong).toBe(1);
+  });
+
+  it('gives the rest of a larger shape to the chord it belongs to', () => {
+    const { attempts, play, wait } = anyWay();
+    // 8 x 8 9 is a whole C7: the G after it is still of that one, and so not of the F7's.
+    expect(play(48, 58, 64)).toEqual(['part', 'part', 'correct']);
+    expect(play(67)).toEqual(['ignored']);
+    // x 8 7 8 x x
+    expect(play(53, 57, 63)).toEqual(['part', 'part', 'correct']);
+    expect(attempts[1]).toMatchObject({ root: 'F', wrong: [], shape: 'shell 7 x-3-2-3-x-x', responseMs: 1500 });
+    // Much later it is the next chord's own.
+    wait(5000);
+    expect(play(48)).toEqual(['part']);
+  });
+
+  it('counts a note given to the chord before once the next one turns out to need it', () => {
+    const { attempts, play } = anyWay([['C', '7'], ['C', '']]);
+    play(48, 58, 64);
+    // C as x x x 9 8 8, its G first.
+    expect(play(67, 64, 72)).toEqual(['ignored', 'part', 'correct']);
+    expect(attempts[1].picks).toHaveLength(3);
+  });
+
+  it('takes a strum of any of them, and nothing that is none', () => {
+    const { e, attempts } = anyWay();
+    expect(e.onStrum(null, 1000, 1200, [1, 2, 3]).kind).toBe('ignored');
+    expect(e.onStrum(null, 1000, 1200, HIGH)).toMatchObject({ kind: 'strum', notes: HIGH.map((midi) => ({ midi })) });
+    expect(attempts[0]).toMatchObject({ shape: 'basic 7 x-x-10-12-11-12', responseMs: 1000 });
+    // The chord before, heard late.
+    expect(e.onStrum(null, 1100, 1300, HIGH).kind).toBe('ignored');
+    expect(e.onStrum(61, 5000, 5200).kind).toBe('wrong');
+  });
+
+  it('saves a root the drills do not have under the one they do', () => {
+    const { attempts, play } = anyWay([['Cb', 'maj7'], ['Gb', '7']]);
+    play(47, 54, 58, 63);
+    expect(attempts[0]).toMatchObject({ root: 'B', targetPc: 11 });
   });
 });
 

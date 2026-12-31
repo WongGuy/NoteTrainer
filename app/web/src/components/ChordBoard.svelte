@@ -2,9 +2,10 @@
   // A chord on the four frets it is played in, high string on top: its root on the
   // neck, the other strings' intervals on the left. Each moves to its fret once
   // played, or when the chord has to be shown. A filled note is still to play, a
-  // ring has been.
+  // ring has been. An open board says nothing of the shape, which is the player's
+  // choice: only what was played is on it.
   import { ai } from '../../../shared/ai';
-  import { SHAPE_FRETS, type Voicing } from '../../../shared/chordShapes';
+  import { SHAPE_FRETS, shapeFrets, type Voicing } from '../../../shared/chordShapes';
   import { pitchAt } from '../../../shared/fretboard';
   import { stringNames } from '../../../shared/instruments';
 
@@ -16,8 +17,10 @@
     reveal = false,
     byFret = false,
     order,
+    open = false,
   }: {
-    voicing: Voicing;
+    /** Missing: any, and none played yet. */
+    voicing?: Voicing;
     name: string;
     /** Open strings, lowest first. */
     tuning: readonly number[];
@@ -29,39 +32,51 @@
     byFret?: boolean;
     /** Strings in the order to play them, numbered on their notes (tools/chord-recorder). */
     order?: readonly number[];
+    open?: boolean;
   } = $props();
 
   // Geometry, in viewBox units.
-  const FRET_W = 74;
+  const NECK_W = 296;
   const ROW_H = 34;
   const LEFT = 46;
   const RIGHT = 6;
   const PAD = 6;
   const NUMBER_H = 26;
-  const W = LEFT + SHAPE_FRETS * FRET_W + RIGHT;
+  const W = LEFT + NECK_W + RIGHT;
   const SINGLE = [3, 5, 7, 9, 15, 17, 19, 21];
 
   let names = $derived(stringNames(tuning));
   let neckH = $derived(tuning.length * ROW_H);
-  let lo = $derived(voicing.rootFret + voicing.shape.low);
-  let frets = $derived(Array.from({ length: SHAPE_FRETS }, (_, i) => lo + i));
+  /** Nothing to show yet of a chord that can be played anywhere. */
+  let blank = $derived(!voicing || (open && !reveal && !picked.length));
+  let whole = $derived(!!voicing && (!open || reveal || picked.length === voicing.notes.length));
+  let lo = $derived(voicing ? voicing.rootFret + voicing.shape.low : 1);
+  let count = $derived(voicing && !blank ? shapeFrets(voicing.shape) : SHAPE_FRETS);
+  let fretW = $derived(NECK_W / count);
+  let frets = $derived(Array.from({ length: count }, (_, i) => lo + i));
+  let numbered = $derived(byFret && !blank);
+  /** The fret that is numbered: the root's, or on an open board one that was played. */
+  let number = $derived(whole ? voicing?.rootFret : voicing?.notes.find((n) => n.string === picked[0])?.fret);
   /** Middle of a fret's column, and of a string's row. */
-  const fx = (f: number) => LEFT + (f - lo + 0.5) * FRET_W;
+  const fx = (f: number) => LEFT + (f - lo + 0.5) * fretW;
   const sy = (s: number) => PAD + (s - 0.5) * ROW_H;
-  let rootString = $derived(voicing.shape.rootString);
+  let rootString = $derived(voicing?.shape.rootString ?? 0);
+  let label = $derived.by(() => {
+    if (!voicing || open) return name;
+    const root = `${name}, root on ${names[rootString - 1]} string`;
+    return byFret ? ai(`${root}, fret ${voicing.rootFret}`) : ai(root);
+  });
 </script>
 
 <svg
   viewBox={`0 0 ${W} ${neckH + 2 * PAD + NUMBER_H}`}
   role="img"
-  aria-label={byFret
-    ? ai(`${name}, root on ${names[rootString - 1]} string, fret ${voicing.rootFret}`)
-    : ai(`${name}, root on ${names[rootString - 1]} string`)}
-  data-shape={voicing.shape.id}
-  data-root={`${rootString}:${voicing.rootFret}`}
+  aria-label={label}
+  data-shape={voicing?.shape.id}
+  data-root={voicing && `${rootString}:${voicing.rootFret}`}
 >
-  <rect x={LEFT} y={PAD} width={SHAPE_FRETS * FRET_W} height={neckH} class="neck" />
-  {#if byFret}
+  <rect x={LEFT} y={PAD} width={NECK_W} height={neckH} class="neck" />
+  {#if numbered}
     {#each frets as f}
       {#if SINGLE.includes(f)}
         <circle cx={fx(f)} cy={PAD + neckH / 2} r="6" class="inlay" />
@@ -72,17 +87,17 @@
     {/each}
   {/if}
   {#each frets as f, i}
-    <line x1={fx(f) - FRET_W / 2} x2={fx(f) - FRET_W / 2} y1={PAD} y2={PAD + neckH} class="wire" class:nut={byFret && f === 1} />
-    {#if i === SHAPE_FRETS - 1}<line x1={fx(f) + FRET_W / 2} x2={fx(f) + FRET_W / 2} y1={PAD} y2={PAD + neckH} class="wire" />{/if}
+    <line x1={fx(f) - fretW / 2} x2={fx(f) - fretW / 2} y1={PAD} y2={PAD + neckH} class="wire" class:nut={numbered && f === 1} />
+    {#if i === count - 1}<line x1={fx(f) + fretW / 2} x2={fx(f) + fretW / 2} y1={PAD} y2={PAD + neckH} class="wire" />{/if}
   {/each}
   {#each names as _, i}
-    <line x1={LEFT} x2={LEFT + SHAPE_FRETS * FRET_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
+    <line x1={LEFT} x2={LEFT + NECK_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
   {/each}
-  {#if !voicing.shape.rootPlayed}
+  {#if voicing && whole && !voicing.shape.rootPlayed}
     <circle cx={fx(voicing.rootFret)} cy={sy(rootString)} r="15" class="unplayed" />
     <text x={fx(voicing.rootFret)} y={sy(rootString) + 5.5} class="unplayed-label">R</text>
   {/if}
-  {#key `${voicing.shape.id} ${voicing.rootFret}`}
+  {#if voicing && !blank}{#key `${voicing.shape.id} ${voicing.rootFret}`}
     {#each names as _, i}
       {@const s = i + 1}
       {@const note = voicing.notes.find((n) => n.string === s)}
@@ -90,7 +105,7 @@
         {@const done = picked.includes(s)}
         {@const root = voicing.shape.rootPlayed && s === rootString}
         {@const placed = root || done || reveal}
-        <g
+        {#if whole || done}<g
           class="tone"
           style:transform={`translate(${placed ? fx(note.fret) : LEFT - 20}px, ${sy(s)}px)`}
           data-string={placed ? s : undefined}
@@ -99,13 +114,13 @@
         >
           <circle r="15.5" class="note" class:root class:done />
           <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : note.label}</text>
-        </g>
-      {:else}
+        </g>{/if}
+      {:else if whole}
         <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>
       {/if}
     {/each}
-  {/key}
-  {#if byFret}<text x={fx(voicing.rootFret)} y={PAD + neckH + 21} class="fret">{voicing.rootFret}</text>{/if}
+  {/key}{/if}
+  {#if numbered && number != null}<text x={fx(number)} y={PAD + neckH + 21} class="fret">{number}</text>{/if}
 </svg>
 
 <style>

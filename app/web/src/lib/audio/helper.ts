@@ -2,7 +2,7 @@
 // natively on an ASIO device and streams results over a WebSocket on 127.0.0.1.
 //
 // Protocol v1 (JSON text frames unless noted):
-//   page -> helper: hello, open {device, channel, bufferSize|null, params}, params {params},
+//   page -> helper: hello, open {device, channel, bufferSize|null, params}, params {params, chords},
 //                   close, fake_pluck {midi, amp?, voice?} (fake device only)
 //   helper -> page: hello {version, fake, devices[]}, opened {...}, events {frame, events[][]},
 //                   closed, error {code, message}
@@ -15,6 +15,7 @@ import type { DetectorParams } from './params';
 import {
   FrameClock,
   decodeEvents,
+  type AskedWays,
   type AudioInput,
   type DetectorEvent,
   type InputInfo,
@@ -160,7 +161,7 @@ export class HelperInput implements AudioInput {
     private bufferSize: number | null,
   ) {}
 
-  async start(params: DetectorParams): Promise<InputInfo> {
+  async start(params: DetectorParams, ways: AskedWays): Promise<InputInfo> {
     const s = new HelperSocket(this.port);
     this.sock = s;
     await s.opened(2000);
@@ -169,7 +170,7 @@ export class HelperInput implements AudioInput {
       throw new Error(`Helper speaks protocol v${hello.version}; this page needs v${HELPER_PROTOCOL}. Update the helper.`);
     }
     const o = await s.request(
-      { type: 'open', device: this.device, channel: this.channel, bufferSize: this.bufferSize, params },
+      { type: 'open', device: this.device, channel: this.channel, bufferSize: this.bufferSize, params, chords: ways },
       'opened',
       15000,
     );
@@ -214,8 +215,9 @@ export class HelperInput implements AudioInput {
     return this.info;
   }
 
-  setParams(params: DetectorParams) {
-    this.sock?.send({ type: 'params', params });
+  setParams(params: DetectorParams, ways: AskedWays) {
+    // A helper from before `chords` passes it over, and hears picks but no strums of them.
+    this.sock?.send({ type: 'params', params, chords: ways });
   }
 
   /** Fake device only: pluck a synthesized string now (used by tests and the demo). */

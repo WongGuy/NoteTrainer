@@ -7,7 +7,7 @@
 //!   `count` x `f32 levelDb, f32 onsetDb, u32 flags`. Point `i` covers device frames
 //!   `i * hopFrames ..`.
 
-use nt_dsp::{Params, ScopePoint};
+use nt_dsp::{Chords, Params, ScopePoint};
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL: u32 = 1;
@@ -28,9 +28,13 @@ pub enum ClientMsg {
         buffer_size: Option<u32>,
         #[serde(default)]
         params: Params,
+        #[serde(default)]
+        chords: Asked,
     },
     Params {
         params: Params,
+        #[serde(default)]
+        chords: Asked,
     },
     Close,
     /// Fake device only: pluck a synthesized string.
@@ -41,6 +45,19 @@ pub enum ClientMsg {
         #[serde(default)]
         voice: usize,
     },
+}
+
+/// Every way to play the chord asked for, as MIDI notes. Empty: there is only the one in the settings.
+#[derive(Deserialize, Debug, Default)]
+pub struct Asked {
+    id: u32,
+    list: Vec<Vec<u8>>,
+}
+
+impl Asked {
+    pub fn chords(&self) -> Chords {
+        Chords::new(self.id, self.list.iter().map(|c| c.as_slice()))
+    }
 }
 
 fn default_amp() -> f32 {
@@ -162,7 +179,7 @@ mod tests {
         )
         .unwrap();
         match m {
-            ClientMsg::Open { device, channel, buffer_size, params } => {
+            ClientMsg::Open { device, channel, buffer_size, params, .. } => {
                 assert_eq!(device, "X");
                 assert_eq!(channel, 1);
                 assert_eq!(buffer_size, None);

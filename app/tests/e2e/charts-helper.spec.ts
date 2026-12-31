@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { chordShape } from '../../shared/chordShapes';
 import { targetPc } from '../../shared/theory';
-import { guitar, noteCounts, register, stat, useHelper } from './fixtures';
+import type { AttemptRecord } from '../../shared/types';
+import { guitar, noteCounts, register, ringing, stat, useHelper } from './fixtures';
 
 /** Two made-up songs as a forum post holds them: links, in the older plain form. */
 const song = (title: string, chords: string) =>
@@ -158,6 +160,84 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(songs(page)).toHaveValue('Test Vamp');
   expect(await listed(page)).toEqual(['Test Vamp']);
+});
+
+test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved', async ({ page }) => {
+  await register(page);
+  await useHelper(page);
+  await page.locator('nav').getByRole('link', { name: 'Chart' }).click();
+  await paste(page, POST);
+  await expect(songs(page)).toHaveValue('Test Blues');
+  await page.getByRole('group', { name: 'Ask for' }).getByRole('button', { name: 'Chords' }).click();
+  await expect(page.getByRole('group', { name: 'Tones' })).toHaveCount(0); // whole chords are asked
+  await page.getByRole('button', { name: 'Loops' }).click();
+
+  const now = page.locator('.chord.current');
+  const name = async (is: string) => expect((await now.locator('.name').textContent())!.trim()).toBe(is);
+  /** The notes on the neck, or only those played. */
+  const drawn = (which = '') => now.locator(`svg [data-string]${which}`);
+  const right = (n: number, timeout?: number) => expect(page.locator('.count .ok')).toHaveText(`${n} ✓`, { timeout });
+  const wrong = (n: number, timeout?: number) => expect(page.locator('.count .no')).toHaveText(`${n} ✗`, { timeout });
+  const notes = (...at: [string: number, midi: number][]) => at.map(([string, midi]) => ({ string, midi }));
+
+  /** What the server took in. */
+  const answers: AttemptRecord[] = [];
+  page.on('response', async (res) => {
+    if (!res.url().endsWith('/api/sync')) return;
+    expect(res.ok()).toBe(true);
+    answers.push(...(res.request().postDataJSON() as { attempts: AttemptRecord[] }).attempts);
+  });
+  const r = await ringing();
+  try {
+    await page.getByRole('button', { name: /^Start/ }).click();
+    await expect(page.locator('.lane .chord')).toHaveCount(3);
+    await name('C7/E');
+    await expect(drawn()).toHaveCount(0); // nothing says which shape
+    // C7 as x x 10 12 11 12: only what was played shows.
+    const high = notes([4, 60], [3, 67], [2, 70], [1, 76]);
+    for (const [i, n] of high.slice(0, 3).entries()) {
+      await r.pluck(n, (t) => right(i + 1, t));
+      if (i < 2) await expect(drawn('.done')).toHaveCount(i + 1);
+    }
+    await r.pluck(high[3], (t) => right(4, t));
+    await expect(page.locator('.sheet .chord.lit')).toContainText('F#m7b5');
+
+    // F#m7b5 strummed as x 9 10 9 10 x.
+    await name('F#m7b5');
+    await r.strum(notes([5, 54], [4, 60], [3, 64], [2, 69]), (t) => right(8, t));
+
+    // B7b9: two mistakes, and a shape shows. Playing that one goes on.
+    await name('B7b9');
+    await r.pluck({ string: 2, midi: 72 }, (t) => right(9, t));
+    await r.pluck({ string: 1, midi: 77 }, (t) => wrong(1, t));
+    await r.pluck({ string: 1, midi: 79 }, (t) => wrong(2, t));
+    const shape = chordShape((await now.locator('svg').getAttribute('data-shape'))!)!;
+    await expect(drawn()).toHaveCount(shape.notes.length);
+    const [string, fret] = (await now.locator('svg').getAttribute('data-root'))!.split(':').map(Number);
+    const open = [64, 59, 55, 50, 45, 40];
+    const left = shape.notes.map((n) => ({ string: n.string, midi: open[n.string - 1] + fret + n.at })).filter((n) => n.midi !== 72);
+    expect([string, left.length]).toEqual([shape.rootString, shape.notes.length - 1]);
+    for (const [i, n] of left.entries()) await r.pluck(n, (t) => right(10 + i, t));
+
+    // Em(maj7) as x 7 9 8 8 x, the last: the session ends by itself.
+    await name('Em(maj7)');
+    const last = notes([5, 52], [4, 59], [3, 63], [2, 67]);
+    const before = 9 + left.length;
+    for (const [i, n] of last.entries()) {
+      await r.pluck(n, (t) => (i === 3 ? expect(page.locator('.results')).toBeVisible({ timeout: t }) : right(before + i + 1, t)));
+    }
+    await expect(stat(page, 'notes')).toHaveText(`${before + 4}/2`);
+    await expect(page.locator('.sheet .mark')).toHaveCount(4);
+
+    await expect.poll(() => answers.length, { timeout: 15_000 }).toBe(4);
+    expect(answers.map((a) => a.root)).toEqual(['C', 'F#', 'B', 'E']);
+    expect(answers.map((a) => a.shown)).toEqual([false, false, true, false]);
+    expect(answers[0].shape).toBe('basic 7 x-x-10-12-11-12');
+    expect(answers[1].shape).toBe('basic m7b5 x-3-4-3-4-x');
+    expect(new Set(answers[1].picks!.map(([, ms]) => ms)).size).toBe(1); // strummed
+  } finally {
+    r.close();
+  }
 });
 
 test('playlists: kept apart, searched, a song in two of them, deleted whole', async ({ page }) => {

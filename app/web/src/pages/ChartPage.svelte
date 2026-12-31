@@ -1,8 +1,10 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { audio, drillsHear } from '../lib/audio/engine.svelte';
+  import { askWays, audio, drillsHear, setRinging } from '../lib/audio/engine.svelte';
   import {
+    CHART_ASKS,
+    chartAsk,
     charts,
     currentChart,
     currentPlaylist,
@@ -23,9 +25,11 @@
     type ChartResult,
   } from '../lib/charts.svelte';
   import { blurAfterMouse } from '../lib/focus';
-  import { ORDER_LABEL } from '../lib/labels';
+  import { instrument } from '../lib/settings.svelte';
+  import { CHART_ASK_LABEL, ORDER_LABEL } from '../lib/labels';
   import { toggled } from '../lib/noteChoices';
   import { CHORD_PARTS, keyName, sections, type BarRange, type ChordPart } from '../../../shared/chart';
+  import { INSTRUMENTS } from '../../../shared/instruments';
   import { INTERVAL_NAMES } from '../../../shared/theory';
   import { CHART_GOALS, TONE_ORDERS } from '../../../shared/types';
   import ChartAdd from '../components/ChartAdd.svelte';
@@ -35,6 +39,7 @@
   import ChartKey from '../components/ChartKey.svelte';
   import ChartPicker from '../components/ChartPicker.svelte';
   import ChartSheet from '../components/ChartSheet.svelte';
+  import ChordLane from '../components/ChordLane.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import IntervalBreakdown from '../components/IntervalBreakdown.svelte';
   import NoteLane from '../components/NoteLane.svelte';
@@ -50,6 +55,7 @@
   let playlist = $derived(currentPlaylist());
   let names = $derived(playlists());
   let inRound = $derived(charts.phase === 'running');
+  let chords = $derived(chartAsk() === 'chords');
   let live = $derived(inRound && audio.status === 'running');
   let startable = $derived(steps().length > 0);
   let result = $derived(charts.phase === 'done' ? charts.summary : null);
@@ -70,14 +76,24 @@
   }
 
   function details(r: ChartResult): string[] {
-    const tones = ai(`tones ${r.parts.map((p) => PART_LABEL[p].toLowerCase()).join(' ')}`);
-    return [r.title, ...(r.part ? [/^\d/.test(r.part) ? ai(`bars ${r.part}`) : ai(`section ${r.part}`)] : []), tones];
+    const asked = r.ask === 'chords' ? CHART_ASK_LABEL.chords.toLowerCase() : ai(`tones ${r.parts.map((p) => PART_LABEL[p].toLowerCase()).join(' ')}`);
+    return [r.title, ...(r.part ? [/^\d/.test(r.part) ? ai(`bars ${r.part}`) : ai(`section ${r.part}`)] : []), asked];
   }
 
   onMount(() => {
     session.attach();
-    return () => session.detach();
+    return () => {
+      session.detach();
+      void askWays([]);
+      void setRinging(false);
+    };
   });
+
+  $effect(() => void setRinging(chords));
+
+  /** The ways to play the chord a strum is for. */
+  let ways = $derived(inRound && !view.paused ? view.queue[0]?.ways : undefined);
+  $effect(() => void askWays(ways?.sounds ?? []));
 
   $effect(() => {
     if (!drillsHear()) session.suspend();
@@ -105,24 +121,50 @@
         startLabel={result ? 'Again' : 'Start'}
         startDisabled={!inRound && !startable}
         wide={result != null}
-        promptHeight="calc(var(--root) * 1.12 + 0.4rem)"
+        promptHeight={chords ? undefined : 'calc(var(--root) * 1.12 + 0.4rem)'}
       >
         {#snippet intro()}
           {#if result}
             {#key result}
-              <RoundResults {result} details={details(result)} countsTitle={ai('right / wrong note')}>
-                <IntervalBreakdown history={result.history} names={INTERVAL_NAMES} />
-              </RoundResults>
+              {#if result.ask === 'chords'}
+                <RoundResults
+                  {result}
+                  details={details(result)}
+                  countsTitle={ai('right / wrong')}
+                  historyTitle={ai('chord history')}
+                  historyToggle={ai('Toggle chord history')}
+                >
+                  <IntervalBreakdown history={result.kinds} names={[...new Set(result.kinds.map((k) => k.name))]} title={ai('chord')} />
+                </RoundResults>
+              {:else}
+                <RoundResults {result} details={details(result)} countsTitle={ai('right / wrong note')}>
+                  <IntervalBreakdown history={result.history} names={INTERVAL_NAMES} />
+                </RoundResults>
+              {/if}
             {/key}
           {/if}
           {#if !inRound}
-            <RoundPicker value={cfg} goals={CHART_GOALS} onChange={setChart} />
+            <RoundPicker value={cfg} goals={CHART_GOALS} onChange={setChart}>
+              {#if instrument() === 'guitar'}
+                <span class="seg" role="group" aria-label={ai('Ask for')}>
+                  {#each CHART_ASKS as a}
+                    <button class:sel={cfg.ask === a} aria-pressed={cfg.ask === a} onclick={() => setChart({ ask: a })}>{CHART_ASK_LABEL[a]}</button>
+                  {/each}
+                </span>
+              {/if}
+            </RoundPicker>
             {#if !startable}<p class="error" role="status">{ai('Bars contain no tones that match your settings.')}</p>{/if}
           {/if}
         {/snippet}
         {#snippet prompt()}
           <!-- Smaller than elsewhere: the chart below has to fit on screen too. -->
-          <NoteLane queue={view.queue} toneIdx={view.toneIdx} missed={view.missed} size={0.6} />
+          {#if chords}
+            <div class="chords">
+              <ChordLane tuning={INSTRUMENTS.guitar.tuning} queue={view.queue.slice(0, 3)} picked={view.picked} shown={view.shown} byFret lastWay={view.lastWay} />
+            </div>
+          {:else}
+            <NoteLane queue={view.queue} toneIdx={view.toneIdx} missed={view.missed} size={0.6} />
+          {/if}
         {/snippet}
         {#snippet status()}
           <RoundTimer
@@ -131,7 +173,7 @@
             msPlayed={charts.msPlayed}
             right={view.correct}
             wrong={view.wrong}
-            notes={charts.goal ?? undefined}
+            share={charts.goal != null ? Math.min(1, charts.right / charts.goal) : undefined}
           />
         {/snippet}
       </DrillStage>
@@ -186,6 +228,7 @@
 
       {#if !inRound}
         <div class="line controls">
+          {#if !chords}
           <span class="group">
             <span class="lbl">{ai('Tones')}</span>
             <span class="picks" role="group" aria-label={ai('Tones')}>
@@ -203,6 +246,7 @@
               {/each}
             </span>
           </span>
+          {/if}
           <span class="group">
             <span class="lbl">{ai('Bars')}</span>
             <span class="seg small" role="group" aria-label={ai('Bars')}>
@@ -247,6 +291,12 @@
     top: 0;
     z-index: 1;
     background: var(--page);
+  }
+  /* Smaller than on the Chords page, for the same reason. */
+  .chords {
+    width: 100%;
+    max-width: 54rem;
+    margin: 0 auto;
   }
   .panel {
     display: flex;

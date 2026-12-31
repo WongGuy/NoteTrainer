@@ -126,8 +126,9 @@ The next two chords wait beside it.
 - After 2 mistakes, or 10 seconds without a right note, the shape shows, and the chord
   counts as missed. New ones start hidden too.
 - The shapes are in `shared/chordShapes.ts`, from the Jazz Guitar Chord Dictionary
-  (jazzguitar.be): Basic (25), Shell (24) and Extension (67). Shell m7b5 is left out, being m7. A
-  few fingerings that would cross were corrected.
+  (jazzguitar.be): Basic (25), Shell (24), Extension (67) and Altered (33). Shell m7b5 is left
+  out, being m7. A few fingerings that would cross were corrected. The book's inversions,
+  and triads that are not from it, count on the Chart page only.
 - Root by fret prints the root's fret; by note leaves it out.
 - What is asked is spaced by FSRS (`shared/chordSrs.ts`, with `ts-fsrs`): 95% retention,
   at most 30 days. One card per shape, whatever the root. Its grade: Again when the shape was shown, Hard
@@ -143,8 +144,8 @@ The next two chords wait beside it.
   change without losing anything. A day starts at 4:00.
 - Stats → every shape of a pack, faint until it is met, outlined while it is being learned.
 
-**Chart**. The chord tones of a song's changes (`web/src/pages/ChartPage.svelte`), chord
-by chord at the player's own speed. The sheet is to this page what the neck is to
+**Chart**. The chord tones of a song's changes, or whole chords
+(`web/src/pages/ChartPage.svelte`), chord by chord at the player's own speed. The sheet is to this page what the neck is to
 Fretboard: bars are picked on it, it lights the chord to play, and after a session
 each chord has its time and misses under it.
 
@@ -170,6 +171,18 @@ each chord has its time and misses under it.
   times through them.
 - Any octave counts. A miss shows the note. **Tones** picks which parts of each chord
   are asked: root, 3rd (or the 4 of a sus), 5th, 7th (or 6th) and extensions.
+- **Chords** (guitar) asks for each chord whole, picked or strummed, in any shape, anywhere
+  on the neck (`shared/chordWays.ts`). The neck starts empty and shows what was played.
+  - Every shape of the app counts, and those of other chords with the same notes (Am7
+    is C6). The root and a plain 5th can be left out under a 9th or more. A slash
+    chord's bass isn't asked. An alt chord takes any altered 5th and 9th. A chord with no shape is
+    asked as the nearest simpler one.
+  - A note is right while some shape has it with the others. Two that fit each other but
+    not those are another shape begun: one mistake.
+  - A small shape can finish the chord before the player does. What goes on with it in the
+    next 1.5 seconds is let go by, and counts for the next chord if that needs it.
+  - When stuck, as on the Chords page, the shape nearest to the last one shows.
+  - These answers don't count for the Chords page's reviews.
 - Its answers are saved as their own drill (`charts`) and count in no stats yet, since
   the next chord is seen coming.
 
@@ -203,7 +216,8 @@ counts as right.
 The Chords drill listens another way (`crates/dsp/src/ringing.rs`), as its strings ring on
 under each other: a pick is a jump of the short-time spectrum, and what was picked is read from
 the difference between the spectrum just after it and just before it. One note takes about 60 ms.
-More than one is a strum, compared after 150 ms with the chord asked for and its near misses.
+More than one is a strum, compared after 150 ms with the chord asked for (on the Chart page, with every way to play it) and
+its near misses.
 Of the settings below only the gain, noise gate and pitch range count there.
 
 Every threshold is a knob under Settings → Detection, saved per input device on

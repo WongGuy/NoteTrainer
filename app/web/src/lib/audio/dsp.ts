@@ -6,6 +6,9 @@ export interface DspExports {
   nt_params_ptr(): number;
   nt_init(sr: number): void;
   nt_apply_params(): void;
+  nt_chords_ptr(): number;
+  nt_chords_capacity(): number;
+  nt_set_chords(id: number, n: number): void;
   nt_input_ptr(): number;
   nt_input_capacity(): number;
   nt_events_ptr(): number;

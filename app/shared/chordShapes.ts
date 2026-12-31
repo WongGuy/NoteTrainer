@@ -1,14 +1,17 @@
 // The chord shapes the Chords drill teaches, as in The Jazz Guitar Chord Dictionary
-// (Dirk Laukens, jazzguitar.be): its basic, shell and extended chords. Fingers are the book's, but
-// for nine shapes it prints with fingers 1 and 2 crossed or a finger missing. A shape
-// is the same wherever its root is, so it is one thing to learn.
+// (Dirk Laukens, jazzguitar.be): its basic, shell, extended and altered chords. Fingers are the
+// book's, but for the few shapes it prints with fingers crossed or missing. A shape
+// is the same wherever its root is, so it is one thing to learn. After them, the shapes
+// that only count when a chart's chord is played (chordWays.ts).
 
+import { aiShape } from './ai';
 import { tonicName } from './chart';
 import { pitchAt } from './fretboard';
-import { mod12, pitchClass, spellInterval } from './theory';
+import { INSTRUMENTS } from './instruments';
+import { interval, mod12, pitchClass, spellInterval } from './theory';
 import type { RootChoice } from './intervals';
 
-export const CHORD_PACKS = ['basic', 'shell', 'extension'] as const;
+export const CHORD_PACKS = ['basic', 'shell', 'extension', 'altered'] as const;
 export type ChordPack = (typeof CHORD_PACKS)[number];
 export const isChordPack = (v: unknown): v is ChordPack => (CHORD_PACKS as readonly unknown[]).includes(v);
 
@@ -201,10 +204,67 @@ const SHAPES: Record<ChordPack, [type: string, shapes: string[]][]> = {
       'x 3 1 4 3 x | 1 b3 7 9 | 2 1 4 3',
     ]],
   ],
+  altered: [
+    ['7b9', [
+      '8 x 8 9 8 9 | 1 b7 3 5 b9 | 1 1 2 1 3',
+      'x 3 2 3 2 x | 1 3 b7 b9 | 3 1 4 2',
+      'x x 10 9 11 9 | 1 3 b7 b9 | 2 1 4 1',
+      '8 x 8 6 5 x | 1 b7 b9 3 | 3 4 2 1',
+    ]],
+    ['7#9', [
+      'x 3 2 3 4 x | 1 3 b7 #9 | 2 1 3 4',
+      '8 x 8 9 8 11 | 1 b7 3 5 #9 | 1 1 2 1 4',
+      '8 7 8 8 x x | 1 3 b7 #9 | 2 1 3 4',
+      'x x 10 9 11 11 | 1 3 b7 #9 | 2 1 4 4',
+    ]],
+    ['7#11', [
+      '8 x 8 9 7 x | 1 b7 3 #11 | 2 3 4 1',
+      'x 3 4 3 5 3 | 1 #11 b7 3 5 | 1 2 1 4 1',
+      '8 9 8 9 8 x | 1 #11 b7 3 5 | 1 2 1 3 1',
+      'x 3 2 3 3 2 | 1 3 b7 9 #11 | 2 1 3 4 1 | 9#11',
+      'x 3 2 2 3 2 | 1 3 13 9 #11 | 2 1 1 3 1 | 13#11',
+    ]],
+    ['7b13', [
+      '8 x 8 9 9 8 | 1 b7 3 b13 1 | 1 1 2 3 1',
+      'x 3 x 3 5 4 | 1 b7 3 b13 | 1 1 3 2',
+      'x x 10 13 11 12 | 1 b13 b7 3 | 1 4 2 3',
+      'x 1 2 1 1 x | b7 3 b13 1 | 1 2 1 1 | /b7',
+    ]],
+    ['13b9', [
+      '8 x 8 9 10 9 | 1 b7 3 13 b9 | 1 1 2 4 3',
+      '8 x 8 6 5 5 | 1 b7 b9 3 13 | 3 4 2 1 1',
+      'x x 2 3 2 5 | 3 b7 b9 13 | 1 2 1 4 | 5:3',
+      '8 x 8 9 10 11 | 1 b7 3 13 #9 | 1 1 2 3 4 | 13#9',
+    ]],
+    ['7b5b9', [
+      'x 3 2 3 2 2 | 1 3 b7 b9 b5 | 2 1 3 1 1',
+      '8 x 8 9 7 9 | 1 b7 3 b5 b9 | T 2 3 1 4',
+      '8 x 8 6 7 6 | 1 b7 b9 b5 b7 | 3 4 1 2 1',
+    ]],
+    ['7b5#9', [
+      'x 3 2 3 4 2 | 1 3 b7 #9 b5 | 2 1 3 4 1',
+      '8 x 8 9 7 11 | 1 b7 3 b5 #9 | T 2 3 1 4',
+    ]],
+    ['7#5b9', [
+      '8 x 8 9 9 9 | 1 b7 3 #5 b9 | 1 2 4 4 4',
+      'x 3 2 3 2 4 | 1 3 b7 b9 #5 | 2 1 3 1 4',
+    ]],
+    ['7#5#9', [
+      'x 3 2 3 4 4 | 1 3 b7 #9 #5 | 2 1 3 4 4',
+      '8 x 8 9 9 11 | 1 b7 3 #5 #9 | 1 1 3 3 4',
+    ]],
+    ['7b9sus4', [
+      '8 x 8 6 6 x | 1 b7 b9 4 | 3 4 1 1',
+      '8 x 11 10 10 8 | 1 b9 4 13 1 | 1 4 2 3 1 | 13b9sus4',
+      '8 x 11 10 9 8 | 1 b9 4 b13 1 | 1 4 3 2 1 | 7b9b13sus4',
+    ]],
+  ],
 };
 
-/** Frets the neck shows of a shape: every one fits in this many. */
+/** Frets the neck shows of a shape: nearly every one fits in this many. */
 export const SHAPE_FRETS = 4;
+/** The rest take one more. */
+export const shapeFrets = ({ low, notes }: ChordShape): number => Math.max(SHAPE_FRETS, Math.max(...notes.map((n) => n.at)) - low + 1);
 
 export interface ShapeNote {
   /** 1 = highest. */
@@ -213,14 +273,15 @@ export interface ShapeNote {
   at: number;
   /** Its interval from the root. */
   label: string;
-  /** 1 to 4, or T for the thumb. */
-  finger: string;
+  /** 1 to 4, or T for the thumb. Missing where the book has none. */
+  finger?: string;
 }
 
 export interface ChordShape {
   /** Saved with every answer. */
   id: string;
-  pack: ChordPack;
+  /** Where it is from: a pack, or the shapes only charts take. */
+  pack: ChordPack | 'triad' | 'inversion';
   /** Which chord it is a shape of: its column in the pack. */
   type: string;
   /** Its place among that chord's shapes, from 1: the order they are learned in. */
@@ -238,14 +299,14 @@ export interface ChordShape {
   low: number;
 }
 
-function parse(pack: ChordPack, type: string, line: string, tier: number): ChordShape {
-  const [frets, intervals, fingers, extra = ''] = line.split(' | ').map((s) => s.trim());
+function parse(pack: ChordShape['pack'], type: string, line: string, tier: number): ChordShape {
+  const [frets, intervals, fingers = '', extra = ''] = line.split(' | ').map((s) => s.trim());
   const labels = intervals.split(' ');
   const hands = fingers.split(' ');
   const played = frets.split(' ').flatMap((f, i) => (f === 'x' ? [] : [{ string: 6 - i, fret: Number(f) }]));
   const unplayed = /^(\d):(\d+)$/.exec(extra);
   const root = unplayed ? { string: Number(unplayed[1]), fret: Number(unplayed[2]) } : played[labels.indexOf('1')];
-  const notes = played.map(({ string, fret }, i) => ({ string, at: fret - root.fret, label: labels[i], finger: hands[i] }));
+  const notes = played.map(({ string, fret }, i) => ({ string, at: fret - root.fret, label: labels[i], ...(hands[i] && { finger: hands[i] }) }));
   return {
     id: `${pack} ${type} ${frets.replaceAll(' ', '-')}`,
     pack,
@@ -264,10 +325,6 @@ function parse(pack: ChordPack, type: string, line: string, tier: number): Chord
 export const PACK_CHORDS = Object.fromEntries(
   CHORD_PACKS.map((pack) => [pack, SHAPES[pack].map(([type, lines]) => ({ type, shapes: lines.map((l, i) => parse(pack, type, l, i + 1)) }))]),
 ) as Record<ChordPack, { type: string; shapes: ChordShape[] }[]>;
-
-const BY_ID = new Map(CHORD_PACKS.flatMap((p) => PACK_CHORDS[p].flatMap((c) => c.shapes)).map((s) => [s.id, s]));
-/** Undefined for a shape the app doesn't have (any more). */
-export const chordShape = (id: string): ChordShape | undefined => BY_ID.get(id);
 
 /** A pack's shapes in the order they are learned: the first of every chord, then the second of each. */
 export const packShapes = (pack: ChordPack): ChordShape[] =>
@@ -325,3 +382,170 @@ export function voicing(shape: ChordShape, root: string, rootFret: number, tunin
   });
   return { shape, root, rootFret, notes };
 }
+
+// ---- Shapes for charts only ------------------------------------------------
+
+/** Triads, which the book leaves out: the full shapes, then the ones on three strings side by side. */
+const TRIADS: [type: string, quality: string, shapes: string[]][] = [
+  ['maj', '', [
+    aiShape('8 10 10 9 8 8 | 1 5 1 3 5 1'),
+    aiShape('x 3 5 5 5 x | 1 5 1 3'),
+    aiShape('x 3 5 5 5 3 | 1 5 1 3 5'),
+    aiShape('x x 10 12 13 12 | 1 5 1 3'),
+    aiShape('x x 10 9 8 8 | 1 3 5 1'),
+    aiShape('8 10 10 9 x x | 1 5 1 3'),
+    aiShape('x 15 14 12 13 x | 1 3 5 1'),
+    aiShape('x 15 14 12 13 12 | 1 3 5 1 3'),
+    aiShape('8 7 5 5 x x | 1 3 5 1'),
+    aiShape('8 7 5 5 5 x | 1 3 5 1 3'),
+    aiShape('8 7 5 5 5 8 | 1 3 5 1 3 1'),
+    aiShape('8 7 5 5 8 8 | 1 3 5 1 5 1'),
+    aiShape('8 7 5 x x x | 1 3 5'),
+    aiShape('12 10 10 x x x | 3 5 1'),
+    aiShape('3 3 2 x x x | 5 1 3'),
+    aiShape('x 15 14 12 x x | 1 3 5'),
+    aiShape('x 7 5 5 x x | 3 5 1'),
+    aiShape('x 10 10 9 x x | 5 1 3'),
+    aiShape('x x 10 9 8 x | 1 3 5'),
+    aiShape('x x 14 12 13 x | 3 5 1'),
+    aiShape('x x 5 5 5 x | 5 1 3'),
+    aiShape('x x x 5 5 3 | 1 3 5'),
+    aiShape('x x x 9 8 8 | 3 5 1'),
+    aiShape('x x x 12 13 12 | 5 1 3'),
+  ]],
+  ['m', 'm', [
+    aiShape('8 10 10 8 8 8 | 1 5 1 b3 5 1'),
+    aiShape('x 3 5 5 4 x | 1 5 1 b3'),
+    aiShape('x 3 5 5 4 3 | 1 5 1 b3 5'),
+    aiShape('x x 10 12 13 11 | 1 5 1 b3'),
+    aiShape('x x 10 8 8 8 | 1 b3 5 1'),
+    aiShape('8 10 10 8 x x | 1 5 1 b3'),
+    aiShape('x 15 13 12 13 x | 1 b3 5 1'),
+    aiShape('8 6 5 x x x | 1 b3 5'),
+    aiShape('11 10 10 x x x | b3 5 1'),
+    aiShape('3 3 1 x x x | 5 1 b3'),
+    aiShape('x 15 13 12 x x | 1 b3 5'),
+    aiShape('x 6 5 5 x x | b3 5 1'),
+    aiShape('x 10 10 8 x x | 5 1 b3'),
+    aiShape('x x 10 8 8 x | 1 b3 5'),
+    aiShape('x x 13 12 13 x | b3 5 1'),
+    aiShape('x x 5 5 4 x | 5 1 b3'),
+    aiShape('x x x 5 4 3 | 1 b3 5'),
+    aiShape('x x x 8 8 8 | b3 5 1'),
+    aiShape('x x x 12 13 11 | 5 1 b3'),
+  ]],
+  ['dim', 'dim', [
+    aiShape('x 3 4 5 4 x | 1 b5 1 b3'),
+    aiShape('x x 10 11 13 11 | 1 b5 1 b3'),
+    aiShape('8 9 10 8 x x | 1 b5 1 b3'),
+    aiShape('8 6 4 x x x | 1 b3 b5'),
+    aiShape('11 9 10 x x x | b3 b5 1'),
+    aiShape('2 3 1 x x x | b5 1 b3'),
+    aiShape('x 15 13 11 x x | 1 b3 b5'),
+    aiShape('x 6 4 5 x x | b3 b5 1'),
+    aiShape('x 9 10 8 x x | b5 1 b3'),
+    aiShape('x x 10 8 7 x | 1 b3 b5'),
+    aiShape('x x 13 11 13 x | b3 b5 1'),
+    aiShape('x x 4 5 4 x | b5 1 b3'),
+    aiShape('x x x 5 4 2 | 1 b3 b5'),
+    aiShape('x x x 8 7 8 | b3 b5 1'),
+    aiShape('x x x 11 13 11 | b5 1 b3'),
+  ]],
+  ['aug', 'aug', [
+    aiShape('x 3 2 1 1 x | 1 3 #5 1'),
+    aiShape('x x 10 9 9 8 | 1 3 #5 1'),
+    aiShape('8 7 6 5 x x | 1 3 #5 1'),
+    aiShape('8 7 6 x x x | 1 3 #5'),
+    aiShape('12 11 10 x x x | 3 #5 1'),
+    aiShape('4 3 2 x x x | #5 1 3'),
+    aiShape('x 3 2 1 x x | 1 3 #5'),
+    aiShape('x 7 6 5 x x | 3 #5 1'),
+    aiShape('x 11 10 9 x x | #5 1 3'),
+    aiShape('x x 10 9 9 x | 1 3 #5'),
+    aiShape('x x 2 1 1 x | 3 #5 1'),
+    aiShape('x x x 5 5 4 | 1 3 #5'),
+    aiShape('x x x 9 9 8 | 3 #5 1'),
+  ]],
+  ['sus4', 'sus4', [
+    aiShape('x 3 5 5 6 x | 1 5 1 4'),
+    aiShape('x 3 5 5 6 3 | 1 5 1 4 5'),
+    aiShape('8 10 10 10 8 8 | 1 5 1 4 5 1'),
+    aiShape('x x 10 12 13 13 | 1 5 1 4'),
+    aiShape('8 8 5 x x x | 1 4 5'),
+    aiShape('13 10 10 x x x | 4 5 1'),
+    aiShape('3 3 3 x x x | 5 1 4'),
+    aiShape('x 15 15 12 x x | 1 4 5'),
+    aiShape('x 8 5 5 x x | 4 5 1'),
+    aiShape('x 10 10 10 x x | 5 1 4'),
+    aiShape('x x 10 10 8 x | 1 4 5'),
+    aiShape('x x 15 12 13 x | 4 5 1'),
+    aiShape('x x 5 5 6 x | 5 1 4'),
+    aiShape('x x x 5 6 3 | 1 4 5'),
+    aiShape('x x x 10 8 8 | 4 5 1'),
+    aiShape('x x x 12 13 13 | 5 1 4'),
+  ]],
+  ['sus2', 'sus2', [
+    aiShape('x 3 5 5 3 x | 1 5 1 2'),
+    aiShape('x 3 5 5 3 3 | 1 5 1 2 5'),
+    aiShape('x x 10 12 13 10 | 1 5 1 2'),
+  ]],
+  ['5', '5', [
+    aiShape('x 3 5 5 x x | 1 5 1'),
+    aiShape('8 10 10 x x x | 1 5 1'),
+    aiShape('x x 10 12 13 x | 1 5 1'),
+    aiShape('x 3 5 x x x | 1 5'),
+    aiShape('8 10 x x x x | 1 5'),
+    aiShape('x x 10 12 x x | 1 5'),
+  ]],
+];
+
+const TUNING = INSTRUMENTS.guitar.tuning;
+
+/** Notes on a C root as a line for `parse`, as low on the neck as they go without open strings. */
+function written(notes: { string: number; midi: number; label: string }[]): string {
+  const frets = notes.map((n) => n.midi - pitchAt(n.string, 0, TUNING));
+  const low = Math.min(...frets);
+  const by = 1 - low + mod12(low - 1);
+  const at = [6, 5, 4, 3, 2, 1].map((s) => {
+    const i = notes.findIndex((n) => n.string === s);
+    return i < 0 ? 'x' : frets[i] + by;
+  });
+  return `${at.join(' ')} | ${notes.map((n) => n.label).join(' ')}`;
+}
+
+/** A chord's inversions on the same strings: every note moves up to the chord's next one, until they are all back. */
+function inversions(notes: { string: number; midi: number; label: string }[]): string[] {
+  const tones = [...notes].sort((a, b) => mod12(a.midi) - mod12(b.midi));
+  const lines: string[] = [];
+  let now = notes;
+  for (let i = 1; i < tones.length; i++) {
+    now = now.map(({ string, midi, label }) => {
+      const next = tones[(tones.findIndex((t) => t.label === label) + 1) % tones.length];
+      return { string, midi: midi + mod12(next.midi - midi), label: next.label };
+    });
+    lines.push(written(now));
+  }
+  return lines;
+}
+
+/** The book's inversions: of the basic chords with every note once, the 7th or the 5th above the root. */
+const inverted = (type: string): string[] =>
+  PACK_CHORDS.basic
+    .find((c) => c.type === type)!
+    .shapes.filter(({ notes }) => notes.length === 4 && /^1 (bb?7|7) \S*3 |^1 b?5 (bb?7|7) \S*3/.test(notes.map((n) => n.label).join(' ')))
+    .flatMap((s) => inversions(drawVoicing(s, { by: 'note', roots: ['C'] }, TUNING).notes));
+
+/** Shapes that count for a chart's chords, but that the Chords drill doesn't teach. */
+export const CHART_SHAPES: readonly ChordShape[] = [
+  ...TRIADS.flatMap(([type, quality, lines]) => lines.map((line, i) => ({ ...parse('triad', type, line, i + 1), quality }))),
+  ...['maj7', '7', 'm7', 'm7b5'].flatMap((type) =>
+    inverted(type).map((line, i) => {
+      const shape = parse('inversion', type, line, i + 1);
+      return { ...shape, bass: shape.notes[0].label };
+    }),
+  ),
+];
+
+const BY_ID = new Map([...CHORD_PACKS.flatMap((p) => PACK_CHORDS[p].flatMap((c) => c.shapes)), ...CHART_SHAPES].map((s) => [s.id, s]));
+/** Undefined for a shape the app doesn't have (any more). */
+export const chordShape = (id: string): ChordShape | undefined => BY_ID.get(id);

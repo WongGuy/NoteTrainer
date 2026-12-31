@@ -36,6 +36,7 @@ function reader(ws) {
   ws.onmessage = (e) => {
     if (typeof e.data !== 'string') {
       const v = new DataView(e.data);
+      if (v.getUint8(0) !== 1) return; // the scope's
       meters.push({ frames: v.getUint16(2, true), dropouts: v.getUint32(4, true), frame: v.getFloat64(8, true), peak: v.getFloat32(16, true), level: v.getFloat32(20, true) });
       return;
     }
@@ -115,6 +116,16 @@ send(ws, { type: 'fake_pluck', midi: 45, amp: 0.3, voice: 1 });
 await sleep(400);
 const pitch = r.queue.filter((m) => m.type === 'events').flatMap((m) => m.events).filter((e) => e[0] === 3 && e[3] > 0);
 check('tuner mode streams pitch', pitch.length > 10 && Math.abs(pitch.at(-1)[4] - 45) < 0.2, `${pitch.length} readings, last midi ${pitch.at(-1)?.[4]?.toFixed(2)}`);
+
+// 5b. ringing strings: a strum is any of the chords listed, and its event says which of what list
+const ways = [[48, 55, 58, 64], [48, 58, 64, 67]];
+send(ws, { type: 'params', params: { ringing: 1 }, chords: { id: 7, list: ways } });
+await sleep(600);
+r.queue.length = 0;
+for (const [voice, midi] of ways[1].entries()) send(ws, { type: 'fake_pluck', midi, amp: 0.3, voice });
+await sleep(700);
+const strums = r.queue.filter((m) => m.type === 'events').flatMap((m) => m.events).filter((e) => e[0] === 6);
+check('a strum of one of the chords listed', strums.length === 1 && strums[0][3] === 7 && strums[0][4] === 1, JSON.stringify(strums));
 
 // 6. a second page takes over
 const ws2 = await connect(ALLOWED);

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[cfg(feature = "asio")]
 use cpal::Sample;
-use nt_dsp::{Detector, Event, Params, ScopePoint, SCOPE_LEN};
+use nt_dsp::{Chords, Detector, Event, Params, ScopePoint, SCOPE_LEN};
 
 /// Live numbers the callback publishes for the meter and the page's clock.
 pub struct Shared {
@@ -63,7 +63,7 @@ pub struct StreamSpec {
 #[cfg_attr(not(feature = "asio"), allow(dead_code))]
 pub struct Capture {
     det: Detector,
-    params: rtrb::Consumer<Params>,
+    params: rtrb::Consumer<(Params, Chords)>,
     events: rtrb::Producer<Event>,
     /// Scope points (with their index) for the settings page's live view.
     scope: rtrb::Producer<(u64, ScopePoint)>,
@@ -81,8 +81,8 @@ pub struct Capture {
 impl Capture {
     pub fn new(
         spec: StreamSpec,
-        params: Params,
-        params_rx: rtrb::Consumer<Params>,
+        (params, chords): (Params, Chords),
+        params_rx: rtrb::Consumer<(Params, Chords)>,
         events_tx: rtrb::Producer<Event>,
         scope_tx: rtrb::Producer<(u64, ScopePoint)>,
         shared: Arc<Shared>,
@@ -90,8 +90,10 @@ impl Capture {
     ) -> Self {
         let channels = spec.channels.max(1);
         shared.sample_rate.store(spec.sample_rate, Release);
+        let mut det = Detector::new(spec.sample_rate as f32, params.sanitized());
+        det.set_chords(&chords);
         Self {
-            det: Detector::new(spec.sample_rate as f32, params.sanitized()),
+            det,
             params: params_rx,
             events: events_tx,
             scope: scope_tx,
@@ -111,8 +113,9 @@ impl Capture {
         while let Ok(p) = self.params.pop() {
             latest = Some(p);
         }
-        if let Some(p) = latest {
+        if let Some((p, chords)) = latest {
             self.det.set_params(p.sanitized());
+            self.det.set_chords(&chords);
         }
         self.pushed = false;
     }

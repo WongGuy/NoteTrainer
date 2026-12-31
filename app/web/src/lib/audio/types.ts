@@ -2,7 +2,7 @@ import type { DetectorParams } from './params';
 
 /** 'repeat': a pick that gave the same note as the pick just before it (within the
  * repeat window), so it is treated as part of that pick, not as a new note.
- * 'chord': the chord asked for (see askChord), strummed; 'wrong-chord': that chord strummed
+ * 'chord': the chord asked for (see askChord and askWays), strummed; 'wrong-chord': that chord strummed
  * with one note wrong, `midi`. */
 export type DetectorKind = 'note' | 'unpitched' | 'pitch' | 'onset' | 'repeat' | 'chord' | 'wrong-chord';
 const KINDS: Record<number, DetectorKind> = { 1: 'note', 2: 'unpitched', 3: 'pitch', 4: 'onset', 5: 'repeat', 6: 'chord', 7: 'wrong-chord' };
@@ -24,6 +24,14 @@ export interface DetectorEvent {
   freqHz: number;
   clarity: number;
   levelDb: number;
+  /** 'chord', of one that may be played in many ways (askWays): the notes of the one played. */
+  notes?: readonly number[];
+}
+
+/** Every way to play the chord asked for, as MIDI notes: a strum may be any of them. Its events say which, by `id` and place. */
+export interface AskedWays {
+  id: number;
+  list: readonly (readonly number[])[];
 }
 
 export interface InputInfo {
@@ -60,8 +68,8 @@ export interface ScopeChunk {
 
 export interface AudioInput {
   readonly info: InputInfo | null;
-  start(params: DetectorParams): Promise<InputInfo>;
-  setParams(params: DetectorParams): void;
+  start(params: DetectorParams, ways: AskedWays): Promise<InputInfo>;
+  setParams(params: DetectorParams, ways: AskedWays): void;
   stop(): void;
   /**
    * Hand over the raw input as well, in order; `first` is the device frame of `samples[0]`.

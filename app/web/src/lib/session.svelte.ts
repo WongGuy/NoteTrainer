@@ -3,11 +3,11 @@
 // (Fretboard, Intervals, Chart) owns one session, and a session only hears notes while its
 // page is open, so playing on one page never answers the other's drill.
 
-import type { DrillEngine, NoteOutcome, QueueItem, Target } from './drill';
+import { itemName, type DrillEngine, type NoteOutcome, type QueueItem, type Target } from './drill';
 import { audio, onDetector, setTunerMode } from './audio/engine.svelte';
 import type { DetectorEvent } from './audio/types';
 import { synced } from './settings.svelte';
-import { chordName } from '../../../shared/chordShapes';
+import type { Voicing } from '../../../shared/chordShapes';
 import { midiName, pcName } from '../../../shared/theory';
 import { autoPauseMs } from '../../../shared/types';
 import { capLog } from './debug/capture';
@@ -35,6 +35,8 @@ export interface StageView {
   missed: boolean;
   /** Chords drill: the strings played of the current chord, and whether it had to be shown. */
   picked: number[];
+  /** Chart drill, chords: how the last one was played. */
+  lastWay: Voicing | null;
   shown: boolean;
   feedback: Feedback | null;
   correct: number;
@@ -60,6 +62,7 @@ export class DrillSession {
     leadPlayed: false,
     missed: false,
     picked: [],
+    lastWay: null,
     shown: false,
     feedback: null,
     correct: 0,
@@ -112,6 +115,7 @@ export class DrillSession {
     v.leadPlayed = e.leadPlayed;
     v.missed = e.missed;
     v.picked = e.picks.map(([string]) => string);
+    v.lastWay = e.lastWay;
     v.shown = e.shown;
     v.correct = e.session.correct;
     v.wrong = e.session.wrong;
@@ -173,10 +177,11 @@ export class DrillSession {
     if (ev.kind !== 'note' && ev.kind !== 'chord' && ev.kind !== 'wrong-chord') return;
     const target = e.current;
     const paused = e.paused;
+    const asked = e.queue[0];
     const out =
       ev.kind === 'note'
         ? e.onNote(ev.midi, ev.pluckMs, ev.receivedMs)
-        : e.onStrum(ev.kind === 'chord' ? null : ev.midi, ev.pluckMs, ev.receivedMs);
+        : e.onStrum(ev.kind === 'chord' ? null : ev.midi, ev.pluckMs, ev.receivedMs, ev.notes);
     capLog('outcome', {
       mode: e.mode,
       outcome: out.kind,
@@ -193,7 +198,7 @@ export class DrillSession {
     if (out.kind === 'correct' || out.kind === 'part') {
       this.view.feedback = { text: out.kind === 'part' ? out.note.spelled : out.spelled, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'strum') {
-      this.view.feedback = { text: chordName(out.voicing), octave: '', correct: true, seq: ++this.seq };
+      this.view.feedback = { text: itemName(asked), octave: '', correct: true, seq: ++this.seq };
     } else if (out.kind === 'lead' && out.ok) {
       this.view.feedback = { text: out.target.root, octave: midiName(ev.midi), correct: true, seq: ++this.seq };
     } else if (out.kind === 'wrong' || out.kind === 'lead') {

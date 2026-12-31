@@ -198,6 +198,17 @@ const withChart = (config: object = {}) => ({ 'nt.charts': [CHART], 'nt.chartDri
 const TRASH = '.panel .icons [aria-expanded]';
 const withPlaylist = () => ({ ...withChart({ playlist: 'Turtle Set' }), 'nt.charts': [{ ...CHART, playlists: ['Turtle Set'] }] });
 const charts = () => import('../../../web/src/lib/charts.svelte');
+/** A session on a chart's chords, and how to play notes in it. */
+async function chartChords() {
+  await listen();
+  const c = await charts();
+  c.startOrResume();
+  await find('.chord.current');
+  return (midi: number) => {
+    const now = performance.now();
+    (c.session as unknown as { onEvent(e: object): void }).onEvent({ kind: 'note', midi, pluckMs: now, receivedMs: now });
+  };
+}
 
 async function pinSquare() {
   const dot = await find('.stats svg .mean-dot');
@@ -471,7 +482,7 @@ export const SCENES: Scene[] = [
       await listen();
       const c = await charts();
       const { intervalRound } = await import('./data');
-      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 2 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: 'A', parts: ['3', '5', '7'], marks: { '0.0': { ms: 1240, misses: 0 }, '1.0': { ms: 1810, misses: 2 } } };
+      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 2 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: 'A', ask: 'intervals', kinds: [], parts: ['3', '5', '7'], marks: { '0.0': { ms: 1240, misses: 0 }, '1.0': { ms: 1810, misses: 2 } } };
       c.charts.phase = 'done';
     },
   },
@@ -484,8 +495,62 @@ export const SCENES: Scene[] = [
       await listen();
       const c = await charts();
       const { intervalRound } = await import('./data');
-      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 1 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: '2-4', parts: ['3', '7'], marks: {} };
+      c.charts.summary = { ...intervalRound(), limit: { goal: 'loops', length: 1 }, early: false, activeMs: 60_000, chartId: CHART.id, title: CHART.title, part: '2-4', ask: 'intervals', kinds: [], parts: ['3', '7'], marks: {} };
       c.charts.phase = 'done';
+    },
+  },
+  { id: 'chart-chords', label: 'Chart, chords', page: 'chart', saved: withChart({ ask: 'chords' }), act: listen },
+  { id: 'chart-chords-session', label: 'Chart, chords session', page: 'chart', saved: withChart({ ask: 'chords' }), notes: false, act: async () => void (await chartChords()) },
+  {
+    id: 'chart-chords-repeat',
+    label: 'Chart, a chord note played twice',
+    page: 'chart',
+    saved: withChart({ ask: 'chords' }),
+    notes: false,
+    act: async () => {
+      const play = await chartChords();
+      play(48);
+      play(48);
+    },
+  },
+  {
+    id: 'chart-chords-none',
+    label: 'Chart, no such chord shape',
+    page: 'chart',
+    saved: withChart({ ask: 'chords' }),
+    notes: false,
+    act: async () => {
+      const play = await chartChords();
+      play(48);
+      play(79);
+    },
+  },
+  {
+    id: 'chart-chords-results',
+    label: 'Chart, chords results',
+    page: 'chart',
+    saved: withChart({ ask: 'chords' }),
+    act: async () => {
+      await listen();
+      const c = await charts();
+      const { intervalRound } = await import('./data');
+      const chord = (name: string, i: number, ms: number) => ({ name, done: true, interrupted: false, ms, misses: i === 1 ? [{ midi: 47, outside: false }] : [] });
+      c.charts.summary = {
+        ...intervalRound(),
+        history: ['Cm7', 'F7', 'Bb7/D', 'Ebmaj7'].map((n, i) => chord(n, i, 3200 + 500 * i)),
+        kinds: ['m7', '7', '7', 'maj7'].map((n, i) => chord(n, i, 800 + 120 * i)),
+        limit: { goal: 'loops', length: 1 },
+        early: false,
+        activeMs: 60_000,
+        chartId: CHART.id,
+        title: CHART.title,
+        part: 'A',
+        ask: 'chords',
+        parts: [],
+        marks: { '0.0': { ms: 3200, misses: 0 }, '1.0': { ms: 3700, misses: 1 } },
+      };
+      c.charts.phase = 'done';
+      await click('.results .icon');
     },
   },
   { id: 'chart-none', label: 'Chart, none yet', page: 'chart', act: listen },

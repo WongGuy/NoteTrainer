@@ -87,7 +87,7 @@ export async function listen() {
   mine.onError = (message) => stop(message);
   try {
     const { defaults } = await loadDsp();
-    const info = await mine.start({ ...defaults, yinThreshold: 0.15 });
+    const info = await mine.start({ ...defaults, yinThreshold: 0.15 }, { id: 0, list: [] });
     if (input !== mine) return mine.stop();
     sampleRate = info.sampleRate;
     rec.listening = true;
