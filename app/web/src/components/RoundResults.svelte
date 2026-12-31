@@ -9,6 +9,7 @@
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
   import { pcName } from '../../../shared/theory';
   import { niceCeil } from '../lib/axis';
+  import NoteBreakdown from './NoteBreakdown.svelte';
 
   let {
     result,
@@ -17,6 +18,7 @@
     countsTitle,
     historyTitle = 'note history',
     historyToggle = 'Toggle note history',
+    byNote = false,
     children,
   }: {
     result: RoundSummary & { limit: RoundLimit; early: boolean; activeMs: number };
@@ -29,6 +31,8 @@
     /** Over the history, and what its button does. */
     historyTitle?: string;
     historyToggle?: string;
+    /** A switch between the chart over time and a bar per note asked. */
+    byNote?: boolean;
     /** More stats, under the row of small ones. */
     children?: Snippet;
   } = $props();
@@ -39,6 +43,7 @@
   const clock = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
   let showHistory = $state(false);
+  let showNotes = $state(false);
 
   // ---- Chart -------------------------------------------------------------
   const W = 860;
@@ -120,8 +125,36 @@
     </div>
 
     <div class="chart">
+      {#if byNote && pts.length}
+        <div class="chart-head">
+          <span class="seg small" role="group" aria-label={ai('Chart')}>
+            <button
+              class="over-time"
+              class:sel={!showNotes}
+              aria-pressed={!showNotes}
+              aria-label={ai('Over Time')}
+              data-tip={ai('Over Time')}
+              onclick={() => (showNotes = false)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12M4.5 10.5l3-4 2.5 2.5 3.5-5" /></svg>
+            </button>
+            <button
+              class="by-note"
+              class:sel={showNotes}
+              aria-pressed={showNotes}
+              aria-label={ai('By Note')}
+              data-tip={ai('By Note')}
+              onclick={() => (showNotes = true)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12M5.5 11.5v-4M8.75 11.5v-7M12 11.5v-5.5" /></svg>
+            </button>
+          </span>
+        </div>
+      {/if}
       {#if pts.length === 0}
         <p class="muted empty">No notes played.</p>
+      {:else if showNotes}
+        <NoteBreakdown history={result.history} />
       {:else}
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -299,6 +332,24 @@
   }
   .chart {
     position: relative;
+  }
+  .chart-head {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 0.4rem;
+  }
+  .chart-head button {
+    position: relative;
+    display: inline-flex;
+  }
+  .chart-head svg {
+    width: 1.15rem;
+    height: 1.15rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .empty {
     text-align: center;

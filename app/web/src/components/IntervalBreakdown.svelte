@@ -3,6 +3,7 @@
   import { ai } from '../../../shared/ai';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { DRILL_INTERVALS } from '../../../shared/intervals';
+  import { statsByName } from '../lib/breakdown';
 
   let {
     history,
@@ -15,19 +16,7 @@
     title?: string;
   } = $props();
 
-  let columns = $derived(
-    names.flatMap((name) => {
-      const tries = history.filter((n) => n.done && n.name === name);
-      if (!tries.length) return [];
-      const times = tries.filter((n) => !n.interrupted && n.ms != null).map((n) => n.ms!);
-      const mean = times.reduce((s, ms) => s + ms, 0) / times.length;
-      return {
-        name,
-        perMinute: mean > 0 ? Math.round(60_000 / mean) : null,
-        accuracy: Math.round((100 * tries.filter((n) => !n.misses.length).length) / tries.length),
-      };
-    }),
-  );
+  let columns = $derived(statsByName(history, names));
 </script>
 
 <div class="scroll">

@@ -131,6 +131,12 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.locator('.results .note')).toHaveCount(0);
     await page.getByRole('button', { name: 'Toggle note history' }).click();
     await expect(page.locator('.results .note')).toHaveCount(3);
+    // The chart switch: a bar per note, and back to speed over time.
+    await page.getByRole('button', { name: 'By Note' }).click();
+    await expect(page.getByRole('img', { name: 'Speed and accuracy per note' })).toBeVisible();
+    await expect(page.getByRole('img', { name: /notes per minute/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Over Time' }).click();
+    await expect(page.getByRole('img', { name: /notes per minute/ })).toBeVisible();
     // Back to one-minute rounds for the next run.
     await page.getByRole('button', { name: 'Time', exact: true }).click();
     await page.getByRole('group', { name: 'Session length in minutes' }).getByRole('button', { name: '1', exact: true }).click();

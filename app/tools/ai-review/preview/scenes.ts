@@ -111,6 +111,22 @@ async function allSession() {
   b.refresh();
   return b;
 }
+/** A finished round. */
+async function fretboardDone() {
+  await listen();
+  const { fret } = await fretboard();
+  const { round } = await import('./data');
+  fret.summary = {
+    ...round(),
+    limit: { goal: 'notes', length: 30 },
+    early: false,
+    activeMs: 60_000,
+    box: DEFAULT_FRETBOARD.box,
+    spelling: 'all',
+    instrument: 'guitar',
+  };
+  fret.phase = 'done';
+}
 const ALL = board({ shape: 'all', box: { loString: 1, hiString: 6, loFret: 0, hiFret: 11 } });
 const VIEW = '.stats .pickers .seg';
 
@@ -260,20 +276,15 @@ export const SCENES: Scene[] = [
     id: 'fretboard-results',
     label: 'Fretboard, results',
     page: 'fretboard',
+    act: fretboardDone,
+  },
+  {
+    id: 'fretboard-results-by-note',
+    label: 'Fretboard, results by note',
+    page: 'fretboard',
     act: async () => {
-      await listen();
-      const { fret } = await fretboard();
-      const { round } = await import('./data');
-      fret.summary = {
-        ...round(),
-        limit: { goal: 'notes', length: 30 },
-        early: false,
-        activeMs: 60_000,
-        box: DEFAULT_FRETBOARD.box,
-        spelling: 'all',
-        instrument: 'guitar',
-      };
-      fret.phase = 'done';
+      await fretboardDone();
+      await click('.results .by-note');
     },
   },
   { id: 'intervals', label: 'Intervals', page: 'intervals', act: listen },

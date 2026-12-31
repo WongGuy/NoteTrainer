@@ -116,6 +116,7 @@
             details={details(fret.summary)}
             outsideWord={all ? OCTAVE_LABEL.count : 'outside the box'}
             countsTitle={all ? OCTAVE_LABEL.counts : 'right / wrong note / right note outside the box'}
+            byNote
           />
         {/key}
       {:else if !startable}

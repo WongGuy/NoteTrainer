@@ -5,7 +5,7 @@ import { drawVoicing } from '../../../shared/chordShapes';
 import { ChordDeck, ChordQueue, chordTry } from '../../../shared/chordSrs';
 import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, ROOT_FRETS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
-import { mod12, targetPc } from '../../../shared/theory';
+import { ROOTS, mod12, pitchClass, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
 const DAY = 86_400_000;
@@ -171,8 +171,10 @@ export function round() {
   const r = random(3);
   const events: RoundEvent[] = [];
   for (let t = 1500; t < 60_000; t += 1200 + r() * 1500) {
-    if (r() < 0.2) events.push({ t: t - 600, name: 'A', midi: 47, ok: false });
-    events.push({ t, name: 'A', midi: 45, ok: true, ms: 1200 + r() * 900 });
+    const name = ROOTS[Math.floor(r() * ROOTS.length)];
+    const midi = 48 + pitchClass(name);
+    if (r() < 0.2) events.push({ t: t - 600, name, midi: midi + 1, ok: false });
+    events.push({ t, name, midi, ok: true, ms: 1200 + r() * 900 });
   }
   return summarizeRound(events, 60_000);
 }
