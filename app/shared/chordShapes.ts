@@ -383,6 +383,12 @@ export function voicing(shape: ChordShape, root: string, rootFret: number, tunin
   return { shape, root, rootFret, notes };
 }
 
+/** A shape on its own, for a picture of it: as low on the neck as it goes, with any root. */
+export const loneShape = (shape: ChordShape, tuning: readonly number[]): Voicing => voicing(shape, 'C', 1 - shape.low, tuning);
+
+/** What a shape is called without a root: "13b9", "7/b7". */
+export const shapeName = (s: ChordShape): string => s.quality + (s.bass ? `/${s.bass}` : '');
+
 // ---- Shapes for charts only ------------------------------------------------
 
 /** Triads, which the book leaves out: the full shapes, then the ones on three strings side by side. */

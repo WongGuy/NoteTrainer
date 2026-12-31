@@ -3,7 +3,7 @@
   // order they are learned. Known ones are bright, those being learned outlined. The
   // shape hovered or selected shows in full below, with its stats.
   import { ai } from '../../../shared/ai';
-  import { PACK_CHORDS, chordShape, voicing, type ChordPack, type ChordShape } from '../../../shared/chordShapes';
+  import { PACK_CHORDS, chordShape, loneShape, shapeName, type ChordPack } from '../../../shared/chordShapes';
   import { chordStats } from '../../../shared/chordSrs';
   import { INSTRUMENTS } from '../../../shared/instruments';
   import { account } from '../lib/account.svelte';
@@ -35,9 +35,6 @@
     const shape = id ? chordShape(id) : undefined;
     return shape?.pack === pack ? { shape, stats: stats.get(shape.id), card: deck.cards.get(shape.id) } : null;
   });
-  /** A shape as the detail draws it: which root doesn't matter, so the frets aren't numbered. */
-  const drawn = (shape: ChordShape) => voicing(shape, 'C', 1 - shape.low, tuning);
-  const nameOf = (s: ChordShape) => s.quality + (s.bass ? `/${s.bass}` : '');
   const days = (n: number) => (n <= 0 ? ai('Today') : ai(`${n} d`));
 </script>
 
@@ -52,7 +49,7 @@
             class={state}
             class:shown={shown?.shape === s}
             aria-pressed={pinned === s.id}
-            aria-label={ai(`${nameOf(s)} shape ${s.tier}, ${STATE[state]}`)}
+            aria-label={ai(`${shapeName(s)} shape ${s.tier}, ${STATE[state]}`)}
             data-shape={s.id}
             onpointerenter={() => (hovered = s.id)}
             onpointerleave={() => (hovered = null)}
@@ -67,9 +64,9 @@
   <!-- With no shape to show, its place is kept, so nothing moves when there is one. -->
   <div class="detail">
     {#if shown}
-      <div class="board"><ChordBoard voicing={drawn(shown.shape)} name={nameOf(shown.shape)} {tuning} reveal /></div>
+      <div class="board"><ChordBoard voicing={loneShape(shown.shape, tuning)} name={shapeName(shown.shape)} {tuning} reveal /></div>
       <div class="about">
-        <span class="name">{nameOf(shown.shape)}</span>
+        <span class="name">{shapeName(shown.shape)}</span>
         <div class="tiles num">
           <div class="tile"><span class="v">{shown.stats ? npm(shown.stats.meanMs) : '–'}</span><span class="k">{ai('notes/min')}</span></div>
           <div class="tile"><span class="v">{shown.stats ? acc(shown.stats.errorRate) : '–'}</span><span class="k">{ai('accuracy')}</span></div>
