@@ -161,6 +161,54 @@ fn strummed_any_way() {
     assert!(right * 100 >= n * 70 && told_wrong * 100 <= n * 5 && passed * 100 <= n * 3 * 5);
 }
 
+/// The ways of one chord that differ only in their octaves, all asked at once: which was it?
+/// (A string's fundamental can be weak, and then it looks like the note an octave up.)
+#[test]
+fn strummed_in_which_octave() {
+    // F#m7b5, whose C and E in particular can be at either end.
+    const WAYS: [[u8; 4]; 5] = [[54, 60, 64, 69], [54, 64, 69, 72], [60, 66, 69, 76], [64, 69, 72, 78], [66, 72, 76, 81]];
+    let (mut right, mut other, mut n) = (0, 0, 0);
+    for seed in 1..=40 {
+        let mut g = Guitar::new(48_000.0, seed);
+        g.det.set_chords(&Chords::new(1, WAYS.iter().map(|w| w.as_slice())));
+        for (i, way) in WAYS.iter().enumerate() {
+            for (s, &midi) in way.iter().enumerate() {
+                g.pick(s, midi as i32);
+                g.wait(0.008);
+            }
+            g.wait(0.6);
+            n += 1;
+            for e in g.heard.drain(..).filter(|e| e.kind == EventKind::Chord) {
+                *(if e.midi == i as f32 { &mut right } else { &mut other }) += 1;
+            }
+        }
+    }
+    println!("{right} of {n} strums right, {other} in other octaves");
+    assert!(right * 100 >= n * 80 && other * 100 <= n);
+}
+
+/// A strum has something near every harmonic of a low note, which another way to play the chord may have.
+#[test]
+fn strummed_not_one_low_note() {
+    const WAYS: [[u8; 4]; 3] = [[42, 52, 57, 60], [45, 54, 60, 64], [54, 60, 64, 69]];
+    let (mut right, mut notes, n) = (0, 0, 200);
+    for seed in 1..=n {
+        let mut g = Guitar::new(48_000.0, seed);
+        g.det.set_chords(&Chords::new(1, WAYS.iter().map(|w| w.as_slice())));
+        for (s, &midi) in WAYS[2].iter().enumerate() {
+            g.pick(s, midi as i32);
+            g.wait(0.012);
+        }
+        g.wait(0.4);
+        for (kind, i) in g.take() {
+            right += (kind == EventKind::Chord && i == 2) as u64;
+            notes += (kind == EventKind::Note) as u64;
+        }
+    }
+    println!("{right} of {n} strums right, {notes} heard as a note");
+    assert!(right * 100 >= n * 95 && notes == 0);
+}
+
 #[test]
 fn a_note_picked_twice() {
     let mut g = Guitar::new(48_000.0, 5);

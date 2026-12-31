@@ -16,7 +16,9 @@
 //!   right nor clearly wrong is [`Heard::Unsure`].
 //! - **Any of many**: a chart leaves the shape to the player, so there the strum is compared
 //!   with every way to play the chord ([`Chords`]) and the near misses of those that explain it
-//!   best, a few in each frame so that no block takes long.
+//!   best, a few in each frame so that no block takes long. Ways that differ only in octaves
+//!   fit about equally well, as a note's harmonics hold all of those of the one an octave up.
+//!   Between them it is the harmonics only some of them have that decide.
 //!
 //! Developed on a recorded guitar, which [`HARMONICS`] are from (see
 //! `examples/score_chords.rs`), and checked on a brighter one (`tests/ringing.rs`). Runs at about 12 kHz. Never allocates after `new`.
@@ -106,6 +108,9 @@ const OWN: usize = 50;
 /// A note's odd harmonics, and those that aren't every third, carry at least this share of
 /// it. Less, and it is the note an octave (or a twelfth) up.
 const SHARE: f32 = 0.3;
+/// A note mostly has at least this much of the sound at its fundamental. Without it, it takes
+/// the longest look to be sure: a strum has something near every harmonic of a note far below it.
+const FUNDAMENTAL: f32 = 0.01;
 /// How much more of the sound the note an octave down has to hold to be the one after all.
 const BRIGHTER: f32 = 1.7;
 
@@ -132,6 +137,14 @@ const EXPLAINED: f32 = 0.3;
 const PER_NOTE: f32 = 0.02;
 /// The ways that explain a strum best, whose near misses it is compared with.
 const CLOSEST: usize = 8;
+/// Among ways with the same notes in other octaves, how much sound at harmonics that a way
+/// doesn't have counts against it, next to how well it fits. Fit says little there: it goes
+/// by how loud each harmonic was on the recorded guitar.
+const OTHER_OCTAVE: f32 = 10.0;
+/// The lowest bins, up to about 1.5 kHz, are looked at for that, this far around a harmonic
+/// (in widths of the window's peak).
+const LINE_BINS: usize = 512;
+const LINE_WIDTH: f32 = 1.6;
 /// Fits tried in each frame.
 const PER_FRAME: usize = 12;
 
@@ -160,6 +173,26 @@ struct Wait {
     stage: usize,
 }
 
+/// A set of the lowest `LINE_BINS`.
+#[derive(Clone, Copy)]
+struct Lines([u64; LINE_BINS / 64]);
+
+impl Lines {
+    const NONE: Self = Self([0; LINE_BINS / 64]);
+
+    fn add(&mut self, bin: usize) {
+        self.0[bin / 64] |= 1 << (bin % 64);
+    }
+
+    fn add_all(&mut self, other: &Lines) {
+        self.0.iter_mut().zip(&other.0).for_each(|(a, b)| *a |= b);
+    }
+
+    fn has(&self, bin: usize) -> bool {
+        self.0[bin / 64] >> (bin % 64) & 1 > 0
+    }
+}
+
 /// A few notes, as indexes from `LOW`.
 #[derive(Clone, Copy)]
 struct Few {
@@ -181,6 +214,12 @@ impl Few {
 
     fn all(&self) -> &[i32] {
         &self.notes[..self.len]
+    }
+
+    /// The same notes but for their octaves.
+    fn same_but_octaves(&self, other: &Few) -> bool {
+        let count = |f: &Few, pc: i32| f.all().iter().filter(|m| *m % 12 == pc).count();
+        (0..12).all(|pc| count(self, pc) == count(other, pc))
     }
 
     /// The same notes, in any order.
@@ -209,6 +248,8 @@ struct Templates {
     /// `NOTES` rows of `bins`, each of length 1.
     rows: Vec<f32>,
     gram: Vec<f32>,
+    /// Where each note's harmonics are.
+    lines: [Lines; NOTES],
 }
 
 pub struct Ringing {
@@ -314,7 +355,7 @@ impl Ringing {
             bins,
             lens,
             peaks,
-            set: Templates { rows: vec![0.0; NOTES * bins], gram: vec![0.0; NOTES * NOTES] },
+            set: Templates { rows: vec![0.0; NOTES * bins], gram: vec![0.0; NOTES * NOTES], lines: [Lines::NONE; NOTES] },
             lobe: vec![0.0; LOBE + 2],
             built: 0,
             a4: 440.0,
@@ -485,10 +526,10 @@ impl Ringing {
         if level < self.floor_db {
             return None;
         }
-        let (j, clarity) = self.one_note(w.stage);
+        let (j, clarity, fundamental) = self.one_note(w.stage);
         #[cfg(feature = "trace")]
         eprintln!("pick {:.3}s stage {} note {} clear {clarity:.3} level {level:.1}", w.first as f32 / self.fs, w.stage, j as i32 + LOW);
-        let sure = clarity >= ONE_NOTE[w.stage];
+        let sure = clarity >= ONE_NOTE[w.stage] && (w.stage == 2 || fundamental >= FUNDAMENTAL);
         if w.stage < 2 && !sure {
             self.wait = Some(Wait { stage: w.stage + 1, ..w });
             return None;
@@ -590,7 +631,7 @@ impl Ringing {
         eprintln!("strum {:.2}s best {index} {:?} {own:.3} near miss {:.3} ({})", s.first as f32 / self.fs, self.ways[index].all().iter().map(|m| m + LOW).collect::<Vec<_>>(), s.miss.0, s.miss.1 + LOW);
         // How much of it is left unexplained says more of the guitar than of the chord.
         if own < s.miss.0 {
-            return Heard::Way { index };
+            return Heard::Way { index: self.right_octaves(&s.best, index) };
         }
         match s.note {
             Some((j, clarity)) => self.note(s.first, j, clarity),
@@ -599,8 +640,30 @@ impl Ringing {
         }
     }
 
+    /// Of the ways that explain a strum best, the one with the notes of `index` in the octaves they were played in.
+    fn right_octaves(&self, best: &[(f32, usize)], index: usize) -> usize {
+        let alike = || best.iter().filter(|(e, i)| e.is_finite() && self.ways[*i].same_but_octaves(&self.ways[index]));
+        let lines = |way: usize| {
+            let mut all = Lines::NONE;
+            self.ways[way].all().iter().for_each(|m| all.add_all(&self.set.lines[*m as usize]));
+            all
+        };
+        let mut any = Lines::NONE;
+        alike().for_each(|(_, i)| any.add_all(&lines(*i)));
+        let sound = || self.diff.iter().take(LINE_BINS).map(|d| d * d).enumerate();
+        // What there is at none of their harmonics is noise. It is under the harmonics, too, and must not speak for the way with the most of them.
+        let (sum, count) = sound().filter(|(i, _)| !any.has(*i)).fold((0.0, 0.0), |(s, n), (_, v)| (s + v, n + 1.0));
+        let noise = sum / f32::max(count, 1.0);
+        let cost = |(e, way): &(f32, usize)| {
+            let own = lines(*way);
+            e + OTHER_OCTAVE * sound().filter(|(i, _)| any.has(*i) && !own.has(*i)).map(|(_, v)| v - noise).sum::<f32>()
+        };
+        alike().min_by(|a, b| cost(a).total_cmp(&cost(b))).map_or(index, |b| b.1)
+    }
+
     /// The note likeliest to have been picked, if one was, and how clearly it was that one alone, up to 1.
-    fn one_note(&mut self, stage: usize) -> (usize, f32) {
+    /// Also how much of the sound is at its fundamental.
+    fn one_note(&mut self, stage: usize) -> (usize, f32, f32) {
         let peak = &self.peaks[stage];
         let half = peak.len() / 2;
         for (i, v) in self.peak_at.iter_mut().enumerate() {
@@ -663,7 +726,7 @@ impl Ringing {
                 .sum()
         };
         let other = (self.lo..self.hi).map(beside).fold(0.0, f32::max);
-        (j, score - other)
+        (j, score - other, harmonic(j, 1).map_or(0.0, |(_, v)| v))
     }
 
     /// Is a strum the chord asked for?
@@ -776,6 +839,18 @@ impl Ringing {
         row.fill(0.0);
         let f0 = crate::midi_to_hz((LOW + j as i32) as f32, self.a4);
         let (a, t) = (j / 4, (j % 4) as f32 / 4.0);
+        let lines = &mut set.lines[j];
+        *lines = Lines::NONE;
+        let wide = LINE_WIDTH * FFT as f32 / len as f32;
+        for h in 1..=OWN {
+            // Strings differ in stiffness: from not stiff at all.
+            let even = f0 * h as f32;
+            let stiff = even * (1.0 + INHARMONICITY * (h * h) as f32).sqrt();
+            let bin = |hz: f32| hz / self.fs * FFT as f32 - self.bin0 as f32;
+            let from = (bin(even) - wide).round().max(0.0) as usize;
+            let to = ((bin(stiff) + wide).round() as usize).min(LINE_BINS - 1);
+            (from..=to).for_each(|i| lines.add(i));
+        }
         for h in 1..=HARMONIC_COUNT {
             let hz = f0 * h as f32 * (1.0 + INHARMONICITY * (h * h) as f32).sqrt();
             let loud = HARMONICS[a][h - 1] * (1.0 - t) + HARMONICS[a + 1][h - 1] * t;
