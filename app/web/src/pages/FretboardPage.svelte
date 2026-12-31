@@ -20,6 +20,7 @@
   } from '../lib/fretboard.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import Fretboard from '../components/Fretboard.svelte';
+  import NoteBreakdown from '../components/NoteBreakdown.svelte';
   import NoteTab from '../components/NoteTab.svelte';
   import { COLOR_LABEL, OCTAVE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import RoundResults from '../components/RoundResults.svelte';
@@ -116,8 +117,14 @@
             details={details(fret.summary)}
             outsideWord={all ? OCTAVE_LABEL.count : 'outside the box'}
             countsTitle={all ? OCTAVE_LABEL.counts : 'right / wrong note / right note outside the box'}
-            byNote
-          />
+          >
+            <NoteBreakdown
+              history={fret.summary.history}
+              averages={fret.summary.averages}
+              box={fret.summary.box}
+              tuning={INSTRUMENTS[fret.summary.instrument].tuning}
+            />
+          </RoundResults>
         {/key}
       {:else if !startable}
         <p class="intro warn" role="status">Box contains no notes that match your settings.</p>

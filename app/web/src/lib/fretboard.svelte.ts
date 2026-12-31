@@ -71,6 +71,8 @@ export type RoundResult = RoundSummary & {
   box: FretBox;
   spelling: Spelling;
   instrument: InstrumentId;
+  /** Notes per minute per square and name before the round, keyed by spelledKey (see `averages`). */
+  averages: Record<string, number>;
 };
 /** A note picked just before time ran out still counts if it is detected a moment later. */
 export const GRACE_MS = 150;
@@ -105,6 +107,17 @@ let roundBox: FretBox = { ...drillSettings().fretboard.box };
 let roundSpelling: Spelling = drillSettings().fretboard.spelling;
 /** Every right and wrong note of the round, for its results. */
 let roundEvents: RoundEvent[] = [];
+/** When the round started (wall clock). */
+let roundAt = 0;
+/** How fast each square was under each name before the round: its last 30 tries in boxes of the round box's size. */
+let averages: Record<string, number> = {};
+function countAverages() {
+  averages = {};
+  for (const [k, l] of sameSize()) {
+    const { meanMs } = summarize(l.filter((t) => t.at < roundAt));
+    if (meanMs) averages[k] = 60_000 / meanMs;
+  }
+}
 
 /** The current instrument's fretboard choices. */
 export function fretConfig(): FretboardConfig {
@@ -210,6 +223,7 @@ function setTries(list: readonly FretTry[]) {
   tries.clear();
   for (const [k, seen] of all) tries.set(k, latestPerSize([...seen.values()]));
   refreshStats();
+  if (fret.phase === 'running') countAverages(); // the history came in after the start
 }
 
 function addTry(t: FretTry) {
@@ -281,7 +295,7 @@ export const board = new DrillSession(
       const t = board.engine.activeMs(ev.pluckMs);
       if (out.kind === 'correct') {
         const a = out.attempt;
-        roundEvents.push({ t, name: a.root, midi: a.midi ?? 0, ok: true, ms: a.responseMs, interrupted: a.interrupted });
+        roundEvents.push({ t, name: a.root, midi: a.midi ?? 0, ok: true, ms: a.responseMs, interrupted: a.interrupted, square: { string: a.string!, fret: a.fret! } });
         fret.right++;
         const goal = noteGoal(fret.limit);
         if (goal != null && fret.right >= goal) endRound(false);
@@ -309,6 +323,8 @@ export function startOrResume() {
   roundBox = { ...fretConfig().box };
   roundSpelling = fretConfig().spelling;
   roundEvents = [];
+  roundAt = Date.now();
+  countAverages();
   hand = null;
   if (isAllBox(roundBox, boardTuning())) currentWalk().restart();
   board.engine.setInstrument(boardInstrument);
@@ -350,6 +366,7 @@ function endRound(early: boolean) {
     box: { ...roundBox },
     spelling: roundSpelling,
     instrument: boardInstrument,
+    averages,
   };
 }
 

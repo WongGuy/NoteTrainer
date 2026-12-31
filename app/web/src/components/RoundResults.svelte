@@ -1,15 +1,19 @@
+<script module lang="ts">
+  /** The detailed results show: kept from one result to the next, on every drill. */
+  let detailed = $state({ on: true });
+</script>
+
 <script lang="ts">
   // A finished round, laid out like a typing test's results: speed and
   // accuracy big on the left, speed over the round beside them, a row of smaller
-  // stats under both, and the notes asked in order behind a toggle (hidden for
-  // each new result).
+  // stats under both, the drill's detailed results behind a toggle, and the notes
+  // asked in order behind another (hidden for each new result).
   import { ai } from '../../../shared/ai';
   import type { Snippet } from 'svelte';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
   import { pcName } from '../../../shared/theory';
   import { niceCeil } from '../lib/axis';
-  import NoteBreakdown from './NoteBreakdown.svelte';
 
   let {
     result,
@@ -18,7 +22,6 @@
     countsTitle,
     historyTitle = 'note history',
     historyToggle = 'Toggle note history',
-    byNote = false,
     children,
   }: {
     result: RoundSummary & { limit: RoundLimit; early: boolean; activeMs: number };
@@ -31,9 +34,7 @@
     /** Over the history, and what its button does. */
     historyTitle?: string;
     historyToggle?: string;
-    /** A switch between the chart over time and a bar per note asked. */
-    byNote?: boolean;
-    /** More stats, under the row of small ones. */
+    /** The detailed results, under the row of small stats. */
     children?: Snippet;
   } = $props();
 
@@ -43,7 +44,6 @@
   const clock = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
   let showHistory = $state(false);
-  let showNotes = $state(false);
 
   // ---- Chart -------------------------------------------------------------
   const W = 860;
@@ -125,36 +125,8 @@
     </div>
 
     <div class="chart">
-      {#if byNote && pts.length}
-        <div class="chart-head">
-          <span class="seg small" role="group" aria-label={ai('Chart')}>
-            <button
-              class="over-time"
-              class:sel={!showNotes}
-              aria-pressed={!showNotes}
-              aria-label={ai('Over Time')}
-              data-tip={ai('Over Time')}
-              onclick={() => (showNotes = false)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12M4.5 10.5l3-4 2.5 2.5 3.5-5" /></svg>
-            </button>
-            <button
-              class="by-note"
-              class:sel={showNotes}
-              aria-pressed={showNotes}
-              aria-label={ai('By Note')}
-              data-tip={ai('By Note')}
-              onclick={() => (showNotes = true)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12M5.5 11.5v-4M8.75 11.5v-7M12 11.5v-5.5" /></svg>
-            </button>
-          </span>
-        </div>
-      {/if}
       {#if pts.length === 0}
         <p class="muted empty">No notes played.</p>
-      {:else if showNotes}
-        <NoteBreakdown history={result.history} />
       {:else}
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -257,7 +229,7 @@
     </div>
   </div>
 
-  {@render children?.()}
+  {#if detailed.on}{@render children?.()}{/if}
 
   {#if showHistory}
     <div class="history">
@@ -279,6 +251,19 @@
   {/if}
 
   <div class="actions">
+    {#if children}
+      <button
+        class="detailed"
+        aria-pressed={detailed.on}
+        aria-label={ai('Toggle detailed results')}
+        data-tip={ai('Toggle detailed results')}
+        onclick={() => (detailed.on = !detailed.on)}
+      >
+        <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+          <path d="M2 3h12v10H2zM2 6.4h12M2 9.7h12M6 3v10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+        </svg>
+      </button>
+    {/if}
     <button
       class="icon"
       aria-pressed={showHistory}
@@ -332,24 +317,6 @@
   }
   .chart {
     position: relative;
-  }
-  .chart-head {
-    display: flex;
-    justify-content: flex-end;
-    margin-bottom: 0.4rem;
-  }
-  .chart-head button {
-    position: relative;
-    display: inline-flex;
-  }
-  .chart-head svg {
-    width: 1.15rem;
-    height: 1.15rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .empty {
     text-align: center;
@@ -522,7 +489,7 @@
     display: flex;
     justify-content: center;
   }
-  button.icon {
+  .actions button {
     position: relative;
     display: inline-flex;
     padding: 0.4rem 0.7rem;
@@ -530,11 +497,11 @@
     border-color: transparent;
     color: var(--ink-3);
   }
-  button.icon:hover,
-  button.icon[aria-pressed='true'] {
+  .actions button:hover,
+  .actions button[aria-pressed='true'] {
     color: var(--ink);
   }
-  button.icon[data-tip]:hover::after {
+  .actions button[data-tip]:hover::after {
     bottom: auto;
     top: calc(100% + 6px);
   }

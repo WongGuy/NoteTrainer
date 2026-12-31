@@ -66,6 +66,8 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
 
     // A right answer lands on its square, which shows notes per minute and accuracy.
     const first = await target(page);
+    /** Each name answered so far (always on the same square, see target). */
+    const played = new Set([first.root]);
     await answerLane(page, g, first.cell.midi);
     await expect(page.locator('.fb.ok')).toBeVisible();
     const square = page.locator(`[data-cell="${first.cell.string}:${first.cell.fret}"]`);
@@ -86,6 +88,7 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
       if (!t) continue;
       const pc = pitchClass(t);
       await answerLane(page, g, boxCells(DEFAULT_BOX).find((c) => mod12(c.midi) === pc)!.midi);
+      played.add(t);
     }
     const counts = await noteCounts(page);
     expect(counts.right).toBeGreaterThan(20);
@@ -102,7 +105,9 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     // Go again: a new round with the bag weighted by the stats.
     await page.getByRole('button', { name: /^Again/ }).click();
     await expect(page.locator('.item.current .root')).toBeVisible();
-    await answerLane(page, g, (await target(page)).cell.midi);
+    const again = await target(page);
+    await answerLane(page, g, again.cell.midi);
+    played.add(again.root);
     await page.keyboard.press('Space');
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 
@@ -119,8 +124,10 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.getByRole('button', { name: 'Endless' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /^Again/ }).click();
     await expect(page.getByRole('timer', { name: 'Time played in the session' })).toContainText(/0:0\d/);
+    const asked = new Set<string>();
     for (let i = 0; i < 3; i++) {
       const t = await target(page);
+      asked.add(t.root);
       await answerLane(page, g, t.cell.midi);
       await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
     }
@@ -131,12 +138,16 @@ test('fretboard with the ASIO helper (fake device): box, a timed round, stats, w
     await expect(page.locator('.results .note')).toHaveCount(0);
     await page.getByRole('button', { name: 'Toggle note history' }).click();
     await expect(page.locator('.results .note')).toHaveCount(3);
-    // The chart switch: a bar per note, and back to speed over time.
-    await page.getByRole('button', { name: 'By Note' }).click();
-    await expect(page.getByRole('img', { name: 'Speed and accuracy per note' })).toBeVisible();
-    await expect(page.getByRole('img', { name: /notes per minute/ })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Over Time' }).click();
-    await expect(page.getByRole('img', { name: /notes per minute/ })).toBeVisible();
+    // The detailed results: a column per note, with its average from the sessions before (– with none).
+    const detailed = page.locator('.results .breakdown');
+    const row = (name: string) => detailed.locator('tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) }).locator('td');
+    await expect(row('notes/min')).toHaveCount(asked.size);
+    await expect(row('average').filter({ hasText: /^\d+$/ })).toHaveCount([...asked].filter((n) => played.has(n)).length);
+    // Their toggle hides them and brings them back.
+    await page.getByRole('button', { name: 'Toggle detailed results' }).click();
+    await expect(detailed).toHaveCount(0);
+    await page.getByRole('button', { name: 'Toggle detailed results' }).click();
+    await expect(detailed).toBeVisible();
     // Back to one-minute rounds for the next run.
     await page.getByRole('button', { name: 'Time', exact: true }).click();
     await page.getByRole('group', { name: 'Session length in minutes' }).getByRole('button', { name: '1', exact: true }).click();

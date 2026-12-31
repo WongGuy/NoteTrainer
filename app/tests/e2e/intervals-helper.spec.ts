@@ -87,7 +87,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     }
     await endSession(page);
     expect(await noteCounts(page)).toEqual({ right: 8, wrong: 0, outside: 1 });
-    await expect(page.locator('.by-interval thead th[scope=col]').first()).toBeVisible();
+    await expect(page.locator('.breakdown thead th[scope=col]').first()).toBeVisible();
 
     // By note, on two notes.
     await page.getByRole('group', { name: 'Show root as' }).getByRole('button', { name: 'Note' }).click();

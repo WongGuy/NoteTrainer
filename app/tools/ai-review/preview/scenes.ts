@@ -4,6 +4,7 @@
 
 import type { SyncedSettings } from '../../../shared/types';
 import { DEFAULT_CHORDS, DEFAULT_FRETBOARD, DEFAULT_INTERVALS, type ChordsConfig, type IntervalsConfig } from '../../../shared/types';
+import type { FretBox } from '../../../shared/fretboard';
 import type { Item } from '../types';
 import { CHART } from './data';
 
@@ -112,18 +113,19 @@ async function allSession() {
   return b;
 }
 /** A finished round. */
-async function fretboardDone() {
+async function fretboardDone(box = DEFAULT_FRETBOARD.box) {
   await listen();
   const { fret } = await fretboard();
-  const { round } = await import('./data');
+  const { averages, round } = await import('./data');
   fret.summary = {
-    ...round(),
+    ...round(box),
     limit: { goal: 'notes', length: 30 },
     early: false,
     activeMs: 60_000,
-    box: DEFAULT_FRETBOARD.box,
+    box,
     spelling: 'all',
     instrument: 'guitar',
+    averages: averages(box),
   };
   fret.phase = 'done';
 }
@@ -287,16 +289,20 @@ export const SCENES: Scene[] = [
     id: 'fretboard-results',
     label: 'Fretboard, results',
     page: 'fretboard',
-    act: fretboardDone,
+    act: () => fretboardDone(),
   },
   {
-    id: 'fretboard-results-by-note',
-    label: 'Fretboard, results by note',
+    id: 'fretboard-results-split',
+    label: 'Fretboard, results with notes twice in the box',
     page: 'fretboard',
-    act: async () => {
-      await fretboardDone();
-      await click('.results .by-note');
-    },
+    act: () => fretboardDone({ loString: 1, hiString: 6, loFret: 5, hiFret: 8 }),
+  },
+  {
+    id: 'fretboard-results-all',
+    label: 'Fretboard, results in the All box',
+    page: 'fretboard',
+    synced: ALL,
+    act: () => fretboardDone(ALL.fretboard.box),
   },
   { id: 'intervals', label: 'Intervals', page: 'intervals', act: listen },
   { id: 'intervals-note', label: 'Intervals, by note', page: 'intervals', synced: picks({ by: 'note' }), act: listen },

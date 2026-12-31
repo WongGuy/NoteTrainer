@@ -3,9 +3,9 @@
 import type { Chart } from '../../../shared/chart';
 import { drawVoicing } from '../../../shared/chordShapes';
 import { ChordDeck, ChordQueue, chordTry } from '../../../shared/chordSrs';
-import { STANDARD_TUNING, boxCells, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
+import { STANDARD_TUNING, boxCells, spelledKey, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, ROOT_FRETS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
-import { ROOTS, mod12, pitchClass, targetPc } from '../../../shared/theory';
+import { mod12, targetPc } from '../../../shared/theory';
 import type { AttemptRecord } from '../../../shared/types';
 
 const DAY = 86_400_000;
@@ -167,14 +167,24 @@ export const CHART: Chart = {
 };
 
 /** A minute of notes, with a few misses. */
-export function round() {
+export function round(box: FretBox) {
+  const cells = boxCells(box);
   const r = random(3);
   const events: RoundEvent[] = [];
   for (let t = 1500; t < 60_000; t += 1200 + r() * 1500) {
-    const name = ROOTS[Math.floor(r() * ROOTS.length)];
-    const midi = 48 + pitchClass(name);
+    const { string, fret, midi } = cells[Math.floor(r() * cells.length)];
+    const names = spellings(midi, 'all');
+    const name = names[Math.floor(r() * names.length)];
     if (r() < 0.2) events.push({ t: t - 600, name, midi: midi + 1, ok: false });
-    events.push({ t, name, midi, ok: true, ms: 1200 + r() * 900 });
+    events.push({ t, name, midi, ok: true, ms: 1200 + r() * 900, square: { string, fret } });
   }
   return summarizeRound(events, 60_000);
+}
+
+/** Notes per minute before that round, for every square and name. */
+export function averages(box: FretBox): Record<string, number> {
+  const r = random(8);
+  return Object.fromEntries(
+    boxCells(box).flatMap((c) => spellings(c.midi, 'all').map((name) => [spelledKey(c.string, c.fret, name), 28 + r() * 20])),
+  );
 }

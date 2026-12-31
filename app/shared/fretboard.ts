@@ -666,6 +666,8 @@ export interface RoundEvent {
   ms?: number;
   /** Right notes only: a pause cut into this answer (left out of times). */
   interrupted?: boolean;
+  /** Right notes of the Fretboard drill: the square played. */
+  square?: { string: number; fret: number };
 }
 
 /** One sample of the speed chart. */
@@ -696,6 +698,8 @@ export interface HistoryNote {
   interrupted?: boolean;
   /** Notes picked before the right one: `outside` means the right note, outside the box. */
   misses: { midi: number; outside: boolean }[];
+  /** The square it was played on (Fretboard drill). */
+  square?: { string: number; fret: number };
 }
 
 export interface RoundSummary {
@@ -787,7 +791,7 @@ export function summarizeRound(events: readonly RoundEvent[], playedMs: number):
       pending.push({ midi: e.midi, outside: isOutside(e) });
       continue;
     }
-    history.push({ name: e.name, done: true, ms: e.ms, interrupted: e.interrupted, misses: pending });
+    history.push({ name: e.name, done: true, ms: e.ms, interrupted: e.interrupted, misses: pending, ...(e.square ? { square: e.square } : {}) });
     pending = [];
   }
   const last = events[events.length - 1];
