@@ -1,4 +1,4 @@
-// What the review page knows: the texts, the decisions, and where each text shows.
+// What the review page knows: the view, the texts, the decisions, and where each text shows.
 
 import { SvelteMap } from 'svelte/reactivity';
 import { ai } from '../../../shared/ai';
@@ -8,14 +8,20 @@ import { partsOf, type Action, type ApplyResult, type Decision, type Item, type 
 
 export type Filter = 'concern' | 'todo' | 'all' | Action;
 
+export type View = 'texts' | 'shapes';
+
 const PLACES = 'ai-review.places';
 const SAME = 'ai-review.same';
 
+/** In the address in place of a text's id. */
+const SHAPES_HASH = '#shapes';
+
 export const st = $state({
+  view: (location.hash === SHAPES_HASH ? 'shapes' : 'texts') as View,
   items: [] as Item[],
   problems: [] as string[],
   /** The text being looked at. */
-  id: location.hash.slice(1),
+  id: location.hash === SHAPES_HASH ? '' : location.hash.slice(1),
   filter: 'todo' as Filter,
   search: '',
   /** A decision also goes to the other texts that read the same. */
@@ -35,7 +41,7 @@ export const places = new SvelteMap<string, string[]>(
   Object.entries(JSON.parse(localStorage.getItem(PLACES) ?? '{}') as Record<string, string[]>),
 );
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/__review/${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = (await res.json()) as T & { error?: string };
   if (!res.ok) throw new Error(data.error);
@@ -57,23 +63,35 @@ export const load = async () => {
   take(s);
 };
 
-/** Keep the decisions on disk; several changes at once go together. */
-let unsaved: Record<string, Decision | null> = {};
-let timer = 0;
-async function save() {
-  clearTimeout(timer);
-  const changes = unsaved;
-  unsaved = {};
-  if (!Object.keys(changes).length) return;
-  try {
-    await call('PUT', 'decisions', changes);
-    st.error = '';
-  } catch {
-    unsaved = { ...changes, ...unsaved };
-    st.error = ai('Not saved. Review server stopped?');
+/** Keeps decisions on disk; several changes at once go together. */
+export function saver<T>(path: string) {
+  let unsaved: Record<string, T | null> = {};
+  let timer = 0;
+  async function save() {
+    clearTimeout(timer);
+    const changes = unsaved;
+    unsaved = {};
+    if (!Object.keys(changes).length) return;
+    try {
+      await call('PUT', path, changes);
+      st.error = '';
+    } catch {
+      unsaved = { ...changes, ...unsaved };
+      st.error = ai('Not saved. Review server stopped?');
+    }
   }
+  addEventListener('pagehide', () => void save());
+  return {
+    save,
+    /** Null: undecided again. */
+    set(id: string, decision: T | null, wait = 0) {
+      unsaved[id] = decision;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => void save(), wait);
+    },
+  };
 }
-addEventListener('pagehide', () => void save());
+const unsaved = saver<Decision>('decisions');
 
 export const current = () => st.items.find((i) => i.id === st.id);
 export const twinsOf = (item: Item) => st.items.filter((i) => i !== item && i.text === item.text);
@@ -91,6 +109,16 @@ export function visible(): Item[] {
 export function select(id: string) {
   st.id = id;
   history.replaceState(null, '', `#${id}`);
+}
+export function show(view: View) {
+  st.view = view;
+  history.replaceState(null, '', view === 'shapes' ? SHAPES_HASH : `#${st.id}`);
+}
+/** The address was changed by hand. */
+export function fromHash() {
+  if (location.hash === SHAPES_HASH) return show('shapes');
+  st.view = 'texts';
+  if (location.hash) select(location.hash.slice(1));
 }
 
 /** The text `by` steps from this one in the list. A decided text may have left the list, so go by the order in the source. */
@@ -119,11 +147,9 @@ export function decide(item: Item, action: Action | null, text?: string) {
     if (d && text !== undefined && !partsOf(text, i)) continue;
     if (d) decisions.set(i.id, d);
     else decisions.delete(i.id);
-    unsaved[i.id] = d;
+    unsaved.set(i.id, d, text === undefined ? 0 : 300);
   }
   st.applied = null;
-  clearTimeout(timer);
-  timer = window.setTimeout(() => void save(), text === undefined ? 0 : 300);
 }
 
 export function setSame(on: boolean) {
@@ -137,7 +163,7 @@ export async function apply() {
   st.busy = true;
   st.error = '';
   try {
-    await save();
+    await unsaved.save();
     const r = await call<ApplyResult>('POST', 'apply');
     take(r);
     st.applied = r.applied;

@@ -358,17 +358,6 @@ export const SCENES: Scene[] = [
   { id: 'chords-session', label: 'Chords, session', page: 'chords', history: 'none', notes: false, act: async () => void (await chordsSession()) },
   { id: 'chords-session-note', label: 'Chords, session by note', page: 'chords', synced: chordPicks({ by: 'note' }), notes: false, act: async () => void (await chordsSession()) },
   {
-    id: 'chords-repeat',
-    label: 'Chords, a note played twice',
-    page: 'chords',
-    notes: false,
-    act: async () => {
-      const c = await chordsSession();
-      await playForChord(c, 1);
-      await playForChord(c, 1);
-    },
-  },
-  {
     id: 'chords-shown',
     label: 'Chords, shown after two mistakes',
     page: 'chords',
@@ -469,6 +458,7 @@ export const SCENES: Scene[] = [
     saved: { ...withChart({ parts: ['ext'] }), 'nt.charts': [{ ...CHART, bars: CHART.bars.slice(0, 4) }] },
     act: listen,
   },
+  { id: 'chart-custom', label: 'Chart, custom bars', page: 'chart', saved: withChart({ range: [1, 4], custom: true }), act: listen },
   {
     id: 'chart-session',
     label: 'Chart, session',
@@ -507,18 +497,6 @@ export const SCENES: Scene[] = [
   },
   { id: 'chart-chords', label: 'Chart, chords', page: 'chart', saved: withChart({ ask: 'chords' }), act: listen },
   { id: 'chart-chords-session', label: 'Chart, chords session', page: 'chart', saved: withChart({ ask: 'chords' }), notes: false, act: async () => void (await chartChords()) },
-  {
-    id: 'chart-chords-repeat',
-    label: 'Chart, a chord note played twice',
-    page: 'chart',
-    saved: withChart({ ask: 'chords' }),
-    notes: false,
-    act: async () => {
-      const play = await chartChords();
-      play(48);
-      play(48);
-    },
-  },
   {
     id: 'chart-chords-none',
     label: 'Chart, no such chord shape',

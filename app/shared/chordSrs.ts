@@ -60,7 +60,7 @@ export interface ChordTry {
   shape: string;
   /** From the chord before it to its last note, ms. */
   ms: number;
-  /** Wrong notes: not in the chord, or played a second time. */
+  /** Wrong notes: not in the chord, or (in answers from before 2027) played a second time. */
   wrong: number;
   /** The shape was shown before it was finished. */
   shown: boolean;

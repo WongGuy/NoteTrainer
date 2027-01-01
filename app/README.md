@@ -114,12 +114,12 @@ play from it, on the string to play it on.
   range too, after each session (each day for the longer ranges).
 
 **Chords** (guitar). Chord shapes, played one note at a time or strummed
-(`web/src/pages/Chords.svelte`). Each diagram has the root's place, the intervals on
-the left; the rest of the shape is worked out. An interval moves to its fret once played.
+(`web/src/pages/Chords.svelte`). Each diagram has the intervals on the left, the root
+too; the shape is worked out. An interval moves to its fret once played.
 The next two chords wait beside it.
 
-- The notes count in any order, once each. A repeat, another octave or a note not in
-  the chord is a mistake. A note heard well below the chord goes by: with strings left
+- The notes count in any order. One played again goes by; another octave or a note not
+  in the chord is a mistake. A note heard well below the chord goes by: with strings left
   ringing, the detector can hear one there.
 - A strum counts as every note still to come. With one note wrong it is a mistake; when
   the detector can't tell, it goes by. Its speed is only compared with other strums.
@@ -129,7 +129,11 @@ The next two chords wait beside it.
   (jazzguitar.be): Basic (25), Shell (24), Extension (67) and Altered (33). Shell m7b5 is left
   out, being m7. A few fingerings that would cross were corrected. The book's inversions,
   and triads that are not from it, count on the Chart page only.
-- Root by fret prints the root's fret; by note leaves it out.
+- Root by fret prints the lowest fret of the diagram, and the root's once that is played;
+  by note prints neither.
+- By note, the whole shape counts 12 frets up too, where the neck has room. The two don't mix:
+  the first note only one of them has says which it is. Two notes that only the other has
+  move it there, at one mistake.
 - What is asked is spaced by FSRS (`shared/chordSrs.ts`, with `ts-fsrs`): 95% retention,
   at most 30 days. One card per shape, whatever the root. Its grade: Again when the shape was shown, Hard
   with a mistake or over twice the usual time per note, Easy when clean and under 0.6 of
@@ -149,6 +153,9 @@ The next two chords wait beside it.
 Fretboard: bars are picked on it, it lights the chord to play, and after a session
 each chord has its time and misses under it.
 
+- **Bars** asks one section, or any run of bars (Custom). Handles on the sheet stand
+  at both ends of the bars asked; dragging one (or moving it with the arrow keys) makes them
+  Custom, as does a drag across bars or a click on one.
 - Charts are written in the page's editor (`web/src/components/ChartEditor.svelte`: pick
   a bar, then its chords' roots and qualities), or come from iReal Pro links
   (`shared/ireal.ts`): paste a link, or a forum post copied with its links. A playlist
@@ -178,7 +185,7 @@ each chord has its time and misses under it.
     chord's bass isn't asked. An alt chord takes any altered 5th and 9th. A chord with no shape is
     asked as the nearest simpler one.
   - A note is right while some shape has it with the others. Two that fit each other but
-    not those are another shape begun: one mistake.
+    not those are another shape begun: one mistake. A note played again goes by.
   - A small shape can finish the chord before the player does. What goes on with it in the
     next 1.5 seconds is let go by, and counts for the next chord if that needs it.
   - When stuck, as on the Chords page, the shape nearest to the last one shows.
@@ -339,6 +346,14 @@ clicking a text in the preview selects it.
 - **Copy Removals** copies the removed texts as a request for Claude, since the
   element around a text often goes with it.
 - Tests that look for a rewritten text (`tests/e2e`) need the new wording.
+
+**Shapes** (top left) has every chord shape wrapped in `aiShape()` as a diagram on a C root,
+to accept or remove; the arrow keys move between them.
+
+- Decisions are kept in `tools/ai-review/shape-decisions.json` (not in git) until applied.
+- **Apply** edits `shared/chordShapes.ts`: accepted shapes lose their `aiShape()`, and
+  removed ones are deleted.
+- Tests that name a removed shape (`tests/chordWays.test.ts`) need another.
 
 The previews are app states listed in `tools/ai-review/preview/scenes.ts`. A text
 marked "Not shown in app" has no state there that shows it: add one.

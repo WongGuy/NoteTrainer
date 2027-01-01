@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { chordShape } from '../shared/chordShapes';
 import { applyAll, applyToCode } from '../tools/ai-review/server/apply';
 import { tagCalls } from '../tools/ai-review/server/plugin';
 import { scan, scanCode } from '../tools/ai-review/server/scan';
+import { applyShapes, scanShapes, SHAPES_FILE } from '../tools/ai-review/server/shapes';
 import type { Concern, Decision, Decisions } from '../tools/ai-review/types';
 
 const IMPORT = "import { ai } from '../shared/ai';\n";
@@ -177,5 +179,57 @@ describe('applyAll', () => {
     const second = applyAll(root, { ...first.decisions, [other]: rewrite('1') }, first.concerns);
     expect(second).toMatchObject({ applied: 2, decisions: {}, concerns: [] });
     expect(readFileSync(path, 'utf8')).toBe("f('One');\ng('1');\nh('Two');\n");
+  });
+});
+
+describe('chord shapes', () => {
+  const SHAPES = `import { aiShape } from './ai';
+import { mod12 } from './theory';
+
+const TRIADS: [type: string, quality: string, shapes: string[]][] = [
+  ['maj', '', [
+    aiShape('x 3 5 5 5 x | 1 5 1 3'),
+    aiShape('8 7 5 x x x | 1 3 5'),
+  ]],
+  ['sus2', 'sus2', [
+    aiShape('x 3 5 5 3 x | 1 5 1 2'),
+  ]],
+];
+
+const INVERSIONS: [type: string, shapes: string[]][] = [
+  ['7', [
+    aiShape('x 7 8 5 8 x | 3 b7 1 5'),
+  ]],
+];
+`;
+  const ids = ['triad maj x-3-5-5-5-x', 'triad maj 8-7-5-x-x-x', 'triad sus2 x-3-5-5-3-x', 'inversion 7 x-7-8-5-8-x'];
+
+  it('finds every marked one in the app, under its id', () => {
+    const items = scanShapes(readFileSync(join(import.meta.dirname, '..', SHAPES_FILE), 'utf8'));
+    expect(items.filter((i) => !chordShape(i.id))).toEqual([]);
+    expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+  });
+
+  it('says so when it cannot read one', () => {
+    expect(() => scanShapes(`${SHAPES}const x = aiShape(y);\n`)).toThrow('5 shapes marked, 4 understood');
+  });
+
+  it('unmarks accepted ones and takes removed ones out, in either line ending', () => {
+    for (const eol of ['\n', '\r\n']) {
+      const code = SHAPES.replaceAll('\n', eol);
+      expect(scanShapes(code).map((i) => i.id)).toEqual(ids);
+      const r = applyShapes(code, { [ids[0]]: 'accept', [ids[1]]: 'remove' });
+      expect(r.applied).toEqual(ids.slice(0, 2));
+      expect(r.code).toBe(
+        SHAPES.replace("aiShape('x 3 5 5 5 x | 1 5 1 3')", "'x 3 5 5 5 x | 1 5 1 3'").replace("    aiShape('8 7 5 x x x | 1 3 5'),\n", '').replaceAll('\n', eol),
+      );
+    }
+  });
+
+  it('drops a chord with no shapes left, and the unused import', () => {
+    const { code } = applyShapes(SHAPES, { [ids[0]]: 'accept', [ids[1]]: 'accept', [ids[2]]: 'remove', [ids[3]]: 'accept' });
+    expect(code).not.toMatch(/aiShape|sus2/);
+    expect(code).toContain("import { mod12 } from './theory';");
+    expect(code).toContain("    'x 7 8 5 8 x | 3 b7 1 5',");
   });
 });

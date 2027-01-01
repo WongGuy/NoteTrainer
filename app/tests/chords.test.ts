@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, packShapes, type ChordShape } from '../shared/chordShapes';
+import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, octaveUp, packShapes, type ChordShape } from '../shared/chordShapes';
 import { ChordDeck, ChordQueue, SRS, chordDecks, chordStats, chordTry, type ChordTry } from '../shared/chordSrs';
 import { FRET_COUNT, STANDARD_TUNING, cellKey } from '../shared/fretboard';
 import { ROOT_FRETS } from '../shared/intervals';
@@ -67,6 +67,16 @@ describe('chord shapes', () => {
         expect(v.notes.every((n) => n.fret >= 1)).toBe(true);
       }
     }
+  });
+
+  it('has the same chord 12 frets up, where the neck goes that far', () => {
+    const s = chordShape('basic 7 x-3-5-3-5-x')!;
+    const up = octaveUp(at(s, 3), STANDARD_TUNING)!;
+    expect(up.rootFret).toBe(15);
+    expect(up.notes.map((n) => n.midi)).toEqual(at(s, 3).notes.map((n) => n.midi + 12));
+    // To fret 24, and no further.
+    expect(octaveUp(at(s, 10), STANDARD_TUNING)).not.toBeNull();
+    expect(octaveUp(at(s, 11), STANDARD_TUNING)).toBeNull();
   });
 
   it('moves the root from one chord to the next', () => {

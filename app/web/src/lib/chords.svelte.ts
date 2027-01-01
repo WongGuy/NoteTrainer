@@ -1,9 +1,10 @@
 // The Chords drill: chord shapes, a few new ones a day, each coming back as it is
-// about to be forgotten (shared/chordSrs.ts). A chord shows its root on the neck,
-// its intervals and its fingers; the player finds the frets. What it is graded on
-// is how that went, so it is shown only once they are stuck.
+// about to be forgotten (shared/chordSrs.ts). A chord shows the intervals on its
+// strings; the player finds the frets. What it is graded on is how that went, so it
+// is shown only once they are stuck.
 
 import { ai } from '../../../shared/ai';
+import { Ways } from '../../../shared/chordWays';
 import { DrillEngine, type QueueItem } from './drill';
 import { DrillSession } from './session.svelte';
 import { audio } from './audio/engine.svelte';
@@ -14,7 +15,7 @@ import { chordSettings, updateSynced } from './settings.svelte';
 import { OCTAVE_LABEL } from './labels';
 import { queueAttempt, queueSegment } from './sync';
 import { INSTRUMENTS } from '../../../shared/instruments';
-import { CHORD_PACKS, chordName, chordShape, drawVoicing, type ChordPack, type Voicing } from '../../../shared/chordShapes';
+import { CHORD_PACKS, chordName, chordShape, drawVoicing, octaveUp, type ChordPack, type Voicing } from '../../../shared/chordShapes';
 import { ChordDeck, ChordQueue, SRS, chordDecks, chordTry, srsDay, type ChordTry } from '../../../shared/chordSrs';
 import { summarizeRound, type HistoryNote, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import { ROOTS, mod12 } from '../../../shared/theory';
@@ -88,7 +89,10 @@ function drawItem(): Omit<QueueItem, 'id'> | 'end' {
   const shape = queue?.next();
   if (!shape) return 'end';
   last = drawVoicing(shape, rootChoice(config), tuning, last);
-  return { root: last.root, tones: ['1'], voicing: last, fresh: !deck.cards.has(shape.id) };
+  const item = { root: last.root, tones: ['1'], voicing: last, fresh: !deck.cards.has(shape.id) };
+  // By note, nothing says where on the neck: 12 frets up is as good.
+  const up = config.by === 'note' ? octaveUp(last, tuning) : null;
+  return up ? { ...item, places: new Ways([last, up]) } : item;
 }
 
 export const session = new DrillSession(
@@ -125,9 +129,8 @@ export const session = new DrillSession(
     wrongNote: (midi): string | undefined => {
       const { queue, picks } = session.engine;
       const { notes } = queue[0].voicing!;
-      if (notes.some((n) => n.midi === midi)) return ai('repeat');
       const waiting = notes.filter((n) => !picks.some(([string]) => string === n.string));
-      return waiting.some((n) => mod12(n.midi) === mod12(midi)) ? OCTAVE_LABEL.wrong : undefined;
+      return waiting.some((n) => n.midi !== midi && mod12(n.midi) === mod12(midi)) ? OCTAVE_LABEL.wrong : undefined;
     },
     onOutcome: (out, ev) => {
       const t = session.engine.activeMs(ev.pluckMs);

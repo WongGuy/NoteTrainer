@@ -6,8 +6,7 @@
 
 import { aiShape } from './ai';
 import { tonicName } from './chart';
-import { pitchAt } from './fretboard';
-import { INSTRUMENTS } from './instruments';
+import { FRET_COUNT, pitchAt } from './fretboard';
 import { interval, mod12, pitchClass, spellInterval } from './theory';
 import type { RootChoice } from './intervals';
 
@@ -383,6 +382,11 @@ export function voicing(shape: ChordShape, root: string, rootFret: number, tunin
   return { shape, root, rootFret, notes };
 }
 
+/** The same chord 12 frets up, if the neck goes that far. */
+export function octaveUp({ shape, root, rootFret, notes }: Voicing, tuning: readonly number[]): Voicing | null {
+  return Math.max(...notes.map((n) => n.fret)) + 12 <= FRET_COUNT ? voicing(shape, root, rootFret + 12, tuning) : null;
+}
+
 /** A shape on its own, for a picture of it: as low on the neck as it goes, with any root. */
 export const loneShape = (shape: ChordShape, tuning: readonly number[]): Voicing => voicing(shape, 'C', 1 - shape.low, tuning);
 
@@ -505,47 +509,74 @@ const TRIADS: [type: string, quality: string, shapes: string[]][] = [
   ]],
 ];
 
-const TUNING = INSTRUMENTS.guitar.tuning;
-
-/** Notes on a C root as a line for `parse`, as low on the neck as they go without open strings. */
-function written(notes: { string: number; midi: number; label: string }[]): string {
-  const frets = notes.map((n) => n.midi - pitchAt(n.string, 0, TUNING));
-  const low = Math.min(...frets);
-  const by = 1 - low + mod12(low - 1);
-  const at = [6, 5, 4, 3, 2, 1].map((s) => {
-    const i = notes.findIndex((n) => n.string === s);
-    return i < 0 ? 'x' : frets[i] + by;
-  });
-  return `${at.join(' ')} | ${notes.map((n) => n.label).join(' ')}`;
-}
-
-/** A chord's inversions on the same strings: every note moves up to the chord's next one, until they are all back. */
-function inversions(notes: { string: number; midi: number; label: string }[]): string[] {
-  const tones = [...notes].sort((a, b) => mod12(a.midi) - mod12(b.midi));
-  const lines: string[] = [];
-  let now = notes;
-  for (let i = 1; i < tones.length; i++) {
-    now = now.map(({ string, midi, label }) => {
-      const next = tones[(tones.findIndex((t) => t.label === label) + 1) % tones.length];
-      return { string, midi: midi + mod12(next.midi - midi), label: next.label };
-    });
-    lines.push(written(now));
-  }
-  return lines;
-}
-
-/** The book's inversions: of the basic chords with every note once, the 7th or the 5th above the root. */
-const inverted = (type: string): string[] =>
-  PACK_CHORDS.basic
-    .find((c) => c.type === type)!
-    .shapes.filter(({ notes }) => notes.length === 4 && /^1 (bb?7|7) \S*3 |^1 b?5 (bb?7|7) \S*3/.test(notes.map((n) => n.label).join(' ')))
-    .flatMap((s) => inversions(drawVoicing(s, { by: 'note', roots: ['C'] }, TUNING).notes));
+/**
+ * Inversions of the basic chords that have every note once, on the same strings: each note
+ * moved up to the chord's next one. The lowest note is the one in the bass.
+ */
+const INVERSIONS: [type: string, shapes: string[]][] = [
+  ['maj7', [
+    aiShape('12 x 10 12 12 x | 3 1 5 7'),
+    aiShape('3 x 2 4 1 x | 5 3 7 1'),
+    aiShape('7 x 5 5 5 x | 7 5 1 3'),
+    aiShape('x 7 9 5 8 x | 3 7 1 5'),
+    aiShape('x 10 10 9 12 x | 5 1 3 7'),
+    aiShape('x 14 14 12 13 x | 7 3 5 1'),
+    aiShape('x 7 x 5 8 7 | 3 1 5 7'),
+    aiShape('x 10 x 9 12 8 | 5 3 7 1'),
+    aiShape('x 14 x 12 13 12 | 7 5 1 3'),
+    aiShape('x x 2 4 1 3 | 3 7 1 5'),
+    aiShape('x x 5 5 5 7 | 5 1 3 7'),
+    aiShape('x x 9 9 8 8 | 7 3 5 1'),
+  ]],
+  ['7', [
+    aiShape('12 x 10 12 11 x | 3 1 5 b7'),
+    aiShape('3 x 2 3 1 x | 5 3 b7 1'),
+    aiShape('6 x 5 5 5 x | b7 5 1 3'),
+    aiShape('x 7 8 5 8 x | 3 b7 1 5'),
+    aiShape('x 10 10 9 11 x | 5 1 3 b7'),
+    aiShape('x 13 14 12 13 x | b7 3 5 1'),
+    aiShape('x 7 x 5 8 6 | 3 1 5 b7'),
+    aiShape('x 10 x 9 11 8 | 5 3 b7 1'),
+    aiShape('x 13 x 12 13 12 | b7 5 1 3'),
+    aiShape('x x 2 3 1 3 | 3 b7 1 5'),
+    aiShape('x x 5 5 5 6 | 5 1 3 b7'),
+    aiShape('x x 8 9 8 8 | b7 3 5 1'),
+  ]],
+  ['m7', [
+    aiShape('11 x 10 12 11 x | b3 1 5 b7'),
+    aiShape('3 x 1 3 1 x | 5 b3 b7 1'),
+    aiShape('6 x 5 5 4 x | b7 5 1 b3'),
+    aiShape('x 6 8 5 8 x | b3 b7 1 5'),
+    aiShape('x 10 10 8 11 x | 5 1 b3 b7'),
+    aiShape('x 13 13 12 13 x | b7 b3 5 1'),
+    aiShape('x 6 x 5 8 6 | b3 1 5 b7'),
+    aiShape('x 10 x 8 11 8 | 5 b3 b7 1'),
+    aiShape('x 13 x 12 13 11 | b7 5 1 b3'),
+    aiShape('x x 1 3 1 3 | b3 b7 1 5'),
+    aiShape('x x 5 5 4 6 | 5 1 b3 b7'),
+    aiShape('x x 8 8 8 8 | b7 b3 5 1'),
+  ]],
+  ['m7b5', [
+    aiShape('11 x 10 11 11 x | b3 1 b5 b7'),
+    aiShape('2 x 1 3 1 x | b5 b3 b7 1'),
+    aiShape('6 x 4 5 4 x | b7 b5 1 b3'),
+    aiShape('x 6 8 5 7 x | b3 b7 1 b5'),
+    aiShape('x 9 10 8 11 x | b5 1 b3 b7'),
+    aiShape('x 13 13 11 13 x | b7 b3 b5 1'),
+    aiShape('x 6 x 5 7 6 | b3 1 b5 b7'),
+    aiShape('x 9 x 8 11 8 | b5 b3 b7 1'),
+    aiShape('x 13 x 11 13 11 | b7 b5 1 b3'),
+    aiShape('x x 1 3 1 2 | b3 b7 1 b5'),
+    aiShape('x x 4 5 4 6 | b5 1 b3 b7'),
+    aiShape('x x 8 8 7 8 | b7 b3 b5 1'),
+  ]],
+];
 
 /** Shapes that count for a chart's chords, but that the Chords drill doesn't teach. */
 export const CHART_SHAPES: readonly ChordShape[] = [
   ...TRIADS.flatMap(([type, quality, lines]) => lines.map((line, i) => ({ ...parse('triad', type, line, i + 1), quality }))),
-  ...['maj7', '7', 'm7', 'm7b5'].flatMap((type) =>
-    inverted(type).map((line, i) => {
+  ...INVERSIONS.flatMap(([type, lines]) =>
+    lines.map((line, i) => {
       const shape = parse('inversion', type, line, i + 1);
       return { ...shape, bass: shape.notes[0].label };
     }),

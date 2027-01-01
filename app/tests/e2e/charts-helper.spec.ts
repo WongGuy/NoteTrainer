@@ -199,6 +199,7 @@ test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved
       await r.pluck(n, (t) => right(i + 1, t));
       if (i < 2) await expect(drawn('.done')).toHaveCount(i + 1);
     }
+    await r.pluck(high[2], async () => {}); // again: goes by
     await r.pluck(high[3], (t) => right(4, t));
     await expect(page.locator('.sheet .chord.lit')).toContainText('F#m7b5');
 
@@ -208,6 +209,7 @@ test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved
 
     // B7b9: two mistakes, and a shape shows. Playing that one goes on.
     await name('B7b9');
+    await wrong(0);
     await r.pluck({ string: 2, midi: 72 }, (t) => right(9, t));
     await r.pluck({ string: 1, midi: 77 }, (t) => wrong(1, t));
     await r.pluck({ string: 1, midi: 79 }, (t) => wrong(2, t));
@@ -238,6 +240,62 @@ test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved
   } finally {
     r.close();
   }
+});
+
+test('custom bars: handles on the sheet, dragged and kept', async ({ page }) => {
+  await page.goto('/#/chart');
+  const chords = Array.from({ length: 12 }, (_, i) => `${'CDEFGAB'[i % 7]}7   |`).join('');
+  await paste(page, song('Long Song', `[*A${chords.slice(0, 48)}][*B${chords.slice(48)}Z`));
+  const bars = page.getByRole('group', { name: 'Bars' });
+  const pick = (name: string) => bars.getByRole('button', { name, exact: true });
+  const first = page.getByRole('slider', { name: 'First bar' });
+  const last = page.getByRole('slider', { name: 'Last bar' });
+  const picked = async (from: number, to: number) => {
+    await expect(first).toHaveAttribute('aria-valuenow', `${from}`);
+    await expect(last).toHaveAttribute('aria-valuenow', `${to}`);
+    await expect(page.locator('.sheet li:not(.out)')).toHaveCount(to - from + 1);
+    await expect(page.locator('.sheet li.in')).toHaveCount(to - from + 1);
+  };
+  /** Drag a handle to an edge of a bar, let go a little off it. */
+  const drag = async (handle: typeof first, bar: number, side: 'left' | 'right') => {
+    await handle.hover();
+    await page.mouse.down();
+    const b = (await page.locator('[data-bar]').nth(bar - 1).boundingBox())!;
+    await page.mouse.move(side === 'left' ? b.x + 15 : b.x + b.width - 15, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await expect(first).toHaveCount(0);
+  await pick('Custom').click();
+  await expect(pick('Custom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick('All')).toHaveAttribute('aria-pressed', 'false');
+  await picked(1, 12);
+  await drag(first, 3, 'left');
+  await picked(3, 12);
+  await drag(last, 6, 'right'); // another row
+  await picked(3, 6);
+  await drag(first, 10, 'left'); // no further than the other
+  await picked(6, 6);
+  await first.press('ArrowLeft');
+  await picked(5, 6);
+  await page.reload();
+  await picked(5, 6);
+
+  // A section has them too; moving one makes it Custom. Custom stays so on a section's very bars.
+  await pick('B').click();
+  await expect(pick('B')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick('Custom')).toHaveAttribute('aria-pressed', 'false');
+  await picked(9, 12);
+  await drag(last, 11, 'right');
+  await picked(9, 11);
+  await expect(pick('Custom')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pick('B')).toHaveAttribute('aria-pressed', 'false');
+  await pick('B').click();
+  await pick('Custom').click();
+  await expect(pick('B')).toHaveAttribute('aria-pressed', 'false');
+  await picked(9, 12);
+  await pick('All').click();
+  await expect(last).toHaveCount(0);
 });
 
 test('playlists: kept apart, searched, a song in two of them, deleted whole', async ({ page }) => {
@@ -363,11 +421,13 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await page.mouse.down();
   await bar(3).hover();
   await page.mouse.up();
-  await expect(picked).toHaveText('2-3');
+  await expect(picked).toHaveText('Custom');
+  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/F7/, /Ebmaj7/]);
   await pick('Bars', 'B');
   await expect(page.locator('.sheet .out')).toHaveCount(2);
   await bar(1).click();
-  await expect(picked).toHaveText('1');
+  await expect(picked).toHaveText('Custom');
+  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/Cm7/]);
   await bar(1).click();
   await expect(picked).toHaveText('All');
 

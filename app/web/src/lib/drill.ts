@@ -51,10 +51,12 @@ export interface QueueItem {
   square?: Cell;
   /** Chart drill: the rest of the chord's name, and where it is written. */
   chord?: { quality: string; bass?: string; bar: number; index: number };
-  /** Chords drill: the notes to play, once each in any order. They are one answer. */
+  /** Chords drill: the notes to play, in any order. They are one answer. */
   voicing?: Voicing;
   /** Chart drill, chords: every way to play it, any of which will do. `voicing` is then the likeliest so far, once it is the chord to play. */
   ways?: Ways;
+  /** Chords drill: the same shape in two places, lower first, either of which will do. `voicing` is then the one being played. */
+  places?: Ways;
   /** Chords drill: a shape never played before. */
   fresh?: boolean;
 }
@@ -273,9 +275,11 @@ export class DrillEngine {
   private interrupted = false;
   private autoPaused = false;
   private wrong: number[] = [];
-  /** A chord with many ways: its right notes so far (MIDI, and ms since it came up), and the notes since the last of them that fit no way with the others. */
+  /** A chord with many ways: its right notes so far (MIDI, and ms since it came up), and the notes since the last of them that fit no way with the others, or are of them again. */
   private heard: [midi: number, ms: number][] = [];
   private astray: [midi: number, ms: number][] = [];
+  /** A chord in two places: the notes only the other one has, since the last that only this one has. */
+  private elsewhere: [midi: number, ms: number][] = [];
   /** Notes that went on with the chord before. They may have been this one's after all. */
   private loose: number[] = [];
   /** The chord before, while more of it may come. */
@@ -407,6 +411,7 @@ export class DrillEngine {
     this.shown = false;
     this.heard = [];
     this.astray = [];
+    this.elsewhere = [];
     this.loose = [];
     this.guess();
     this.waitFrom(nowMs, this.interrupted);
@@ -492,8 +497,10 @@ export class DrillEngine {
     this.lastActivityMs = Math.max(this.lastActivityMs, nowMs);
     const target = this.current;
     const played = Math.round(midi);
-    const { voicing, ways } = this.queue[0];
+    const { ways, places } = this.queue[0];
     if (ways) return this.onAnyWay(ways, target, played, pluckMs);
+    if (places) this.follow(places, played, pluckMs);
+    const { voicing } = this.queue[0];
     if (voicing) return this.onChordNote(voicing, target, played, pluckMs);
     const lead = this.leadPlayed ? undefined : this.opts.lead?.(target);
     if (lead !== undefined) {
@@ -516,11 +523,44 @@ export class DrillEngine {
     return { kind: 'correct', spelled: target.spelled, attempt: this.answered(target, played, pluckMs, extra) };
   }
 
-  /** A note played toward a chord: the very pitches, in any order, and each only once. */
+  /**
+   * A chord in two places: go to the other one if that is where the player is. They are
+   * when it has every note so far, or two that this one doesn't. The two never mix.
+   */
+  private follow({ list }: Ways, played: number, pluckMs: number) {
+    const here = this.queue[0].voicing!;
+    const there = list.find((v) => v !== here)!;
+    const has = (v: Voicing, midi: number) => v.notes.some((n) => n.midi === midi);
+    if (!has(there, played)) {
+      if (has(here, played)) this.elsewhere = [];
+      return;
+    }
+    if (has(here, played)) return;
+    if (!this.elsewhere.some(([m]) => m === played)) this.elsewhere.push([played, Math.round(Math.max(0, pluckMs - this.becameCurrentMs))]);
+    const all = this.picks.every(([string]) => has(there, here.notes.find((n) => n.string === string)!.midi));
+    if (!all && this.elsewhere.length < 2) return;
+    const before = this.elsewhere.filter(([m]) => m !== played);
+    this.moveTo(there, before);
+  }
+
+  /** The chord is being played there: its notes so far that are in that one too, and `more`, on that one's strings. */
+  private moveTo(there: Voicing, more: [midi: number, ms: number][] = []) {
+    const here = this.queue[0].voicing!;
+    if (here === there) return;
+    const heard = this.picks.map(([string, ms]): [number, number] => [here.notes.find((n) => n.string === string)!.midi, ms]);
+    this.queue[0].voicing = there;
+    this.picks = [...heard, ...more].flatMap(([midi, ms]) => {
+      const on = there.notes.find((n) => n.midi === midi);
+      return on ? [[on.string, ms] as [number, number]] : [];
+    });
+    this.elsewhere = [];
+  }
+
+  /** A note played toward a chord: the very pitches, in any order. One played again goes by. */
   private onChordNote({ shape, notes, rootFret, root }: Voicing, target: Target, played: number, pluckMs: number): NoteOutcome {
     if (played < Math.min(...notes.map((n) => n.midi)) - PHANTOM_BELOW) return { kind: 'ignored' };
     const hit = notes.find((n) => n.midi === played && !this.picks.some(([string]) => string === n.string));
-    if (!hit) return this.wrongInChord(target, played);
+    if (!hit) return notes.some((n) => n.midi === played) ? { kind: 'ignored' } : this.wrongInChord(target, played);
     this.session.correct++;
     const spelled = spellInterval(root, hit.label);
     const note: ChordNote = { spelled, midi: played, ms: Math.max(0, pluckMs - this.waitSince), interrupted: this.waitCut };
@@ -534,7 +574,8 @@ export class DrillEngine {
   /**
    * A note played toward a chord that may be played in many ways: right while some way
    * has every note so far. Two in a row that don't fit those, but do fit each other, are
-   * the player starting over with another shape.
+   * the player starting over with another shape. A note played again goes by, but may be
+   * the first of those two.
    */
   private onAnyWay(ways: Ways, target: Target, played: number, pluckMs: number): NoteOutcome {
     const midis = this.heard.map(([m]) => m);
@@ -549,11 +590,15 @@ export class DrillEngine {
     }
     if (played < Math.min(...ways.with(midis).flatMap((v) => v.notes.map((n) => n.midi))) - PHANTOM_BELOW) return { kind: 'ignored' };
     const note: [number, number] = [played, Math.round(Math.max(0, pluckMs - this.becameCurrentMs))];
-    if (!midis.includes(played) && ways.with([...midis, played]).length) this.heard.push(note);
+    const repeat = midis.includes(played);
+    if (!repeat && ways.with([...midis, played]).length) this.heard.push(note);
     else {
+      // The last note picked twice is no new start.
+      if (repeat && (this.astray.length ? this.astray.some(([m]) => m === played) : played === midis.at(-1))) return { kind: 'ignored' };
       this.astray.push(note);
       const again = this.astray.map(([m]) => m);
-      if (again.length < 2 || new Set(again).size < again.length || !ways.with(again).length) return this.wrongInChord(target, played);
+      const over = again.length > 1 && new Set(again).size === again.length && !again.every((m) => midis.includes(m)) && ways.with(again).length > 0;
+      if (!over) return repeat ? { kind: 'ignored' } : this.wrongInChord(target, played);
       this.heard = this.astray;
       this.loose = [];
     }
@@ -593,7 +638,12 @@ export class DrillEngine {
 
   /** The chord was strummed: right, or with `wrong` (a MIDI note) in it. `played`: where any way to play it will do, the notes of the one that was. */
   onStrum(wrong: number | null, pluckMs: number, nowMs: number, played?: readonly number[]): NoteOutcome {
-    const { ways } = this.queue[0];
+    const { ways, places } = this.queue[0];
+    if (places && wrong === null && !this.paused && pluckMs >= this.ignoreBeforeMs) {
+      const [there] = played ? places.exactly(played) : [];
+      if (!there) return { kind: 'ignored' };
+      this.moveTo(there);
+    }
     if (ways && !this.paused && pluckMs >= this.ignoreBeforeMs) {
       // The other strings of the chord before, or a chord that was already counted.
       if (wrong !== null && this.rest && !this.heard.length && pluckMs < this.rest.until - REST_MS / 2) return { kind: 'ignored' };

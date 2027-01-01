@@ -132,12 +132,15 @@
     onClick: (key: string | null) => (pinned = key && key !== pinned && byShape.has(key) ? key : null),
   };
 
+  /** Tries a shape needs before its line starts: an average over fewer jumps about. */
+  const LINE_TRIES = 10;
+
   /** A line per shape, as the Fretboard's chart has one per box: always speed, whatever the map is colored by, and averaged over tries from before the range too. */
   let lines = $derived(
     [...byShape].flatMap(([key, list]) => {
       const { strings, frets, name } = list[0].step;
       const points = list.flatMap(({ i, step }, k) => {
-        if (!step.running.meanMs) return [];
+        if (step.running.n < LINE_TRIES || !step.running.meanMs) return [];
         const v = 60_000 / step.running.meanMs;
         return [{ t: i, v, lo: v, hi: v, step, tries: step.total - (list[k - 1]?.step.total ?? 0) }];
       });

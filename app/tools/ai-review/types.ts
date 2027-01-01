@@ -58,6 +58,27 @@ export interface ApplyResult extends State {
   applied: number;
 }
 
+/** A chord shape marked with aiShape(). */
+export interface ShapeItem {
+  /** As in the app (ChordShape.id). */
+  id: string;
+  /** As the source has them, on a C root: "x 3 5 5 5 x". */
+  frets: string;
+  line: number;
+}
+export type ShapeAction = 'accept' | 'remove';
+/** By shape id. */
+export type ShapeDecisions = Record<string, ShapeAction>;
+
+export interface ShapeState {
+  items: ShapeItem[];
+  decisions: ShapeDecisions;
+}
+
+export interface ShapeApplyResult extends ShapeState {
+  applied: number;
+}
+
 /** The text with its values as {names}, or null when a name in it isn't one of the item's. */
 export function partsOf(text: string, item: Pick<Item, 'parts'>): Part[] | null {
   const values = new Map((item.parts ?? []).flatMap((p) => ('name' in p ? [[p.name, p] as const] : [])));

@@ -1,6 +1,6 @@
 import './untagged';
 import { mount } from 'svelte';
-import Review from './Review.svelte';
+import Main from './Main.svelte';
 import './ui.css';
 
-mount(Review, { target: document.body });
+mount(Main, { target: document.body });

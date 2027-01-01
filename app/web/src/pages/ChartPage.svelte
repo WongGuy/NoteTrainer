@@ -12,7 +12,6 @@
     endSession,
     isFavorite,
     listed,
-    partName,
     playlists,
     session,
     setChart,
@@ -60,8 +59,8 @@
   let startable = $derived(steps().length > 0);
   let result = $derived(charts.phase === 'done' ? charts.summary : null);
   let parts = $derived(chart ? sections(chart.bars) : []);
-  /** The bars picked are no one section: named beside them. */
-  let custom = $derived(chart && cfg.range && !parts.some((p) => same(p.range, cfg.range)) ? partName(chart.bars, cfg.range) : null);
+  /** The bars were set by hand. */
+  let custom = $derived(cfg.range != null && (cfg.custom || !parts.some((p) => same(p.range, cfg.range))));
   /** The chord to play now, once the session is on screen. */
   let current = $derived(live && !view.paused ? view.queue[0]?.chord : undefined);
 
@@ -252,10 +251,11 @@
             <span class="seg small" role="group" aria-label={ai('Bars')}>
               <button class:sel={!cfg.range} aria-pressed={!cfg.range} onclick={() => setChart({ range: null })}>{ai('All')}</button>
               {#each parts as p}
-                {@const on = same(p.range, cfg.range)}
-                <button class:sel={on} aria-pressed={on} onclick={() => setChart({ range: p.range })}>{p.name}</button>
+                {@const on = !custom && same(p.range, cfg.range)}
+                <button class:sel={on} aria-pressed={on} onclick={() => setChart({ range: p.range, custom: false })}>{p.name}</button>
               {/each}
-              {#if custom}<button class="sel num" aria-pressed="true">{custom}</button>{/if}
+              <!-- Starts from the bars picked now. -->
+              <button class:sel={custom} aria-pressed={custom} onclick={() => setChart({ range: cfg.range ?? [0, chart.bars.length - 1], custom: true })}>{ai('Custom')}</button>
             </span>
           </span>
         </div>
@@ -267,7 +267,7 @@
           {current}
           range={cfg.range}
           marks={result?.chartId === chart.id ? result.marks : undefined}
-          onRange={inRound ? undefined : (range) => setChart({ range })}
+          onRange={inRound ? undefined : (range) => setChart({ range, custom: true })}
         />
       {/key}
     </section>

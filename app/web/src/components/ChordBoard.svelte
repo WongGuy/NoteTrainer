@@ -1,8 +1,7 @@
 <script lang="ts">
-  // A chord on the four frets it is played in, high string on top: its root on the
-  // neck, the other strings' intervals on the left. Each moves to its fret once
-  // played, or when the chord has to be shown. A filled note is still to play, a
-  // ring has been. An open board says nothing of the shape, which is the player's
+  // A chord on the four frets it is played in, high string on top, its strings'
+  // intervals on the left. Each moves to its fret once played, the root too, or when
+  // the chord has to be shown. A filled note is still to play, a ring has been. An open board says nothing of the shape, which is the player's
   // choice: only what was played is on it.
   import { ai } from '../../../shared/ai';
   import { SHAPE_FRETS, shapeFrets, type Voicing } from '../../../shared/chordShapes';
@@ -28,7 +27,7 @@
     picked?: readonly number[];
     /** Show every note's fret. */
     reveal?: boolean;
-    /** Say where on the neck it is. Otherwise nothing gives the root's fret away. */
+    /** Say where on the neck it is: its lowest fret, and the root's once that shows. */
     byFret?: boolean;
     /** Strings in the order to play them, numbered on their notes (tools/chord-recorder). */
     order?: readonly number[];
@@ -55,16 +54,21 @@
   let fretW = $derived(NECK_W / count);
   let frets = $derived(Array.from({ length: count }, (_, i) => lo + i));
   let numbered = $derived(byFret && !blank);
-  /** The fret that is numbered: the root's, or on an open board one that was played. */
-  let number = $derived(whole ? voicing?.rootFret : voicing?.notes.find((n) => n.string === picked[0])?.fret);
+  /** The root's place shows: it was played, or the whole chord was where it isn't. */
+  let rootPlaced = $derived(
+    !!voicing && (reveal || picked.length === voicing.notes.length || (voicing.shape.rootPlayed && picked.includes(voicing.shape.rootString))),
+  );
+  /** The fret that is numbered: the root's once it shows, until then the lowest, or on an open board one that was played. */
+  let number = $derived(whole ? (rootPlaced ? voicing?.rootFret : lo) : voicing?.notes.find((n) => n.string === picked[0])?.fret);
   /** Middle of a fret's column, and of a string's row. */
   const fx = (f: number) => LEFT + (f - lo + 0.5) * fretW;
   const sy = (s: number) => PAD + (s - 0.5) * ROW_H;
   let rootString = $derived(voicing?.shape.rootString ?? 0);
   let label = $derived.by(() => {
     if (!voicing || open) return name;
-    const root = `${name}, root on ${names[rootString - 1]} string`;
-    return byFret ? ai(`${root}, fret ${voicing.rootFret}`) : ai(root);
+    const root = voicing.shape.rootPlayed || rootPlaced ? ai(`${name}, root on ${names[rootString - 1]} string`) : name;
+    if (!byFret) return root;
+    return rootPlaced ? ai(`${root}, fret ${voicing.rootFret}`) : ai(`${root}, from fret ${lo}`);
   });
 </script>
 
@@ -93,18 +97,18 @@
   {#each names as _, i}
     <line x1={LEFT} x2={LEFT + NECK_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
   {/each}
-  {#if voicing && whole && !voicing.shape.rootPlayed}
+  {#if voicing && whole && rootPlaced && !voicing.shape.rootPlayed}
     <circle cx={fx(voicing.rootFret)} cy={sy(rootString)} r="15" class="unplayed" />
     <text x={fx(voicing.rootFret)} y={sy(rootString) + 5.5} class="unplayed-label">R</text>
   {/if}
-  {#if voicing && !blank}{#key `${voicing.shape.id} ${voicing.rootFret}`}
+  {#if voicing && !blank}{#key open ? `${voicing.shape.id} ${voicing.rootFret}` : voicing.shape.id}
     {#each names as _, i}
       {@const s = i + 1}
       {@const note = voicing.notes.find((n) => n.string === s)}
       {#if note}
         {@const done = picked.includes(s)}
         {@const root = voicing.shape.rootPlayed && s === rootString}
-        {@const placed = root || done || reveal}
+        {@const placed = done || reveal}
         {#if whole || done}<g
           class="tone"
           style:transform={`translate(${placed ? fx(note.fret) : LEFT - 20}px, ${sy(s)}px)`}

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTO_PAUSE_MS as AUTO_PAUSE_MS, DrillEngine, arrangeNoRepeats, makeBag, minRepeats, QUEUE_LEN, type EngineOptions, type QueueItem } from '../web/src/lib/drill';
 import { DEFAULT_BOX, STANDARD_TUNING, cellForMidi } from '../shared/fretboard';
-import { packShapes, voicing } from '../shared/chordShapes';
-import { waysToPlay } from '../shared/chordWays';
+import { chordShape, octaveUp, packShapes, voicing } from '../shared/chordShapes';
+import { Ways, waysToPlay } from '../shared/chordWays';
 import { chordTry } from '../shared/chordSrs';
 import { mod12 } from '../shared/theory';
 import { pitchClass, targetPc } from '../shared/theory';
@@ -436,11 +436,23 @@ describe('chords played any way', () => {
     expect(Math.min(...frets)).toBeGreaterThanOrEqual(7);
   });
 
-  it('counts a note that is in no shape with the others as a mistake, and a repeat', () => {
-    const { e, play } = anyWay();
-    expect(play(48, 49, 48, 55)).toEqual(['part', 'wrong', 'wrong', 'part']);
-    expect(e.shown).toBe(true);
+  it('counts a note that is in no shape with the others as a mistake, and lets a repeat go by', () => {
+    const { e, attempts, play } = anyWay();
+    expect(play(48, 49, 48, 55)).toEqual(['part', 'wrong', 'ignored', 'part']);
+    expect(e.shown).toBe(false);
+    // The same two over again, and one of them twice.
+    expect(play(48, 55, 55, 48)).toEqual(['ignored', 'ignored', 'ignored', 'ignored']);
     expect(play(58, 64)).toEqual(['part', 'correct']);
+    expect(attempts[0]).toMatchObject({ shape: 'basic 7 x-3-5-3-5-x', wrong: [49] });
+    expect(e.session).toEqual({ correct: 4, wrong: 1 });
+  });
+
+  it('takes a repeat as the start of another shape, unless it is the last note picked twice', () => {
+    const { attempts, play } = anyWay();
+    expect(play(48, 55, 48, 67, 58, 64)).toEqual(['part', 'part', 'ignored', 'part', 'part', 'correct']);
+    expect(attempts[0]).toMatchObject({ shape: 'basic 7 x-3-x-3-5-3', wrong: [] });
+    expect(anyWay().play(48, 55, 48, 48, 67)).toEqual(['part', 'part', 'ignored', 'ignored', 'part']);
+    expect(anyWay().play(55, 48, 48, 67)).toEqual(['part', 'part', 'ignored', 'wrong']);
   });
 
   it('follows a player who starts over with another shape, at one mistake', () => {
@@ -507,7 +519,7 @@ describe('chords', () => {
     return { ...got, all };
   }
 
-  it('takes the notes in any order, once each, as one answer', () => {
+  it('takes the notes in any order as one answer', () => {
     const { e, attempts, segments, all } = chords();
     const [a, b, c, d] = all[0].notes;
     expect(e.queue).toHaveLength(3);
@@ -530,16 +542,21 @@ describe('chords', () => {
     expect(e.onNote(all[1].notes[0].midi, 2000, 2040)).toMatchObject({ kind: 'part', note: { ms: 400 } });
   });
 
-  it('counts a repeat, another octave and a stranger as mistakes, and shows the chord after the second', () => {
+  it('lets a repeat go by, counts another octave and a stranger as mistakes, and shows the chord after the second', () => {
     const { e, attempts, all } = chords();
     const [first, ...rest] = all[0].notes;
     e.onNote(first.midi, 100, 100);
-    expect(e.onNote(first.midi, 200, 200)).toMatchObject({ kind: 'wrong', midi: first.midi });
+    for (const t of [200, 210, 220]) expect(e.onNote(first.midi, t, t).kind).toBe('ignored');
+    expect([e.session, e.picks.length, e.shown]).toEqual([{ correct: 1, wrong: 0 }, 1, false]);
+    expect(e.onNote(first.midi + 12, 300, 300)).toMatchObject({ kind: 'wrong', midi: first.midi + 12 });
     expect(e.shown).toBe(false);
-    expect(e.onNote(first.midi + 12, 300, 300).kind).toBe('wrong');
+    const stranger = Math.max(...all[0].notes.map((n) => n.midi)) + 1;
+    expect(e.onNote(stranger, 350, 350).kind).toBe('wrong');
     expect(e.shown).toBe(true);
-    rest.forEach((n, i) => e.onNote(n.midi, 400 + i, 400 + i));
-    expect(attempts[0]).toMatchObject({ wrong: [first.midi, first.midi + 12], shown: true });
+    // The next right note is timed from the one before it, not from the repeat.
+    expect(e.onNote(rest[0].midi, 400, 400)).toMatchObject({ kind: 'part', note: { ms: 300 } });
+    rest.slice(1).forEach((n, i) => e.onNote(n.midi, 401 + i, 401 + i));
+    expect(attempts[0]).toMatchObject({ wrong: [first.midi + 12, stranger], shown: true });
     expect(e.shown).toBe(false);
   });
 
@@ -599,6 +616,81 @@ describe('chords', () => {
     e.onNote(all[1].notes[0].midi, 62_500, 62_500);
     e.tick(63_000);
     expect(e.shown).toBe(false);
+  });
+
+  describe('in two places', () => {
+    /** C7 as x 3 5 3 5 x, or 12 frets up: 48 55 58 64, or 60 67 70 76. */
+    function twoPlaces(id = 'basic 7 x-3-5-3-5-x') {
+      const low = voicing(chordShape(id)!, 'C', 3, STANDARD_TUNING);
+      const up = octaveUp(low, STANDARD_TUNING)!;
+      const got = engine(['C'], ['1'], 1, undefined, {
+        mode: 'chord-shapes',
+        queueLen: 2,
+        help: { wrong: 2, ms: 10_000 },
+        drawItem: () => ({ root: 'C', tones: ['1'], voicing: low, places: new Ways([low, up]) }),
+      });
+      got.e.start(0);
+      let t = 0;
+      const play = (...midis: number[]) => midis.map((m) => got.e.onNote(m, (t += 500), t).kind);
+      return { ...got, play, low: low.notes.map((n) => n.midi), up: up.notes.map((n) => n.midi) };
+    }
+
+    it('takes the whole shape in either, and says which', () => {
+      const { attempts, play, low, up } = twoPlaces();
+      expect([low, up]).toEqual([[48, 55, 58, 64], [60, 67, 70, 76]]);
+      expect(play(...up)).toEqual(['part', 'part', 'part', 'correct']);
+      expect(play(...[...low].reverse())).toEqual(['part', 'part', 'part', 'correct']);
+      expect(attempts).toMatchObject([{ fret: 15, wrong: [], shown: false }, { fret: 3, wrong: [], shown: false }]);
+      expect(attempts.map((a) => a.picks!.length)).toEqual([4, 4]);
+    });
+
+    it('does not mix them: a slip into the other is a mistake, and the chord goes on', () => {
+      const { attempts, play } = twoPlaces();
+      expect(play(48, 67, 55, 70, 58, 64)).toEqual(['part', 'wrong', 'part', 'wrong', 'part', 'correct']);
+      expect(attempts[0]).toMatchObject({ fret: 3, wrong: [67, 70] });
+    });
+
+    it('moves with the player after two notes of the other, at one mistake', () => {
+      const { e, attempts, play } = twoPlaces();
+      expect(play(48, 55, 60, 67, 70, 76)).toEqual(['part', 'part', 'wrong', 'part', 'part', 'correct']);
+      expect(attempts[0]).toMatchObject({ fret: 15, wrong: [60], shown: false });
+      // Down again: notes well below the chord are no mistake, but they say where the player is.
+      expect(play(60, 48, 55, 58)).toEqual(['part', 'ignored', 'part', 'part']);
+      expect(e.queue[0].voicing!.rootFret).toBe(3);
+      expect(play(64)).toEqual(['correct']);
+      expect(attempts[1]).toMatchObject({ fret: 3, wrong: [] });
+    });
+
+    it('moves there after other mistakes too', () => {
+      const { e, attempts, play } = twoPlaces();
+      expect(play(48, 49, 50)).toEqual(['part', 'wrong', 'wrong']);
+      expect(e.shown).toBe(true);
+      expect(play(60, 67, 70, 76)).toEqual(['wrong', 'part', 'part', 'correct']);
+      expect(attempts[0]).toMatchObject({ fret: 15, shown: true });
+    });
+
+    it('keeps a note that both have when the next says it is the other', () => {
+      // Its roots are an octave apart.
+      const { attempts, play, low, up } = twoPlaces('basic 7 x-3-2-3-1-x');
+      const both = low.find((m) => up.includes(m))!;
+      const rest = up.filter((m) => m !== both);
+      expect(play(both, ...rest)).toEqual(['part', ...rest.slice(1).map(() => 'part'), 'correct']);
+      expect(attempts[0]).toMatchObject({ wrong: [] });
+      const others = low.filter((m) => m !== both);
+      expect(play(both, ...others)).toEqual(['part', ...others.slice(1).map(() => 'part'), 'correct']);
+    });
+
+    it('takes a strum of either, after notes of it or of the other, and of nothing else', () => {
+      const { e, attempts, play, low, up } = twoPlaces();
+      expect(e.onStrum(null, 100, 100, [1, 2, 3]).kind).toBe('ignored');
+      expect(e.onStrum(null, 200, 200, up)).toMatchObject({ kind: 'strum', notes: up.map((midi) => ({ midi })) });
+      expect(play(48)).toEqual(['part']);
+      expect(e.onStrum(null, 900, 900, up)).toMatchObject({ kind: 'strum', notes: up.map((midi) => ({ midi })) });
+      expect(play(55)).toEqual(['part']);
+      expect(e.onStrum(null, 1500, 1500, low)).toMatchObject({ kind: 'strum', notes: [48, 58, 64].map((midi) => ({ midi })) });
+      expect(attempts.map((a) => a.fret)).toEqual([15, 15, 3]);
+      expect(e.onStrum(61, 3000, 3000).kind).toBe('wrong');
+    });
   });
 
   it('runs out when there are no more', () => {

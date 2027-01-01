@@ -4,6 +4,7 @@
   import type { Action, Item } from '../types';
   import Decide from './Decide.svelte';
   import Preview from './Preview.svelte';
+  import ViewSwitch from './ViewSwitch.svelte';
   import { apply, count, current, decisions, load, matches, removals, scanPlaces, select, st, visible, type Filter } from './state.svelte';
 
   const FILTERS: [Filter, string][] = [
@@ -44,15 +45,14 @@
   });
 
   onMount(() => {
-    load().then(scanPlaces, (e: Error) => (st.error = e.message));
-    const onHash = () => location.hash && select(location.hash.slice(1));
-    addEventListener('hashchange', onHash);
-    return () => removeEventListener('hashchange', onHash);
+    // Back from the other view, they are here already.
+    if (!st.items.length) load().then(scanPlaces, (e: Error) => (st.error = e.message));
   });
 </script>
 
 <div class="page">
   <aside>
+    <ViewSwitch />
     <input type="search" aria-label={ai('Search')} placeholder={ai('Search')} bind:value={st.search} />
     <div class="filters" role="group" aria-label={ai('Show')}>
       {#each filters as [id, label] (id)}
@@ -106,26 +106,8 @@
     border-right: 1px solid var(--line);
   }
   input[type='search'],
-  .filters {
+  aside > :global(.filters) {
     margin-right: 0.75rem;
-  }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
-  }
-  .filters button {
-    padding: 0.2rem 0.5rem;
-    font-size: 13px;
-  }
-  .filters button[aria-pressed='true'] {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--panel);
-  }
-  .num {
-    font-variant-numeric: tabular-nums;
-    opacity: 0.7;
   }
   nav {
     flex: 1;
@@ -186,29 +168,6 @@
     min-width: 0;
     min-height: 0;
     padding: 0.75rem 1rem 1rem;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-  }
-  .status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.2rem 1rem;
-    margin-right: auto;
-    color: var(--ink-2);
-  }
-  .error {
-    color: var(--remove);
-  }
-  .primary:not(:disabled) {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--panel);
-  }
-  .primary:hover:not(:disabled) {
-    background: var(--ink-2);
   }
   /* The frames that look for texts: drawn (a hidden page wouldn't be), but out of sight. */
   :global(iframe.scan) {

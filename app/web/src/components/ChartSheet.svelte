@@ -23,7 +23,7 @@
     range?: BarRange | null;
     /** How each chord went, by markKey. */
     marks?: Record<string, ChordMark>;
-    /** Bars can be picked: a click for one, a drag (or Shift) for more. */
+    /** Bars can be picked: a click for one, a drag (or Shift) for more, or by the handles around `range`. */
     onRange?: (range: BarRange | null) => void;
     /** Editing: the chord being changed; one past the bar's last is a new one. */
     selected?: { bar: number; chord: number };
@@ -94,6 +94,56 @@
     }
   }
 
+  // ---- Handles -------------------------------------------------------------
+  /** Which end of the range: its first bar or its last. */
+  type End = 0 | 1;
+  const ENDS: { end: End; label: string }[] = [
+    { end: 0, label: ai('First bar') },
+    { end: 1, label: ai('Last bar') },
+  ];
+  let width = $state(0);
+  let grabbed = $state<End | null>(null);
+  /** Where the handles stand on the sheet. */
+  let places = $state<{ x: number; y: number; height: number }[]>([]);
+  $effect(() => {
+    void width; // rows change with it
+    if (!range || !onRange || !items[range[1]]) return void (places = []);
+    places = ENDS.map(({ end }) => {
+      const el = items[range[end]].querySelector<HTMLElement>('.chords')!;
+      return { x: el.offsetLeft + (end ? el.offsetWidth : 0), y: el.offsetTop, height: el.offsetHeight };
+    });
+  });
+
+  /** The bar whose edge is nearest the pointer, in the row nearest it. */
+  function barNear(e: PointerEvent, end: End): number {
+    let best = { bar: 0, dx: Infinity, dy: Infinity };
+    for (let bar = 0; bar < bars.length; bar++) {
+      const r = items[bar].getBoundingClientRect();
+      const dx = Math.abs(e.clientX - (end ? r.right : r.left));
+      const dy = Math.max(r.top - e.clientY, e.clientY - r.bottom, 0);
+      if (dy < best.dy || (dy === best.dy && dx < best.dx)) best = { bar, dx, dy };
+    }
+    return best.bar;
+  }
+  /** Move one end, no further than the other. */
+  function moveEnd(end: End, bar: number) {
+    if (!range || !onRange) return;
+    const to: BarRange = end ? [range[0], Math.min(Math.max(bar, range[0]), bars.length - 1)] : [Math.max(Math.min(bar, range[1]), 0), range[1]];
+    if (to[end] !== range[end]) onRange(to);
+  }
+  function grab(e: PointerEvent & { currentTarget: HTMLElement }, end: End) {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    grabbed = end;
+  }
+  function onHandleKey(e: KeyboardEvent, end: End) {
+    const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (!by || !range) return;
+    e.preventDefault();
+    moveEnd(end, range[end] + by);
+    items[range[end]]?.scrollIntoView({ block: 'nearest' });
+  }
+
   /** How all of a bar's chords went, for one shown as a repeat sign. */
   function barMark(i: number, b: Bar): ChordMark | undefined {
     const all = b.chords.flatMap((_, index) => marks?.[markKey({ bar: i, index })] ?? []);
@@ -127,7 +177,7 @@
   {/if}
 {/snippet}
 
-<div class="sheet">
+<div class="sheet" bind:clientWidth={width}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (each bar is a button; this only follows a drag over them) -->
   <ol aria-label={ai('Bars')} onpointerdown={press}>
     {#each bars as b, i}
@@ -135,6 +185,7 @@
         bind:this={items[i]}
         class:row={b.section}
         class:now={current?.bar === i || selected?.bar === i}
+        class:in={onRange && range && i >= range[0] && i <= range[1]}
         class:out={range && (i < range[0] || i > range[1])}
         class:double={b.double || i === bars.length - 1 || bars[i + 1].section}
         class:open={b.repeatStart}
@@ -168,10 +219,33 @@
       </li>
     {/each}
   </ol>
+  {#if range}
+    {#each places as p, i}
+      {@const { end, label } = ENDS[i]}
+      <div
+        class="handle"
+        class:grabbed={grabbed === end}
+        style:left="{p.x}px"
+        style:top="{p.y}px"
+        style:height="{p.height}px"
+        role="slider"
+        tabindex="0"
+        aria-label={label}
+        aria-valuemin={end ? range[0] + 1 : 1}
+        aria-valuemax={end ? bars.length : range[1] + 1}
+        aria-valuenow={range[end] + 1}
+        onpointerdown={(e) => grab(e, end)}
+        onpointermove={(e) => grabbed === end && moveEnd(end, barNear(e, end))}
+        onlostpointercapture={() => (grabbed = null)}
+        onkeydown={(e) => onHandleKey(e, end)}
+      ></div>
+    {/each}
+  {/if}
 </div>
 
 <style>
   .sheet {
+    position: relative;
     container-type: inline-size;
   }
   ol {
@@ -268,6 +342,9 @@
     margin-left: 0.4em;
     color: var(--bad-ink);
   }
+  /* The bars picked; in a session, only the one being played. */
+  .in .chords,
+  .in button.chords:hover,
   .now .chords,
   .now button.chords:hover {
     background: var(--accent-soft);
@@ -307,5 +384,28 @@
   }
   .close .chords::after {
     margin: 0 -0.4rem 0 auto;
+  }
+  /* Wider than what is drawn, to be easy to grab. */
+  .handle {
+    --w: 1.75rem;
+    position: absolute;
+    width: var(--w);
+    margin-left: calc(var(--w) / -2);
+    cursor: grab;
+    touch-action: none;
+  }
+  .handle.grabbed {
+    cursor: grabbing;
+  }
+  .handle::before {
+    content: '';
+    position: absolute;
+    inset: -4px calc(50% - 2px);
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .handle:hover::before,
+  .handle.grabbed::before {
+    background: var(--ink);
   }
 </style>

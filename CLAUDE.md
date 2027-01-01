@@ -43,7 +43,7 @@ Rules:
 
 ### Chord shapes
 
-A chord shape that Claude writes itself, instead of copying it from the book (`app/shared/chordShapes.ts`), is wrapped in `aiShape()` from `app/shared/ai.ts`, one per shape. Mark it again when changing its frets, intervals or fingers. Remove the marker only when the user approves that shape. Find the ones still to check:
+A chord shape that Claude writes itself, instead of copying it from the book (`app/shared/chordShapes.ts`), is wrapped in `aiShape()` from `app/shared/ai.ts`, one per shape and each on a line of its own. Mark it again when changing its frets, intervals or fingers. Remove the marker only when the user approves that shape. The user accepts or removes them in the Shapes view of `npm run review`, which edits the file itself. Find the ones still to check:
 
 ```
 rg -n "aiShape\(" app/shared/chordShapes.ts

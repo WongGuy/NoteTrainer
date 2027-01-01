@@ -34,6 +34,8 @@ export interface ChartConfig extends RoundChoice {
   order: ToneOrder;
   /** The bars to practice; null for all of them. */
   range: BarRange | null;
+  /** The bars were set by hand, even if they are a section's. Means nothing without a range. */
+  custom: boolean;
 }
 
 /** How a written chord went in a session. */
@@ -73,7 +75,7 @@ function load<T>(key: string, fallback: T): T {
 
 export const charts = $state({
   list: load<Chart[]>('nt.charts', []),
-  config: { ask: 'intervals', chart: null, playlist: null, range: null, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
+  config: { ask: 'intervals', chart: null, playlist: null, range: null, custom: false, parts: ['1', '3', '5', '7'], order: 'ascending', goal: 'loops', ...load<Partial<ChartConfig>>('nt.chartDrill', {}) } as ChartConfig,
   /** The chart being written or changed, kept while other pages are open. `saved`: it as last saved. */
   draft: null as { chart: Chart; saved: string } | null,
   phase: 'idle' as 'idle' | 'running' | 'done',
@@ -325,9 +327,8 @@ export const session = new DrillSession(
     },
     // A note of the chord that no shape has together with the ones before it.
     wrongNote: (midi, { root }): string | undefined => {
-      const { chord, ways, voicing } = session.engine.queue[0];
+      const { chord, ways } = session.engine.queue[0];
       if (!ways) return;
-      if (voicing!.notes.some((n) => n.midi === midi && session.engine.picks.some(([string]) => string === n.string))) return ai('repeat');
       return chordTones(chord!.quality)!.some((x) => mod12(pitchClass(root) + interval(x.interval).semitones) === mod12(midi)) ? ai('no such shape') : undefined;
     },
     onOutcome: (out, ev) => {
@@ -441,11 +442,12 @@ function endRound(early: boolean) {
   };
 }
 
-/** The bars picked, by section if they are one. */
+/** The bars picked, by section if they are one; null for all of them. */
 export function partName(bars: readonly Bar[], range: BarRange | null): string | null {
   if (!range) return null;
   const [from, to] = range;
   const section = sections(bars).find((s) => s.range[0] === from && s.range[1] === to);
+  if (!section && from === 0 && to === bars.length - 1) return null;
   return section?.name ?? (from === to ? `${from + 1}` : `${from + 1}-${to + 1}`);
 }
 

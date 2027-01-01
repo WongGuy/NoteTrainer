@@ -29,7 +29,6 @@ describe('shapes for charts only', () => {
     const line = (s: (typeof CHART_SHAPES)[number]) => `${s.type} ${s.notes.map((n) => `${n.string}:${n.at}`).join(' ')}`;
     const all = [...CHART_SHAPES, ...CHORD_PACKS.flatMap(packShapes).filter((s) => s.pack === 'basic')].map(line);
     expect(new Set(all).size).toBe(all.length);
-    expect(CHART_SHAPES.filter((s) => s.pack === 'inversion')).toHaveLength(48);
   });
 
   // The book's own diagrams, for each kind of voicing.

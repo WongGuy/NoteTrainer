@@ -60,3 +60,46 @@ code,
 pre {
   font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
 }
+
+/* In both views. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.filters button {
+  padding: 0.2rem 0.5rem;
+  font-size: 13px;
+}
+.filters button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--panel);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  margin-right: auto;
+  color: var(--ink-2);
+}
+.error {
+  color: var(--remove);
+}
+.primary:not(:disabled) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--panel);
+}
+.primary:hover:not(:disabled) {
+  background: var(--ink-2);
+}

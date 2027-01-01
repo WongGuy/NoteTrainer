@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
-  import { askChord, drillsHear, setRinging } from '../lib/audio/engine.svelte';
+  import { askChord, askWays, drillsHear, setRinging } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { chordSettings } from '../lib/settings.svelte';
   import { canStart, chords, dueToday, endSession, loadHistory, packDeck, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
@@ -41,6 +41,7 @@
     void setRinging(true);
     return () => {
       session.detach();
+      void askWays([]);
       void setRinging(false);
     };
   });
@@ -49,10 +50,14 @@
     if (!drillsHear()) session.suspend();
   });
 
+  /** The two places the chord may be played, if it has them. */
+  let places = $derived(inRound && !view.paused ? view.queue[0]?.places : undefined);
   $effect(() => {
-    const v = inRound && !view.paused ? view.queue[0]?.voicing : undefined;
+    // Of two places the lower: notes are listened for from there up.
+    const v = places?.list[0] ?? (inRound && !view.paused ? view.queue[0]?.voicing : undefined);
     void askChord(v ? v.notes.map((n) => n.midi) : []);
   });
+  $effect(() => void askWays(places?.sounds ?? []));
 
   $effect(() => {
     void account.user;

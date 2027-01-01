@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { CHORD_PACKS, chordShape, packShapes, voicing } from '../../shared/chordShapes';
-import { STANDARD_TUNING } from '../../shared/fretboard';
+import { FRET_COUNT, STANDARD_TUNING } from '../../shared/fretboard';
 import { guitar, register, ringing, savedAnswers, useHelper } from './fixtures';
 
 /** The chord to play, read off its diagram, with each note's pitch worked out from its shape. */
@@ -37,17 +37,24 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     expect(first.id).toBe(packShapes('basic')[0].id);
     await expect(page.locator('.chord')).toHaveCount(3);
     await expect(page.locator('.chord .new')).toHaveCount(3);
-    // Only the root's fret shows, until the others are played.
+    // No fret shows until it is played, the root's neither: only where the diagram starts.
     const root = first.notes.find((n) => n.label === '1')!;
-    expect(await strings(page)).toEqual([root.string]);
+    const number = page.locator('.chord.current svg .fret');
+    const low = first.fret + chordShape(first.id)!.low;
+    expect(await strings(page)).toEqual([]);
+    await expect(number).toHaveText(`${low}`);
+    await expect(page.locator('.chord.current svg')).toHaveAttribute('aria-label', new RegExp(`from fret ${low}$`));
     const [a, b, ...rest] = [...first.notes].reverse();
+    expect(a).not.toEqual(root);
     await g.pluck(a.midi, (t) => right(page, 1, t));
     expect(await strings(page, '.done')).toEqual([a.string]);
-    // The same note again is a mistake, and so is one that isn't in the chord. Two show the rest.
-    await g.pluck(a.midi, (t) => wrong(page, 1, t));
-    await expect(page.locator('.fb.bad')).toContainText('repeat');
-    expect((await strings(page)).length).toBe(2);
+    await expect(number).toHaveText(`${low}`);
+    // The same note again goes by. Two that aren't in the chord show the rest.
+    await g.pluck(a.midi);
+    await g.pluck(root.midi + 1, (t) => wrong(page, 1, t));
+    expect(await strings(page)).toEqual([a.string]);
     await g.pluck(root.midi + 1, (t) => wrong(page, 2, t));
+    await expect(number).toHaveText(`${first.fret}`);
     expect(await strings(page)).toEqual(first.notes.map((n) => n.string).sort());
     for (const [i, n] of [b, ...rest].entries()) await g.pluck(n.midi, (t) => right(page, i + 2, t));
 
@@ -57,7 +64,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     while (asked.length < 6) {
       const c = await chord(page);
       asked.push(c.id);
-      expect(await strings(page)).toEqual([chordShape(c.id)!.rootString]);
+      expect(await strings(page)).toEqual([]);
       // One of them is strummed.
       if (asked.length === 3) await r.strum(c.notes, (t) => right(page, notes + c.notes.length, t));
       else
@@ -105,8 +112,22 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     const byNote = await chord(page);
     expect(byNote.name).toMatch(/^[DEGAB]b/);
     await expect(page.locator('.chord.current .inlay')).toHaveCount(0);
+    // The shape counts 12 frets up as well, picked and strummed.
+    let count = 0;
+    const byNotes: string[] = [];
+    for (let ups = 0; ups < 2; ) {
+      const c = await chord(page);
+      const up = Math.max(...c.notes.map((n) => n.fret)) + 12 <= FRET_COUNT;
+      const played = c.notes.map((n) => ({ ...n, midi: n.midi + (up ? 12 : 0) }));
+      if (up && ups++) await r.strum(played, (t) => right(page, count + played.length, t));
+      else for (const [i, n] of played.entries()) await r.pluck(n, (t) => right(page, count + i + 1, t));
+      count += played.length;
+      byNotes.push(c.id);
+    }
+    await wrong(page, 0);
     // Stuck for a while, it shows.
-    await expect.poll(async () => (await strings(page)).length, { timeout: 15_000 }).toBe(byNote.notes.length);
+    const stuck = await chord(page);
+    await expect.poll(async () => (await strings(page)).length, { timeout: 15_000 }).toBe(stuck.notes.length);
     await page.keyboard.press('Space');
     await page.getByRole('button', { name: 'End session' }).click();
 
@@ -122,7 +143,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     }
     await page.getByRole('button', { name: 'Basic' }).click();
     await page.locator(`button[data-shape="${first.id}"]`).click();
-    await expect(page.locator('.tile').filter({ hasText: 'tries' }).locator('.v')).toHaveText('3');
+    await expect(page.locator('.tile').filter({ hasText: 'tries' }).locator('.v')).toHaveText(`${3 + byNotes.filter((id) => id === first.id).length}`);
 
     // Bass has no chord shapes.
     await page.goto('/#/chords');

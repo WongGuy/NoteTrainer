@@ -1,13 +1,15 @@
 // The review's dev server: the review page at /, the app being previewed at
-// /app (with every ai() text tagged), and the decisions under /__review.
+// /app (with every ai() text tagged), and the decisions on texts and chord shapes
+// under /__review.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { normalizePath, type Plugin, type ViteDevServer } from 'vite';
-import type { ApplyResult, Concern, Decisions, State } from '../types';
+import type { ApplyResult, Concern, Decisions, ShapeApplyResult, ShapeDecisions, ShapeState, State } from '../types';
 import { applyAll } from './apply';
 import { scan, scanCode } from './scan';
+import { applyShapes, scanShapes, SHAPES_FILE } from './shapes';
 
 async function body<T>(req: IncomingMessage): Promise<T> {
   const parts: Buffer[] = [];
@@ -47,13 +49,24 @@ export function tagCalls(file: string, code: string, concerns: Concern[] = []): 
 export function reviewPlugin(root: string): Plugin {
   const here = join(root, 'tools/ai-review');
   const saved = join(here, 'decisions.json');
+  const savedShapes = join(here, 'shape-decisions.json');
   const flagged = join(here, 'concerns.json');
   const base = `${normalizePath(root)}/`;
 
-  const load = (): Decisions => (existsSync(saved) ? (JSON.parse(readFileSync(saved, 'utf8')) as Decisions) : {});
-  const save = (d: Decisions) => writeFileSync(saved, `${JSON.stringify(d, null, 2)}\n`);
+  const read = <T>(path: string, none: T): T => (existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : none);
+  const write = (path: string, data: unknown) => writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  /** Null: undecided again. */
+  function change<T>(path: string, changes: Record<string, T | null>) {
+    const all = read<Record<string, T>>(path, {});
+    for (const [id, d] of Object.entries(changes)) {
+      if (d) all[id] = d;
+      else delete all[id];
+    }
+    write(path, all);
+  }
 
-  const concerns = (): Concern[] => (existsSync(flagged) ? (JSON.parse(readFileSync(flagged, 'utf8')) as Concern[]) : []);
+  const load = () => read<Decisions>(saved, {});
+  const concerns = () => read<Concern[]>(flagged, []);
 
   function state(): State {
     const { found, problems } = scan(root, concerns());
@@ -66,12 +79,28 @@ export function reviewPlugin(root: string): Plugin {
   function apply(server: ViteDevServer): ApplyResult {
     const before = state();
     const r = applyAll(root, before.decisions, concerns());
-    save(r.decisions);
-    if (existsSync(flagged)) writeFileSync(flagged, `${JSON.stringify(r.concerns, null, 2)}\n`);
+    write(saved, r.decisions);
+    if (existsSync(flagged)) write(flagged, r.concerns);
     // Don't wait for the file watcher: the page reloads the preview right away.
     for (const file of new Set(before.items.map((i) => i.file))) server.moduleGraph.onFileChange(base + file);
     const after = state();
     return { ...after, applied: r.applied, problems: [...after.problems, ...r.problems] };
+  }
+
+  const shapesPath = join(root, SHAPES_FILE);
+
+  function shapeState(): ShapeState {
+    const items = scanShapes(readFileSync(shapesPath, 'utf8'));
+    const all = read<ShapeDecisions>(savedShapes, {});
+    return { items, decisions: Object.fromEntries(items.flatMap((i) => (all[i.id] ? [[i.id, all[i.id]]] : []))) };
+  }
+
+  function applyShapeDecisions(server: ViteDevServer): ShapeApplyResult {
+    const r = applyShapes(readFileSync(shapesPath, 'utf8'), shapeState().decisions);
+    if (r.applied.length) writeFileSync(shapesPath, r.code);
+    write(savedShapes, {});
+    server.moduleGraph.onFileChange(base + SHAPES_FILE);
+    return { ...shapeState(), applied: r.applied.length };
   }
 
   const page = (script: string, title: string) =>
@@ -104,15 +133,16 @@ export function reviewPlugin(root: string): Plugin {
           const route = `${req.method} ${req.url}`;
           if (route === 'GET /state') return send(res, state());
           if (route === 'PUT /decisions') {
-            const all = load();
-            for (const [id, d] of Object.entries(await body<Record<string, Decisions[string] | null>>(req))) {
-              if (d) all[id] = d;
-              else delete all[id];
-            }
-            save(all);
+            change(saved, await body<Record<string, Decisions[string] | null>>(req));
             return send(res, { ok: true });
           }
           if (route === 'POST /apply') return send(res, apply(server));
+          if (route === 'GET /shapes') return send(res, shapeState());
+          if (route === 'PUT /shapes') {
+            change(savedShapes, await body<Record<string, ShapeDecisions[string] | null>>(req));
+            return send(res, { ok: true });
+          }
+          if (route === 'POST /shapes/apply') return send(res, applyShapeDecisions(server));
           send(res, { error: 'not found' }, 404);
         } catch (e) {
           send(res, { error: (e as Error).message }, 500);
@@ -125,7 +155,7 @@ export function reviewPlugin(root: string): Plugin {
           if (path === '/app') freshTags(server);
           const html =
             path === '/'
-              ? page(src('ui/main.ts'), 'AI text review')
+              ? page(src('ui/main.ts'), 'AI review')
               : readFileSync(join(root, 'web/index.html'), 'utf8').replace(
                   '<script type="module" src="/src/main.ts">',
                   () =>
