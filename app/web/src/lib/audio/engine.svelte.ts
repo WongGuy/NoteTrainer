@@ -2,6 +2,7 @@
 
 import { BrowserInput } from './browser';
 import { HelperInput } from './helper';
+import { holdOutput, releaseOutput } from './output';
 import { loadDsp, type DetectorParams } from './params';
 import type { AskedWays, AudioInput, DetectorEvent, InputInfo } from './types';
 import { addScopeChunk, addScopeEvent, resetScope } from './scope';
@@ -151,6 +152,8 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
     stopAudio(false);
   };
   try {
+    await holdOutput(); // before the input opens
+    if (current !== input) return;
     const params = await effectiveParams(sel);
     const info = await input.start(params, waysNow());
     capLog('input-start', { sel, info, params });
@@ -162,6 +165,7 @@ export async function startAudio(sel: InputSelection | null = currentInput()) {
   } catch (e) {
     if (current !== input) return;
     input.stop();
+    releaseOutput();
     current = null;
     audio.slowStart = false;
     audio.status = 'error';
@@ -179,6 +183,7 @@ function explain(e: unknown): string {
 export function stopAudio(resetStatus = true) {
   audio.slowStart = false;
   current?.stop();
+  releaseOutput();
   current = null;
   currentSel = null;
   audio.info = null;
