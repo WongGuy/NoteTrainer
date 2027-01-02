@@ -147,14 +147,11 @@
     line-height: 1.1;
   }
   .pickers {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2rem 4rem;
-    align-items: start;
-  }
-  @media (max-width: 900px) {
-    .pickers {
-      grid-template-columns: 1fr;
-    }
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    width: 100%;
+    max-width: 50rem;
+    margin: 0 auto;
   }
 </style>
