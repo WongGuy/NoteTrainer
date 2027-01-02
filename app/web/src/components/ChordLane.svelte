@@ -5,7 +5,7 @@
   import { ai } from '../../../shared/ai';
   import { fade } from 'svelte/transition';
   import type { Voicing } from '../../../shared/chordShapes';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { itemName, type QueueItem } from '../lib/drill';
   import ChordBoard from './ChordBoard.svelte';
 
@@ -54,14 +54,14 @@
   /** Name and board, in the board's proportions. */
   let height = $derived(big * 0.93);
   /** The name's size: large, or as large as fits over the neck for a long one (letters are 0.6em wide). */
-  const shownName = (item: QueueItem) => signs(itemName(item));
+  const shownName = (item: QueueItem) => asShown(itemName(item));
   const nameSize = (item: QueueItem) => big * Math.min(0.17, 0.86 / (0.6 * shownName(item).length + (item.fresh ? 1.8 : 0)));
 
   let spoken = $derived.by(() => {
     if (!current) return '';
     const notes = current.ways && !shown ? [] : (current.voicing?.notes ?? []);
     const rootString = byFret && !current.ways && current.voicing?.shape.rootPlayed ? current.voicing.shape.rootString : 0;
-    return [shownName(current), ...notes.map(({ string, label, fret }) => (shown || string === rootString ? ai(`${signs(label)} on fret ${fret}`) : signs(label)))].join(', ');
+    return [shownName(current), ...notes.map(({ string, label, fret }) => (shown || string === rootString ? ai(`${asShown(label)} on fret ${fret}`) : asShown(label)))].join(', ');
   });
 </script>
 

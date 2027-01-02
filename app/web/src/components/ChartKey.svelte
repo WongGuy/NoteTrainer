@@ -2,14 +2,14 @@
   // The chart's key, and the keys it can be moved to.
   import { ai } from '../../../shared/ai';
   import { keyName, keysFor } from '../../../shared/chart';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import PopupButton from './PopupButton.svelte';
 
   let { key, written, onPick }: { key: string; /** The key it is written in. */ written: string; onPick: (key: string) => void } = $props();
 </script>
 
-<PopupButton label={ai(`Key: ${signs(keyName(key))}`)}>
-  {#snippet face()}{signs(keyName(key))}{/snippet}
+<PopupButton label={ai(`Key: ${asShown(keyName(key))}`)}>
+  {#snippet face()}{asShown(keyName(key))}{/snippet}
   {#snippet children(close)}
     <div class="keys" role="group" aria-label={ai('Key')}>
       {#each keysFor(written) as k (k)}
@@ -20,7 +20,7 @@
           onclick={() => {
             close();
             onPick(k);
-          }}>{signs(keyName(k))}</button
+          }}>{asShown(keyName(k))}</button
         >
       {/each}
     </div>

@@ -5,7 +5,7 @@
   // Always speed, whatever the board above is colored by.
   import { ai } from '../../../shared/ai';
   import { labelNames, pitchAt, type FretBox } from '../../../shared/fretboard';
-  import { mod12, signs } from '../../../shared/theory';
+  import { mod12, asShown } from '../../../shared/theory';
   import type { FretTally, TallyBy } from '../../../shared/types';
   import { boxTrends, bucketOf, tallyValue, tallyWhen, type BoxStats } from '../lib/fretTrend';
   import { trendSlots } from '../lib/trendPlot';
@@ -69,7 +69,7 @@
 
   const squareName = (d: FretTally) => {
     const midi = pitchAt(d.string, d.fret, tuning);
-    return `${signs(labelNames(mod12(midi), 'all').join('/'))} (${Math.floor(midi / 12) - 1})`;
+    return `${asShown(labelNames(mod12(midi), 'all').join('/'))} (${Math.floor(midi / 12) - 1})`;
   };
 </script>
 

@@ -9,7 +9,7 @@
   import { FILL_TRIES, type CellStats } from '../../../shared/fretboard';
   import { ALL_SHAPES, REACH, askKey, shapeKey } from '../../../shared/intervals';
   import type { ColorBy } from '../../../shared/types';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { FAINT_OPACITY, acc, heatPos, npm } from '../lib/heat';
   import { NO_TRIES } from '../lib/labels';
   import { synced } from '../lib/settings.svelte';
@@ -112,7 +112,7 @@
     style:--rows={at ? n : undefined}
     aria-pressed={kept && c.key === selected}
     aria-label={ai(
-      `${signs(c.name)}, string ${signed(c.strings)}, fret ${signed(c.frets)}: ${c.st ? `${npm(c.st.meanMs)} notes/min, ${acc(c.st.errorRate)}` : NO_TRIES}`,
+      `${asShown(c.name)}, string ${signed(c.strings)}, fret ${signed(c.frets)}: ${c.st ? `${npm(c.st.meanMs)} notes/min, ${acc(c.st.errorRate)}` : NO_TRIES}`,
     )}
     data-shape={c.key}
   >
@@ -120,7 +120,7 @@
     {#if at}
       <svg class="ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points={at.points.join(' ')} /></svg>
     {/if}
-    <span class="name" style={at?.name}>{signs(c.name)}</span>
+    <span class="name" style={at?.name}>{asShown(c.name)}</span>
     {#if c.st}
       <span class="time" style={at?.time}>{npm(c.st.meanMs)}</span>
       <span class="err" style={at?.err}>{acc(c.st.errorRate)}</span>

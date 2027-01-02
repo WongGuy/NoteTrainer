@@ -2,7 +2,7 @@
 
 import { ai } from '../../../shared/ai';
 import { INTERVAL_PRESETS, ROOT_FRETS, type IntervalPreset } from '../../../shared/intervals';
-import { KEY_PAIRS, ROOTS, signs } from '../../../shared/theory';
+import { KEY_PAIRS, ROOTS, asShown } from '../../../shared/theory';
 import { askedFrets, askedRoots, type RootPicks } from '../../../shared/types';
 
 export const NATURALS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -44,7 +44,7 @@ export function toggled(list: readonly string[], x: string, all: readonly string
 }
 
 function noteDetail(roots: string[]): string {
-  if (roots.length === 1) return ai(`note ${signs(roots[0])}`);
+  if (roots.length === 1) return ai(`note ${asShown(roots[0])}`);
   const preset = NOTE_PRESETS.find((p) => sameSet(roots, p.roots));
   return ai(`${(preset?.title ?? preset?.label)?.toLowerCase() ?? roots.length} notes`);
 }

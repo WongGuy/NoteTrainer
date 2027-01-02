@@ -121,14 +121,14 @@ test('chords with the ASIO helper (fake device): the mix, what shows when, picke
     // A lesson's name picks all of it, and drops it again. Another click on a chord drops that.
     const triads = page.locator('.map').getByRole('button', { name: 'Triads', exact: true });
     await triads.click();
-    await expect(chips).toHaveText(['Triads×', 'maj13×']);
+    await expect(chips).toHaveText(['Triads×', 'Maj13×']);
     // Their shapes are listed in the map's order, whatever was picked first.
-    await expect(page.locator('.head h3')).toHaveText(['maj triad', 'm triad', 'dim triad', 'aug triad', 'maj13']);
+    await expect(page.locator('.head h3')).toHaveText(['Maj triad', 'min triad', 'dim triad', 'aug triad', 'Maj13']);
     await expect(page.locator('.panel h4')).toHaveText([1, 2, 3, 4].flatMap(() => ['Root Position', 'First Inversion', 'Second Inversion']));
     await spot('minor').click();
-    await expect(chips).toHaveText(['maj triad×', 'dim triad×', 'aug triad×', 'maj13×']);
+    await expect(chips).toHaveText(['Maj triad×', 'dim triad×', 'aug triad×', 'Maj13×']);
     await triads.click();
-    await plays.getByRole('button', { name: 'Remove maj13' }).click();
+    await plays.getByRole('button', { name: 'Remove Maj13' }).click();
     await expect(chips).toHaveText(['Triads×']);
     await triads.click();
     await expect(plays).toHaveText('Mix');
@@ -183,7 +183,7 @@ test('chords with the ASIO helper (fake device): the mix, what shows when, picke
 
     // Still there after a reload, and drawn in full on the stats page.
     await page.reload();
-    await expect(plays.locator('.pick')).toHaveText(['maj triad×']);
+    await expect(plays.locator('.pick')).toHaveText(['Maj triad×']);
     const met = [...new Set([...asked, ...byNotes])];
     await expect(page.locator('article.on')).toHaveCount(met.filter((id) => majors.includes(id)).length);
     await expect(page.locator('article input:not(:checked)')).toHaveCount(1);

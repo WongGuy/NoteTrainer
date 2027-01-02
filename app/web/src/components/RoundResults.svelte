@@ -12,7 +12,7 @@
   import type { Snippet } from 'svelte';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
-  import { pcName, signs } from '../../../shared/theory';
+  import { pcName, asShown } from '../../../shared/theory';
   import { niceCeil } from '../lib/axis';
 
   let {
@@ -241,8 +241,8 @@
           {#each result.history as n}
             <span class="note" class:missed={n.misses.length > 0} class:waiting={!n.done} data-tip={tip(n)} tabindex="-1"
               >{#if n.misses.length}<span class="misses"
-                  >{#each n.misses as m}<span class:out={m.outside}>{signs(m.outside ? n.name : pcName(m.midi))}</span>{/each}</span
-                >{/if}{signs(n.name)}</span
+                  >{#each n.misses as m}<span class:out={m.outside}>{asShown(m.outside ? n.name : pcName(m.midi))}</span>{/each}</span
+                >{/if}{asShown(n.name)}</span
             >
           {/each}
         </p>

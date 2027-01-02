@@ -2,13 +2,13 @@
   // Every note name, laid out like a piano: naturals along the bottom, each black
   // key's two names above the gap between its white keys.
   import { BLACK_KEYS, NATURALS } from '../lib/noteChoices';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
 
   let { label, on, onPick }: { label: string; /** The notes lit. */ on: readonly string[]; onPick: (note: string) => void } = $props();
 </script>
 
 {#snippet key(n: string)}
-  <button class:on={on.includes(n)} aria-pressed={on.includes(n)} onclick={() => onPick(n)}>{signs(n)}</button>
+  <button class:on={on.includes(n)} aria-pressed={on.includes(n)} onclick={() => onPick(n)}>{asShown(n)}</button>
 {/snippet}
 
 <div class="picks piano" role="group" aria-label={label}>

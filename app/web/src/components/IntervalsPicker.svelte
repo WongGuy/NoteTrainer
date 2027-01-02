@@ -2,7 +2,7 @@
   // Which intervals are asked: a column per degree, sharps above and flats below.
   import { ai } from '../../../shared/ai';
   import { DRILL_INTERVALS, INTERVAL_PRESETS, type IntervalPreset } from '../../../shared/intervals';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { INTERVAL_PRESET_LABEL, intervalPreset, toggled } from '../lib/noteChoices';
 
   let { title, intervals, onChange }: { title: string; intervals: string[]; onChange: (intervals: string[]) => void } = $props();
@@ -33,7 +33,7 @@
       aria-pressed={on}
       style:grid-column={c.col}
       style:grid-row={c.row}
-      onclick={() => onChange(toggled(intervals, c.name, DRILL_INTERVALS))}>{signs(c.name)}</button
+      onclick={() => onChange(toggled(intervals, c.name, DRILL_INTERVALS))}>{asShown(c.name)}</button
     >
   {/each}
 </div>

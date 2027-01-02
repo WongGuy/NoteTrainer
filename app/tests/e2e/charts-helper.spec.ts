@@ -55,7 +55,7 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
   await paste(page, POST);
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await listed(page)).toEqual(['Test Blues', 'Test Vamp']);
-  await expect(page.locator('.sheet .chord')).toHaveText(['C7/E', 'F♯m7♭5', 'B7♭9', 'Em(maj7)', '%']);
+  await expect(page.locator('.sheet .chord')).toHaveText(['C7/E', 'F♯min7♭5', 'B7♭9', 'Emin(Maj7)', '%']);
   // The + opens ready to paste, and closes on Escape, a click elsewhere, and once charts are added.
   const add = page.getByRole('button', { name: 'Add Chart' });
   const box = page.getByRole('textbox', { name: 'Paste iReal (irealb://...)' });
@@ -103,7 +103,7 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
       await g.pluck(48 + t.pc);
       await expect(page.locator('.count .ok')).toHaveText(`${i + 1} ✓`);
     }
-    expect(asked).toEqual(['C7 3', 'C7 ♭7', 'F♯m7♭5 ♭3', 'F♯m7♭5 ♭7', 'B7♭9 3', 'B7♭9 ♭7', 'Em(maj7) ♭3', 'Em(maj7) 7', 'C7 3']);
+    expect(asked).toEqual(['C7 3', 'C7 ♭7', 'F♯min7♭5 ♭3', 'F♯min7♭5 ♭7', 'B7♭9 3', 'B7♭9 ♭7', 'Emin(Maj7) ♭3', 'Emin(Maj7) 7', 'C7 3']);
     await expect(songs(page)).toHaveCount(0); // no changing it mid-session
 
     await page.keyboard.press('Space');
@@ -122,7 +122,7 @@ test('a chart with the ASIO helper (fake device): paste, play in order, results,
     await page.getByRole('button', { name: /^Again/ }).click();
     for (const tone of ['♭3', '7']) {
       const t = await target(page);
-      expect(t).toMatchObject({ chord: 'F♯m(maj7)', tone });
+      expect(t).toMatchObject({ chord: 'F♯min(Maj7)', tone });
       await g.pluck(48 + t.pc);
       await page.waitForTimeout(300);
     }
@@ -201,10 +201,10 @@ test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved
     }
     await r.pluck(high[2], async () => {}); // again: goes by
     await r.pluck(high[3], (t) => right(4, t));
-    await expect(page.locator('.sheet .chord.lit')).toContainText('F♯m7♭5');
+    await expect(page.locator('.sheet .chord.lit')).toContainText('F♯min7♭5');
 
     // F#m7b5 strummed as x 9 10 9 10 x.
-    await name('F♯m7♭5');
+    await name('F♯min7♭5');
     await r.strum(notes([5, 54], [4, 60], [3, 64], [2, 69]), (t) => right(8, t));
 
     // B7b9: two mistakes, and a shape shows. Playing that one goes on.
@@ -222,7 +222,7 @@ test('chords of a chart, in any shape: picked, strummed, shown when stuck, saved
     for (const [i, n] of left.entries()) await r.pluck(n, (t) => right(10 + i, t));
 
     // Em(maj7) as x 7 9 8 8 x, the last: the session ends by itself.
-    await name('Em(maj7)');
+    await name('Emin(Maj7)');
     const last = notes([5, 52], [4, 59], [3, 63], [2, 67]);
     const before = 9 + left.length;
     for (const [i, n] of last.entries()) {
@@ -376,7 +376,7 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await expect(button('Save Chart')).toBeDisabled();
   await page.getByRole('textbox', { name: 'Title' }).fill('Turtle Blues');
   await pick('Root', 'C');
-  await pick('Quality', 'm7');
+  await pick('Quality', 'min7');
   await button('Next Bar').click();
   await pick('Root', 'F');
   await pick('Quality', '7');
@@ -394,12 +394,12 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
 
   // A repeat sign follows the bar it repeats.
   await bar(3).click();
-  await pick('Quality', 'maj7');
-  await expect(bar(4)).toHaveAccessibleName('Bar 4: E♭maj7');
+  await pick('Quality', 'Maj7');
+  await expect(bar(4)).toHaveAccessibleName('Bar 4: E♭Maj7');
   await button('Delete Bar').click();
   await expect(bars).toHaveCount(7);
   await button('Undo').click();
-  await expect(bar(3)).toHaveAccessibleName('Bar 3: E♭maj7');
+  await expect(bar(3)).toHaveAccessibleName('Bar 3: E♭Maj7');
 
   // The draft is still there after a look at another page.
   await page.locator('nav').getByRole('link', { name: 'Fretboard' }).click();
@@ -412,7 +412,7 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await expect(bars).toHaveCount(4);
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Chart' })).toHaveValue(/./);
-  await expect(bars).toHaveText(['Cm7', 'F7B♭7/D', 'E♭maj7', '%']);
+  await expect(bars).toHaveText(['Cmin7', 'F7B♭7/D', 'E♭Maj7', '%']);
 
   // Drag over two bars, then pick a section, then drop a bar by clicking it again.
   const picked = page.getByRole('group', { name: 'Bars' }).locator('[aria-pressed=true]');
@@ -422,12 +422,12 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await bar(3).hover();
   await page.mouse.up();
   await expect(picked).toHaveText('Custom');
-  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/F7/, /E♭maj7/]);
+  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/F7/, /E♭Maj7/]);
   await pick('Bars', 'B');
   await expect(page.locator('.sheet .out')).toHaveCount(2);
   await bar(1).click();
   await expect(picked).toHaveText('Custom');
-  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/Cm7/]);
+  await expect(page.locator('.sheet li:not(.out)')).toHaveText([/Cmin7/]);
   await bar(1).click();
   await expect(picked).toHaveText('All');
 
@@ -436,7 +436,7 @@ test('writing a chart with the palette: chords, repeats, undo, save, edit, pick 
   await pick('Root', 'D');
   await button('Cancel').click();
   await button('Discard Changes').click();
-  await expect(bars.first()).toHaveText('Cm7');
+  await expect(bars.first()).toHaveText('Cmin7');
 });
 
 test('transposing: pick a key, play in it, edit in it, back to the original', async ({ page }) => {
@@ -458,7 +458,7 @@ test('transposing: pick a key, play in it, edit in it, back to the original', as
   await expect(keys).toHaveCount(0);
   await pick('E♭');
   await expect(key).toHaveText('E♭');
-  const moved = ['E♭7/G', 'Am7♭5', 'D7♭9', 'Gm(maj7)', '%'];
+  const moved = ['E♭7/G', 'Amin7♭5', 'D7♭9', 'Gmin(Maj7)', '%'];
   await expect(chords).toHaveText(moved);
   await page.reload();
   await expect(chords).toHaveText(moved);
@@ -482,10 +482,10 @@ test('transposing: pick a key, play in it, edit in it, back to the original', as
   await key.click();
   await expect(page.getByTitle('Original key')).toHaveText('C');
   await keys.getByRole('button', { name: 'C', exact: true }).click();
-  await expect(chords).toHaveText(['C7/E', 'F♯m7♭5', 'B7♭9', 'Em(maj7)', '%']);
+  await expect(chords).toHaveText(['C7/E', 'F♯min7♭5', 'B7♭9', 'Emin(Maj7)', '%']);
   await pick('E♭');
   await button('Edit Chart').click();
-  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'maj7', exact: true }).click();
+  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'Maj7', exact: true }).click();
   await button('Save Chart').click();
   await key.click();
   await expect(page.getByTitle('Original key')).toHaveText('E♭');
@@ -495,13 +495,13 @@ test('transposing: pick a key, play in it, edit in it, back to the original', as
   await button('Add Chart').click();
   await button('New Chart').click();
   await page.getByRole('group', { name: 'Root', exact: true }).getByRole('button', { name: 'D', exact: true }).click();
-  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'm7', exact: true }).click();
+  await page.getByRole('group', { name: 'Quality' }).getByRole('button', { name: 'min7', exact: true }).click();
   await button('Save Chart').click();
-  await expect(chords).toHaveText(['Dm7']);
+  await expect(chords).toHaveText(['Dmin7']);
   await expect(key).toHaveCount(0);
   await button('Edit Chart').click();
-  await page.getByRole('combobox', { name: 'Key' }).selectOption('Dm');
+  await page.getByRole('combobox', { name: 'Key' }).selectOption('Dmin');
   await button('Save Chart').click();
-  await pick('F♯m');
-  await expect(chords).toHaveText(['F♯m7']);
+  await pick('F♯min');
+  await expect(chords).toHaveText(['F♯min7']);
 });

@@ -4,7 +4,7 @@
   import { audio, startAudio } from '../lib/audio/engine.svelte';
   import { AUDIO_LABEL } from '../lib/labels';
   import { currentInput, synced } from '../lib/settings.svelte';
-  import { pcName, signs } from '../../../shared/theory';
+  import { pcName, asShown } from '../../../shared/theory';
   import TunerTrace, { IN_TUNE_CENTS, type TraceSample } from './TunerTrace.svelte';
 
   // Smooth the cents needle a little; snap when the note changes.
@@ -61,7 +61,7 @@
     <div class="stack">
       <div class="readout" class:stale>
         <div class="pitch-name">
-          {shownNote == null ? '–' : signs(pcName(shownNote))}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
+          {shownNote == null ? '–' : asShown(pcName(shownNote))}<span class="pitch-octave">{shownNote == null ? '' : Math.floor(shownNote / 12) - 1}</span>
         </div>
         <div class="scale" aria-hidden="true">
           {#each [-50, -25, 0, 25, 50] as c}

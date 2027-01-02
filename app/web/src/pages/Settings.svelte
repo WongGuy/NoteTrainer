@@ -34,7 +34,7 @@
   import Scope from '../components/Scope.svelte';
   import ThemePreview from '../components/ThemePreview.svelte';
   import ColorPicker from '../components/ColorPicker.svelte';
-  import { midiName, signs } from '../../../shared/theory';
+  import { midiName, asShown } from '../../../shared/theory';
   import { DEFAULT_THEME, HEAT_MAPS, THEME_COLOR_KEYS, THEME_IDS, type ThemeColorKey } from '../../../shared/types';
   import { THEMES, activeTheme, colorsOf, heatAt, heatCss, parseHex, pickedTheme, shareLink } from '../lib/themes';
   import { AUTO_PAUSE_MAX_SEC, AUTO_PAUSE_MIN_SEC } from '../../../shared/types';
@@ -425,7 +425,7 @@
               <dl class="num">
                 <div>
                   <dt>Last note detected</dt>
-                  <dd>{audio.lastNote ? `${signs(midiName(audio.lastNote.midi))} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
+                  <dd>{audio.lastNote ? `${asShown(midiName(audio.lastNote.midi))} · ${audio.lastNote.freqHz.toFixed(1)} Hz` : '–'}</dd>
                 </div>
                 <div>
                   <dt>Detector delay (pick → note)</dt>

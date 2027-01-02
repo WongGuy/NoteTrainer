@@ -13,7 +13,7 @@
   import { laneRootPx } from '../lib/lane';
   import { currentInput } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
 
   let {
     view,
@@ -178,8 +178,8 @@
           {#key view.feedback.seq}
             <span class="fb" class:ok={view.feedback.correct} class:bad={!view.feedback.correct}>
               <span class="mark" aria-hidden="true">{view.feedback.correct ? '✓' : '✗'}</span>
-              {signs(view.feedback.text)}
-              <span class="oct">{signs(view.feedback.octave)}{view.feedback.note ? ` · ${view.feedback.note}` : ''}</span>
+              {asShown(view.feedback.text)}
+              <span class="oct">{asShown(view.feedback.octave)}{view.feedback.note ? ` · ${view.feedback.note}` : ''}</span>
               <span class="sr">detected note</span>
             </span>
           {/key}

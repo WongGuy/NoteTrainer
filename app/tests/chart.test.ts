@@ -127,7 +127,7 @@ describe('iReal Pro import', () => {
     expect(JSON.stringify(bars)).not.toContain('some words');
   });
 
-  it('reads repeat signs, two-bar repeats and time signatures inside a song', () => {
+  it('reads repeat asShown, two-bar repeats and time signatures inside a song', () => {
     const bars = read('T44C^7XyQ|T34F7XyQ| r|XyQ|T44G7XyQKcl  Z');
     expect(bars.map((b) => b.time)).toEqual(['4/4', '3/4', undefined, undefined, '4/4', undefined]);
     expect(bars.map((b) => b.chords[0].root).join('')).toBe('CFCFGG');

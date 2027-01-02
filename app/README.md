@@ -11,8 +11,8 @@ each instrument has its own input, detection settings, drill choices and stats.
 Instruments are data (`shared/instruments.ts`), and strings count from the
 highest, so a 5-string bass can be added without renumbering.
 
-Notes, intervals and chords are written and saved with # and b, and shown with ♯ and ♭:
-every name goes on the page through `signs()` in `shared/theory.ts`.
+Notes, intervals and chords are written and saved with #, b, m and maj, and shown with ♯, ♭, min and Maj:
+every name goes on the page through `asShown()` in `shared/theory.ts`.
 
 - **Web app** (Svelte + TypeScript) with the note detector written in Rust and
   compiled to WebAssembly, running in an AudioWorklet.

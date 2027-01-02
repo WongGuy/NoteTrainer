@@ -9,7 +9,7 @@ import { ai } from './ai';
 import { CHART_SHAPES, CHORD_PACKS, packShapes, type ChordShape } from './chordShapes';
 
 export const LESSONS: readonly string[] = [
-  ai('Triads'), ai('Larger'), ai('6ths'), ai('7ths'), ai('9ths'), ai('Other'), ai('Altered'), ai('Combined'),
+  ai('Triads'), 'Full', ai('6ths'), ai('7ths'), ai('9ths'), ai('Other'), ai('Altered'), ai('Combined'),
 ];
 
 interface ChordRow {

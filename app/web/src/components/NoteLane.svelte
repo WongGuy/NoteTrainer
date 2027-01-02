@@ -5,7 +5,7 @@
   // instead of redrawing it, and a quick player keeps it cruising at their pace
   // (see lib/lane.ts), so the eyes can stay on what comes next. Every drill with a
   // queue of names uses it: single notes, and a chart's chords with their tones.
-  import { spellInterval, signs } from '../../../shared/theory';
+  import { spellInterval, asShown } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
   import { LaneScroll, laneRootPx, laneSpots, onFrames } from '../lib/lane';
 
@@ -82,7 +82,7 @@
     let room = SLOT;
     if (chord) {
       // After the root, the quality over the bass note (their sizes are in the styles).
-      const rest = Math.max(chord.quality.length * 0.42, chord.bass ? (chord.bass.length + 1) * 0.36 : 0);
+      const rest = Math.max(asShown(chord.quality).length * 0.42, chord.bass ? (chord.bass.length + 1) * 0.36 : 0);
       room = Math.max(room, (root.length + rest) * LETTER + CHORD_GAP);
     }
     // A letter's width between tones.
@@ -140,11 +140,11 @@
         style:--mix={`${(t.mix * 100).toFixed(1)}%`}
       >
         <div class="name">
-          <span class="root">{signs(t.item.root)}</span>
+          <span class="root">{asShown(t.item.root)}</span>
           {#if t.item.chord}
             <span class="rest">
-              <span class="quality">{signs(t.item.chord.quality)}</span>
-              {#if t.item.chord.bass}<span class="bass">/{signs(t.item.chord.bass)}</span>{/if}
+              <span class="quality">{asShown(t.item.chord.quality)}</span>
+              {#if t.item.chord.bass}<span class="bass">/{asShown(t.item.chord.bass)}</span>{/if}
             </span>
           {/if}
         </div>
@@ -152,7 +152,7 @@
           <div class="tones">
             {#each t.item.tones as tone, ti}
               <span class="tone" class:hit={t.item.id < head || (now && ti < toneIdx)} class:now={now && ti === toneIdx}
-                >{signs(tone)}{#if now && missed && ti === toneIdx}<b class="answer">{signs(spellInterval(t.item.root, tone))}</b>{/if}</span
+                >{asShown(tone)}{#if now && missed && ti === toneIdx}<b class="answer">{asShown(spellInterval(t.item.root, tone))}</b>{/if}</span
               >
             {/each}
           </div>
@@ -162,7 +162,7 @@
   </div>
   {#if current}
     <p class="sr" aria-live="polite">
-      Play {signs(`${current.root}${current.chord?.quality ?? ''}${hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}`)}
+      Play {asShown(`${current.root}${current.chord?.quality ?? ''}${hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}`)}
     </p>
   {/if}
 </div>

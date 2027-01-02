@@ -4,7 +4,7 @@
   // top, scales below. The Fretboard page's option bars, with many on at once, or
   // just the piano to pick one note from.
   import { ai } from '../../../shared/ai';
-  import { ROOTS, signs } from '../../../shared/theory';
+  import { ROOTS, asShown } from '../../../shared/theory';
   import { NOTE_PICKS, type NotePick } from '../../../shared/types';
   import { KEY_ROWS, NOTE_PRESETS, sameSet, toggled } from '../lib/noteChoices';
   import PianoKeys from './PianoKeys.svelte';
@@ -49,7 +49,7 @@
   <div class="picks scales" role="group" aria-label={ai('Scales')}>
     {#each KEY_ROWS as k}
       {@const on = sameSet(notes, k.roots)}
-      <button class:on aria-pressed={on} onclick={() => onChange([...k.roots])} title={signs(k.roots.join(' '))}>{signs(k.major)} <i>{signs(k.minor)}m</i></button>
+      <button class:on aria-pressed={on} onclick={() => onChange([...k.roots])} title={asShown(k.roots.join(' '))}>{asShown(k.major)} <i>{asShown(`${k.minor}m`)}</i></button>
     {/each}
   </div>
 {/if}

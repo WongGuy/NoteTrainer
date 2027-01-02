@@ -29,7 +29,7 @@
   import { toggled } from '../lib/noteChoices';
   import { CHORD_PARTS, keyName, sections, type BarRange, type ChordPart } from '../../../shared/chart';
   import { INSTRUMENTS } from '../../../shared/instruments';
-  import { INTERVAL_NAMES, signs } from '../../../shared/theory';
+  import { INTERVAL_NAMES, asShown } from '../../../shared/theory';
   import { CHART_GOALS, TONE_ORDERS } from '../../../shared/types';
   import ChartAdd from '../components/ChartAdd.svelte';
   import ChartDelete from '../components/ChartDelete.svelte';
@@ -183,7 +183,7 @@
         <div class="line">
           {#if inRound}
             <h2>{chart.title}</h2>
-            <span class="muted">{[chart.composer, signs(keyName(chart.key))].filter(Boolean).join(' · ')}</span>
+            <span class="muted">{[chart.composer, asShown(keyName(chart.key))].filter(Boolean).join(' · ')}</span>
           {:else}
             {#if names.length}
               <select

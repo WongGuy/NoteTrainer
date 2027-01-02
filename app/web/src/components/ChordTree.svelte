@@ -5,7 +5,7 @@
   // are listed by lesson instead.
   import { ai } from '../../../shared/ai';
   import { LESSONS, TREE, chordChange, shapeGroups, type TreeChord } from '../../../shared/chordTree';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { chords, deckNow, isSkipped, pickedChords, skip, togglePicks } from '../lib/chords.svelte';
   import { CELL_H, CELL_W, MAP_H, MAP_ORDER, MAP_W, chordY, lessonX, linePath, linePoints } from '../lib/chordMap';
   import { AUDIO_LABEL, PAGE_LABEL } from '../lib/labels';
@@ -29,7 +29,7 @@
   let picked = $derived(pickedChords());
 
   const about = (c: TreeChord) => {
-    const text = ai(`${signs(c.label)}, ${c.shapes.filter((s) => known(s.shape.id)).length} of ${c.shapes.length} known`);
+    const text = ai(`${asShown(c.label)}, ${c.shapes.filter((s) => known(s.shape.id)).length} of ${c.shapes.length} known`);
     return states.get(c) === 'next' ? ai(`${text}, next`) : text;
   };
 </script>
@@ -44,7 +44,7 @@
     style={place}
     onclick={() => togglePicks([c])}
   >
-    {signs(c.label)}
+    {asShown(c.label)}
     <span class="pips" aria-hidden="true">{#each c.shapes as { shape: { id } }}<i class:on={met(id)} class:known={known(id)} class:skipped={isSkipped(id)}></i>{/each}</span>
   </button>
 {/snippet}
@@ -90,8 +90,8 @@
 
   {#each picked as c (c.id)}
     <div class="head">
-      <h3>{signs(c.label)}</h3>
-      <span class="change">{signs(chordChange(c))}</span>
+      <h3>{asShown(c.label)}</h3>
+      <span class="change">{asShown(chordChange(c))}</span>
       {#if currentInput()}
         {@const on = audio.status === 'running'}
         <button class="primary" disabled={on ? startDisabled : audio.status === 'starting'} onclick={onStart}>{on ? startLabel : AUDIO_LABEL.start}</button>
@@ -104,7 +104,7 @@
         <h4>
           <label>
             {g.name}
-            <input type="checkbox" class="switch" aria-label={ai(`${signs(c.label)}, ${g.name}`)} checked={!off} indeterminate={off > 0 && off < ids.length} onchange={(e) => skip(ids, !e.currentTarget.checked)} />
+            <input type="checkbox" class="switch" aria-label={ai(`${asShown(c.label)}, ${g.name}`)} checked={!off} indeterminate={off > 0 && off < ids.length} onchange={(e) => skip(ids, !e.currentTarget.checked)} />
           </label>
         </h4>
       {/if}

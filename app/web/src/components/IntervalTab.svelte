@@ -9,7 +9,7 @@
   import { stringNames } from '../../../shared/instruments';
   import { pitchAt } from '../../../shared/fretboard';
   import { fourthsFret } from '../../../shared/intervals';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
   import { LaneScroll, onFrames } from '../lib/lane';
 
@@ -99,8 +99,8 @@
     const root = ai(`play ${label(current)} on ${names[from.string - 1]} string`);
     const string = names[answer.string - 1];
     return missed
-      ? ai(`${root}, then ${signs(current.tones[0])} on ${string} string, fret ${answer.fret}`)
-      : ai(`${root}, then ${signs(current.tones[0])} on ${string} string`);
+      ? ai(`${root}, then ${asShown(current.tones[0])} on ${string} string, fret ${answer.fret}`)
+      : ai(`${root}, then ${asShown(current.tones[0])} on ${string} string`);
   });
 </script>
 
@@ -124,7 +124,7 @@
       {#each tiles as { item, x, opacity, far } (item.id)}
         {@const { from, answer } = item.at}
         {@const now = item.id === current?.id}
-        {@const name = signs(item.tones[0])}
+        {@const name = asShown(item.tones[0])}
         {@const half = (name.length * CHAR_W) / 2}
         {@const fourths = fourthsFret(item.at)}
         <g

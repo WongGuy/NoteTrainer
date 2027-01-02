@@ -6,7 +6,7 @@
   import { ai } from '../../../shared/ai';
   import { stringNames } from '../../../shared/instruments';
   import { pitchAt, type Cell } from '../../../shared/fretboard';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
   import { LaneScroll, onFrames } from '../lib/lane';
 
@@ -82,8 +82,8 @@
     if (!current) return '';
     const string = names[current.square.string - 1];
     return missed
-      ? ai(`${signs(current.root)} on ${string} string, fret ${current.square.fret}`)
-      : ai(`${signs(current.root)} on ${string} string`);
+      ? ai(`${asShown(current.root)} on ${string} string, fret ${current.square.fret}`)
+      : ai(`${asShown(current.root)} on ${string} string`);
   });
 </script>
 
@@ -117,7 +117,7 @@
           style:--far={`${far.toFixed(1)}%`}
         >
           <rect x={-half - 6} y={y - 20} width={2 * half + 12} height="40" class="gap" />
-          <text y={y + 13} class="name">{signs(item.root)}</text>
+          <text y={y + 13} class="name">{asShown(item.root)}</text>
           {#if now && missed}
             {@const ax = half + 8 + ANSWER_R}
             <circle cx={ax} cy={y} r={ANSWER_R} class="answer" data-fret={item.square.fret} />

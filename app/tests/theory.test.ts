@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTERVALS, KEY_PAIRS, ROOTS, SCALES, drillRoot, midiName, pcName, pitchClass, scaleRoots, signs, spellInterval, targetPc } from '../shared/theory';
+import { INTERVALS, KEY_PAIRS, ROOTS, SCALES, drillRoot, midiName, pcName, pitchClass, scaleRoots, asShown, spellInterval, targetPc } from '../shared/theory';
 import { median, rangeStart } from '../shared/stats';
 
 describe('theory', () => {
@@ -52,15 +52,15 @@ describe('theory', () => {
     expect(midiName(61)).toBe('C#/Db4');
   });
 
-  it('shows names with ♯ and ♭', () => {
+  it('shows names with ♯, ♭, min and Maj', () => {
     const shown = {
-      'C#/Db4': 'C♯/D♭4', Bbb: 'B♭♭', Dbaug: 'D♭aug', Bbm7b5: 'B♭m7♭5', 'Ab7b5b9': 'A♭7♭5♭9', 'F#m7b5/Bb': 'F♯m7♭5/B♭',
-      mb6: 'm♭6', bb7: '♭♭7', '3 → b3, + #11': '3 → ♭3, + ♯11', 'C# Eb F': 'C♯ E♭ F',
-      B: 'B', Bdim: 'Bdim', 'Bm(maj7)': 'Bm(maj7)', Absus: 'A♭sus', 'aug triad': 'aug triad',
+      'C#/Db4': 'C♯/D♭4', Bbb: 'B♭♭', Dbaug: 'D♭aug', Bbm7b5: 'B♭min7♭5', 'Ab7b5b9': 'A♭7♭5♭9', 'F#m7b5/Bb': 'F♯min7♭5/B♭',
+      mb6: 'min♭6', bb7: '♭♭7', '3 → b3, + #11': '3 → ♭3, + ♯11', 'C# Eb F': 'C♯ E♭ F',
+      B: 'B', Bdim: 'Bdim', 'Bm(maj7)': 'Bmin(Maj7)', mMaj7: 'minMaj7', 'm6/9': 'min6/9', 'm triad': 'min triad', 'maj triad': 'Maj triad', min7: 'min7', Ebmaj7: 'E♭Maj7', 'dim triad': 'dim triad', Absus: 'A♭sus', 'aug triad': 'aug triad',
     };
-    for (const [name, is] of Object.entries(shown)) expect(signs(name)).toBe(is);
-    for (const r of ROOTS) for (const i of INTERVALS) expect(pitchClass(signs(spellInterval(r, i.name)))).toBe(targetPc(r, i.name));
-    for (const i of INTERVALS) expect(signs(i.name)).not.toMatch(/[#b]/);
+    for (const [name, is] of Object.entries(shown)) expect(asShown(name)).toBe(is);
+    for (const r of ROOTS) for (const i of INTERVALS) expect(pitchClass(asShown(spellInterval(r, i.name)))).toBe(targetPc(r, i.name));
+    for (const i of INTERVALS) expect(asShown(i.name)).not.toMatch(/[#b]/);
   });
 });
 

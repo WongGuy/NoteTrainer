@@ -3,7 +3,7 @@
   // Those can be dropped here, a whole lesson at once, or have the other chords added.
   import { ai } from '../../../shared/ai';
   import { LESSONS } from '../../../shared/chordTree';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { MAP_ORDER } from '../lib/chordMap';
   import { addOthers, othersAdded, pickedChords, togglePicks } from '../lib/chords.svelte';
 
@@ -20,7 +20,7 @@
 
 <div class="plays">
   {#each chips as c (c.label)}
-    <button class="pick" aria-label={ai(`Remove ${signs(c.label)}`)} onclick={() => togglePicks(c.chords)}>{signs(c.label)}<span aria-hidden="true">×</span></button>
+    <button class="pick" aria-label={ai(`Remove ${asShown(c.label)}`)} onclick={() => togglePicks(c.chords)}>{asShown(c.label)}<span aria-hidden="true">×</span></button>
   {:else}
     <span class="mix">{ai('Mix')}</span>
   {/each}

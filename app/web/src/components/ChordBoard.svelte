@@ -9,7 +9,7 @@
   import { AROUND_ROOT, SHAPE_FRETS, shapeFrets, type Voicing } from '../../../shared/chordShapes';
   import { pitchAt } from '../../../shared/fretboard';
   import { stringNames } from '../../../shared/instruments';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
 
   let {
     voicing,
@@ -124,7 +124,7 @@
           class:done
         >
           <circle r="15.5" class="note" class:root class:done />
-          <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : signs(note.label)}</text>
+          <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : asShown(note.label)}</text>
         </g>{/if}
       {:else if whole}
         <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>

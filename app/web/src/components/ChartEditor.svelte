@@ -4,7 +4,7 @@
   import { ai } from '../../../shared/ai';
   import { onMount } from 'svelte';
   import { KEYS as SONG_KEYS, MAX_CHORDS, SECTION_NAMES, isBlank, keyName, refill, type Bar, type ChartChord } from '../../../shared/chart';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import { charts, closeDraft, draftChanged, saveDraft } from '../lib/charts.svelte';
   import ChartSheet from './ChartSheet.svelte';
   import PianoKeys from './PianoKeys.svelte';
@@ -117,7 +117,7 @@
     <select bind:value={draft.key} aria-label={ai('Key')}>
       <option value="">{ai('Key')}</option>
       <!-- Another spelling a chart came with stays on offer. -->
-      {#each [...SONG_KEYS, ...(draft.key && !SONG_KEYS.includes(draft.key) ? [draft.key] : [])] as k (k)}<option value={k}>{signs(keyName(k))}</option>{/each}
+      {#each [...SONG_KEYS, ...(draft.key && !SONG_KEYS.includes(draft.key) ? [draft.key] : [])] as k (k)}<option value={k}>{asShown(keyName(k))}</option>{/each}
     </select>
     <span class="right">
       {#if discarding}
@@ -176,7 +176,7 @@
     <div class="picks qualities" role="group" aria-label={ai('Quality')}>
       {#each QUALITIES as q}
         {@const on = chord?.quality === q}
-        <button class:on aria-pressed={on} disabled={!chord} onclick={() => setChord({ quality: q })}>{signs(q) || 'maj'}</button>
+        <button class:on aria-pressed={on} disabled={!chord} onclick={() => setChord({ quality: q })}>{asShown(q || 'maj')}</button>
       {/each}
     </div>
     <div class="line actions">

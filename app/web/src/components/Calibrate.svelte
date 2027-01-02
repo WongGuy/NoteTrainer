@@ -4,7 +4,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { ai } from '../../../shared/ai';
   import { INSTRUMENTS, stringNames } from '../../../shared/instruments';
-  import { midiName, signs } from '../../../shared/theory';
+  import { midiName, asShown } from '../../../shared/theory';
   import { PARAM_META, type ParamMeta } from '../lib/audio/params';
   import { applyCalibration, cal, closeCalibration, skipString, startStep, STEPS, type Step } from '../lib/calibration.svelte';
   import { instrument } from '../lib/settings.svelte';
@@ -64,7 +64,7 @@
         <button class="primary" onclick={startStep} {@attach focus}>{ai('Start')}</button>
       {:else if cal.phase === 'normal' || cal.phase === 'soft'}
         <div class="foot">
-          <span class="muted" aria-label="detected note">{cal.note === null ? '' : signs(midiName(cal.note))}</span>
+          <span class="muted" aria-label="detected note">{cal.note === null ? '' : asShown(midiName(cal.note))}</span>
           <button class="ghost" onclick={skipString} disabled={!cal.strings.includes(null)}>{ai('Skip String')}</button>
         </div>
       {:else}

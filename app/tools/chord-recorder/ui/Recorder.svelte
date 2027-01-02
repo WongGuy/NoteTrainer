@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ai } from '../../../shared/ai';
   import { chordName } from '../../../shared/chordShapes';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
   import ChordBoard from '../../../web/src/components/ChordBoard.svelte';
   import Meter from '../../../web/src/components/Meter.svelte';
   import type { Style } from '../types';
@@ -41,11 +41,11 @@
     <h1>{ai('Mute the strings')}</h1>
   {:else if rec.phase === 'playing'}
     <p class="style">{STYLE[ask.style]}</p>
-    <h1>{signs(chordName(ask.voicing))}</h1>
+    <h1>{asShown(chordName(ask.voicing))}</h1>
     <div class="board">
       <ChordBoard
         voicing={ask.voicing}
-        name={signs(chordName(ask.voicing))}
+        name={asShown(chordName(ask.voicing))}
         {tuning}
         byFret
         reveal

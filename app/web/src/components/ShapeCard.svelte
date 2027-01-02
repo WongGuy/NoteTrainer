@@ -4,7 +4,7 @@
   import { ai } from '../../../shared/ai';
   import { SHAPE_FRETS } from '../../../shared/chordShapes';
   import { shapeChange, type TreeShape } from '../../../shared/chordTree';
-  import { signs } from '../../../shared/theory';
+  import { asShown } from '../../../shared/theory';
 
   let {
     shape: s,
@@ -37,10 +37,10 @@
   const fx = (at: number) => PAD + (at - lo + 0.5) * fretW;
   const sy = (string: number) => TOP + (string - 1) * ROW_H;
 
-  let text = $derived(signs(shapeChange(s)));
+  let text = $derived(asShown(shapeChange(s)));
   /** Of a major triad only its group says what it is: nothing came before it. */
-  let title = $derived(signs(s.name ?? '') || (s.chord.parent ? text || ai('same frets') : ''));
-  let notes = $derived(signs(s.notes.map((n) => n.label).join(' ')));
+  let title = $derived(asShown(s.name ?? '') || (s.chord.parent ? text || ai('same frets') : ''));
+  let notes = $derived(asShown(s.notes.map((n) => n.label).join(' ')));
 </script>
 
 <article class:on={met && !skipped} class:known={known && !skipped} class:skipped data-shape={s.shape.id}>
@@ -67,12 +67,12 @@
     {#each s.notes as n}
       <g class:changed={s.change.moved.has(n.string)} class:root={n.label === '1'}>
         <circle cx={fx(n.at)} cy={sy(n.string)} r={R} class="note" />
-        <text x={fx(n.at)} y={sy(n.string) + 4}>{n.label === '1' ? 'R' : signs(n.label)}</text>
+        <text x={fx(n.at)} y={sy(n.string) + 4}>{n.label === '1' ? 'R' : asShown(n.label)}</text>
       </g>
     {/each}
   </svg>
   {#if title}
-    <p><span class="change">{title}</span>{#if s.parent && s.chord.parent}{ai(`from ${signs(s.parent.name ?? s.parent.chord.label)}`)}{/if}</p>
+    <p><span class="change">{title}</span>{#if s.parent && s.chord.parent}{ai(`from ${asShown(s.parent.name ?? s.parent.chord.label)}`)}{/if}</p>
   {/if}
 </article>
 
