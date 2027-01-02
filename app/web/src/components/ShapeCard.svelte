@@ -1,28 +1,24 @@
 <script lang="ts">
   // One chord shape, large, with what it changes of the shape it grows from, and a
-  // switch to learn it. A note that moved leaves a ring and an arrow; one left out, a cross.
+  // click anywhere on it to have it never asked. A note that moved leaves a ring and an arrow; one left out, a cross.
   import { ai } from '../../../shared/ai';
   import { SHAPE_FRETS } from '../../../shared/chordShapes';
-  import { inversion, shapeChange, type TreeShape } from '../../../shared/chordTree';
+  import { shapeChange, type TreeShape } from '../../../shared/chordTree';
+  import { signs } from '../../../shared/theory';
 
   let {
     shape: s,
-    on,
+    met,
     known,
-    far,
-    disabled,
-    onLearn,
+    skipped,
+    onSkip,
   }: {
     shape: TreeShape;
-    on: boolean;
+    met: boolean;
     known: boolean;
-    /** More than a small step from anything known. */
-    far: boolean;
-    disabled: boolean;
-    onLearn: (on: boolean) => void;
+    skipped: boolean;
+    onSkip: (on: boolean) => void;
   } = $props();
-
-  const INVERSION = [ai('root position'), ai('1st inversion'), ai('2nd inversion')];
 
   // Geometry, in viewBox units.
   const W = 264;
@@ -41,13 +37,16 @@
   const fx = (at: number) => PAD + (at - lo + 0.5) * fretW;
   const sy = (string: number) => TOP + (string - 1) * ROW_H;
 
-  let text = $derived(shapeChange(s));
-  let title = $derived(s.name ?? (s.chord.id === 'major' ? INVERSION[inversion(s.shape)] : text || ai('same frets')));
-  let notes = $derived(s.notes.map((n) => n.label).join(' '));
+  let text = $derived(signs(shapeChange(s)));
+  /** Of a major triad only its group says what it is: nothing came before it. */
+  let title = $derived(signs(s.name ?? '') || (s.chord.parent ? text || ai('same frets') : ''));
+  let notes = $derived(signs(s.notes.map((n) => n.label).join(' ')));
 </script>
 
-<article class:on class:known data-shape={s.shape.id}>
-  <svg viewBox={`0 0 ${W + 2 * PAD} ${H + 2 * TOP}`} role="img" aria-label={notes} class:far>
+<article class:on={met && !skipped} class:known={known && !skipped} class:skipped data-shape={s.shape.id}>
+  <input type="checkbox" aria-label={ai(`Practice ${notes}`)} checked={!skipped} onchange={(e) => onSkip(!e.currentTarget.checked)} />
+  {#if s.shape.unreviewed}<span class="unreviewed" role="img" aria-label={ai('Not reviewed')}>*</span>{/if}
+  <svg viewBox={`0 0 ${W + 2 * PAD} ${H + 2 * TOP}`} role="img" aria-label={notes}>
     {#each { length: count + 1 } as _, i}<line x1={PAD + i * fretW} x2={PAD + i * fretW} y1={TOP} y2={TOP + H} class="wire" />{/each}
     {#each [1, 2, 3, 4, 5, 6] as string}<line x1={PAD} x2={PAD + W} y1={sy(string)} y2={sy(string)} class="string" />{/each}
     {#each moves as m}
@@ -68,33 +67,54 @@
     {#each s.notes as n}
       <g class:changed={s.change.moved.has(n.string)} class:root={n.label === '1'}>
         <circle cx={fx(n.at)} cy={sy(n.string)} r={R} class="note" />
-        <text x={fx(n.at)} y={sy(n.string) + 4}>{n.label === '1' ? 'R' : n.label}</text>
+        <text x={fx(n.at)} y={sy(n.string) + 4}>{n.label === '1' ? 'R' : signs(n.label)}</text>
       </g>
     {/each}
   </svg>
-  <div class="foot">
-    <span><span class="change">{title}</span>{#if s.parent && s.chord.parent}{ai(`from ${s.parent.name ?? s.parent.chord.label}`)}{/if}</span>
-    <input
-      type="checkbox"
-      role="switch"
-      class="switch"
-      checked={on}
-      {disabled}
-      aria-label={ai(`Learn ${notes}`)}
-      onchange={(e) => onLearn(e.currentTarget.checked)}
-    />
-  </div>
+  {#if title}
+    <p><span class="change">{title}</span>{#if s.parent && s.chord.parent}{ai(`from ${signs(s.parent.name ?? s.parent.chord.label)}`)}{/if}</p>
+  {/if}
 </article>
 
 <style>
   article {
+    position: relative;
     min-width: 0;
     padding: 0.5rem 0.75rem;
     border: 1.5px solid color-mix(in oklab, var(--faint-color) 45%, var(--bg-color));
     border-radius: var(--roundness);
   }
+  .unreviewed {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.4rem;
+    font-size: 1.1rem;
+    line-height: 1;
+    color: var(--sub-color);
+    pointer-events: none;
+  }
   article.on {
     border-color: var(--main-color);
+  }
+  /* Over the whole card, which shows its state. */
+  input {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  article:has(input:focus-visible) {
+    outline: 2px solid var(--caret-color);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    article:hover {
+      border-color: var(--text-color);
+    }
   }
   article.known {
     background: color-mix(in oklab, var(--main-color) 12%, var(--bg-color));
@@ -104,8 +124,9 @@
     width: 100%;
     height: auto;
   }
-  svg.far {
-    opacity: 0.5;
+  .skipped svg,
+  .skipped p {
+    opacity: 0.35;
   }
   .wire {
     stroke: color-mix(in oklab, var(--faint-color) 50%, var(--bg-color));
@@ -148,12 +169,8 @@
   .changed text {
     fill: var(--bg-color);
   }
-  .foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-height: 2.75rem;
+  p {
+    margin: 0.3rem 0;
     font-size: 0.85rem;
     line-height: 1.35;
   }

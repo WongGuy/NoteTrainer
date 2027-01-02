@@ -4,9 +4,10 @@
   import { askChord, askWays, drillsHear, setRinging } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { chordSettings } from '../lib/settings.svelte';
-  import { canStart, chords, dueToday, endSession, loadHistory, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
+  import { canStart, chords, endSession, loadHistory, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
   import { rootDetail } from '../lib/noteChoices';
   import ChordLane from '../components/ChordLane.svelte';
+  import ChordPicks from '../components/ChordPicks.svelte';
   import ChordTree from '../components/ChordTree.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import GuestNote from '../components/GuestNote.svelte';
@@ -18,19 +19,15 @@
   import RoundTimer from '../components/RoundTimer.svelte';
   import { INSTRUMENTS } from '../../../shared/instruments';
   import { TREE } from '../../../shared/chordTree';
-  import { CHORD_GOALS, roundLimit } from '../../../shared/types';
+  import { CHORD_GOALS } from '../../../shared/types';
 
   const view = session.view;
   let cfg = $derived(chordSettings());
   let inRound = $derived(chords.phase === 'running');
 
-  /** What a review would hold. */
-  let review = $derived.by(() => {
-    if (inRound || !chords.loaded) return '';
-    const { due, fresh } = dueToday();
-    const parts = [...(due ? [ai(`${due} due`)] : []), ...(fresh ? [ai(`${fresh} new`)] : [])];
-    return parts.join(' · ') || ai('None due');
-  });
+  let stage = $state<DrillStage>();
+  let startLabel = $derived(chords.phase === 'done' ? 'Again' : 'Start');
+  let startDisabled = $derived(!inRound && !canStart());
 
   /** What the session was played with. */
   const details = ({ config: c }: ChordsResult) => [rootDetail(c)];
@@ -66,13 +63,14 @@
 
 <div class="page">
   <DrillStage
+    bind:this={stage}
     {view}
     started={inRound}
     onStart={startOrResume}
     onTogglePause={() => session.togglePause()}
     onEnd={endSession}
-    startLabel={chords.phase === 'done' && roundLimit(cfg).goal !== 'review' ? 'Again' : 'Start'}
-    startDisabled={!inRound && !canStart()}
+    {startLabel}
+    {startDisabled}
     wide={chords.phase === 'done' && chords.summary != null}
   >
     {#snippet intro()}
@@ -94,21 +92,15 @@
         {/key}
       {/if}
       {#if !inRound}
-        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)} {review} />
+        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)} />
+        <ChordPicks />
       {/if}
     {/snippet}
     {#snippet prompt()}
       <ChordLane tuning={INSTRUMENTS.guitar.tuning} queue={view.queue} picked={view.picked} shown={view.shown} byFret={cfg.by === 'fret'} />
     {/snippet}
     {#snippet status()}
-      <RoundTimer
-        limit={chords.limit}
-        msLeft={chords.msLeft}
-        msPlayed={chords.msPlayed}
-        right={view.correct}
-        wrong={view.wrong}
-        share={chords.limit.goal === 'review' ? chords.done / Math.max(1, chords.done + chords.left) : undefined}
-      />
+      <RoundTimer limit={chords.limit} msLeft={chords.msLeft} msPlayed={chords.msPlayed} right={view.correct} wrong={view.wrong} />
     {/snippet}
   </DrillStage>
 
@@ -121,7 +113,7 @@
       <RootBySwitch value={cfg.by} onChange={(by) => setChords({ by })} />
       <RootPicker value={cfg} onChange={setChords} />
     </div>
-    <ChordTree />
+    <ChordTree {startLabel} {startDisabled} onStart={() => void stage?.begin()} />
   {/if}
 
   {#if !account.user && !account.checking}<GuestNote />{/if}

@@ -11,7 +11,7 @@
     wrong,
     notes,
     share,
-  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number; /** Right notes to play, when the limit doesn't say (loops). */ notes?: number; /** How much of it is done, 0..1, when right notes don't say (a review). */ share?: number } = $props();
+  }: { limit: RoundLimit; msLeft: number; msPlayed: number; right: number; wrong: number; /** Right notes to play, when the limit doesn't say (loops). */ notes?: number; /** How much of it is done, 0..1, when right notes don't say. */ share?: number } = $props();
 
   /** The time limit; null for notes or endless. */
   let limitMs = $derived(roundMs(limit));

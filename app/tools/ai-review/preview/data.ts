@@ -2,7 +2,7 @@
 
 import type { Chart } from '../../../shared/chart';
 import { drawVoicing } from '../../../shared/chordShapes';
-import { TREE } from '../../../shared/chordTree';
+import { MIX_SHAPES } from '../../../shared/chordTree';
 import { ChordDeck, ChordQueue, chordTry } from '../../../shared/chordSrs';
 import { STANDARD_TUNING, boxCells, spelledKey, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, ROOT_FRETS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
@@ -93,16 +93,17 @@ export function history(days = 8): AttemptRecord[] {
   return [...out, ...chords(days)];
 }
 
-/** A review of the first chords on each day but today, so there are some due. */
+/** Chords of the mix on each day but today, so there are some due. */
 function chords(days: number): AttemptRecord[] {
   const r = random(11);
   const out: AttemptRecord[] = [];
-  const deck = new ChordDeck(TREE.filter((c) => ['major', 'minor', 'maj'].includes(c.id)).flatMap((c) => c.shapes.map((s) => s.shape)), new Date().getTimezoneOffset());
+  const deck = new ChordDeck(MIX_SHAPES, new Date().getTimezoneOffset());
   for (let d = days - 1; d > 0; d--) {
     let at = Date.now() - d * DAY;
     deck.to(at);
-    const queue = new ChordQueue(deck, true);
-    for (let shape = queue.next(); shape; shape = queue.next()) {
+    const queue = new ChordQueue(deck);
+    for (let n = 0; n < 15; n++) {
+      const shape = queue.next()!;
       const v = drawVoicing(shape, { by: 'fret', frets: ROOT_FRETS }, STANDARD_TUNING, null, r);
       const responseMs = Math.round(v.notes.length * (900 + d * 150 + r() * 900));
       const wrong = r() < 0.25 ? [40, 41].slice(0, r() < 0.5 ? 1 : 2) : [];

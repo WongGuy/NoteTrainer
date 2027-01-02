@@ -5,7 +5,7 @@
   // instead of redrawing it, and a quick player keeps it cruising at their pace
   // (see lib/lane.ts), so the eyes can stay on what comes next. Every drill with a
   // queue of names uses it: single notes, and a chart's chords with their tones.
-  import { spellInterval } from '../../../shared/theory';
+  import { spellInterval, signs } from '../../../shared/theory';
   import type { QueueItem } from '../lib/drill';
   import { LaneScroll, laneRootPx, laneSpots, onFrames } from '../lib/lane';
 
@@ -140,11 +140,11 @@
         style:--mix={`${(t.mix * 100).toFixed(1)}%`}
       >
         <div class="name">
-          <span class="root">{t.item.root}</span>
+          <span class="root">{signs(t.item.root)}</span>
           {#if t.item.chord}
             <span class="rest">
-              <span class="quality">{t.item.chord.quality}</span>
-              {#if t.item.chord.bass}<span class="bass">/{t.item.chord.bass}</span>{/if}
+              <span class="quality">{signs(t.item.chord.quality)}</span>
+              {#if t.item.chord.bass}<span class="bass">/{signs(t.item.chord.bass)}</span>{/if}
             </span>
           {/if}
         </div>
@@ -152,7 +152,7 @@
           <div class="tones">
             {#each t.item.tones as tone, ti}
               <span class="tone" class:hit={t.item.id < head || (now && ti < toneIdx)} class:now={now && ti === toneIdx}
-                >{tone}{#if now && missed && ti === toneIdx}<b class="answer">{spellInterval(t.item.root, tone)}</b>{/if}</span
+                >{signs(tone)}{#if now && missed && ti === toneIdx}<b class="answer">{signs(spellInterval(t.item.root, tone))}</b>{/if}</span
               >
             {/each}
           </div>
@@ -162,7 +162,7 @@
   </div>
   {#if current}
     <p class="sr" aria-live="polite">
-      Play {current.root}{current.chord?.quality ?? ''}{hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}
+      Play {signs(`${current.root}${current.chord?.quality ?? ''}${hasTones ? `, ${current.tones[toneIdx] ?? ''}` : ''}`)}
     </p>
   {/if}
 </div>

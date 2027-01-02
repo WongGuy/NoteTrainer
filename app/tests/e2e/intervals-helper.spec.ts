@@ -3,12 +3,12 @@ import { REACH } from '../../shared/intervals';
 import { INSTRUMENTS, type InstrumentId } from '../../shared/instruments';
 import { interval, mod12 } from '../../shared/theory';
 import { shapeSteps } from '../../shared/stats';
-import { guitar, noteCounts, register, savedAnswers, stat, useHelper, type Guitar } from './fixtures';
+import { guitar, noteCounts, register, savedAnswers, stat, typed, useHelper, type Guitar } from './fixtures';
 
 /** What is asked, read off the page (the tab staff's current prompt, or Learn's neck), with its root's pitch and its answer worked out from the string's pitches alone. */
 async function target(page: Page, inst: InstrumentId = 'guitar') {
   const board = page.locator('svg[data-root]');
-  const name = (await page.locator('.prompt.current .interval, span.interval').textContent())!.trim();
+  const name = typed((await page.locator('.prompt.current .interval, span.interval').textContent())!);
   const [string, fret] = (await board.getAttribute('data-root'))!.split(':').map(Number);
   const on = Number(await board.getAttribute('data-target'));
   const { tuning } = INSTRUMENTS[inst];
@@ -20,7 +20,7 @@ async function target(page: Page, inst: InstrumentId = 'guitar') {
   // Up across guitar's G-B pair the answer is a fret higher than its shape, down across it a fret lower.
   const over = inst === 'guitar' && string >= 3 !== on >= 3;
   const fourths = hits[0] + (string >= 3 ? -1 : 1);
-  return { name, fret, on: hits[0], fourths: over && fourths >= 0 ? [String(fourths)] : [], label: (await page.locator('.prompt.current .root-label, svg[data-root] > .root-label').textContent())!, root: open(string) + fret, midi: open(on) + hits[0] };
+  return { name, fret, on: hits[0], fourths: over && fourths >= 0 ? [String(fourths)] : [], label: typed((await page.locator('.prompt.current .root-label, svg[data-root] > .root-label').textContent())!), root: open(string) + fret, midi: open(on) + hits[0] };
 }
 
 /** The frets the answer's circle and the dotted one are at. */
@@ -179,7 +179,7 @@ test('intervals with the ASIO helper (fake device): fret and note prompts, resul
     // One note.
     await page.getByRole('group', { name: 'Show root as' }).getByRole('button', { name: 'Note' }).click();
     await page.getByRole('button', { name: 'One' }).click();
-    await page.getByRole('group', { name: 'Note', exact: true }).getByRole('button', { name: 'Bb' }).click();
+    await page.getByRole('group', { name: 'Note', exact: true }).getByRole('button', { name: 'B♭' }).click();
     await start(page);
     for (let i = 1; i <= 4; i++) expect((await answer(page, g, i, 'bass')).label).toBe('Bb');
   } finally {

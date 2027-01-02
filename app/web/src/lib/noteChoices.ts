@@ -2,7 +2,7 @@
 
 import { ai } from '../../../shared/ai';
 import { INTERVAL_PRESETS, ROOT_FRETS, type IntervalPreset } from '../../../shared/intervals';
-import { KEY_PAIRS, ROOTS } from '../../../shared/theory';
+import { KEY_PAIRS, ROOTS, signs } from '../../../shared/theory';
 import { askedFrets, askedRoots, type RootPicks } from '../../../shared/types';
 
 export const NATURALS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -15,11 +15,12 @@ export const BLACK_KEYS: { after: number; sharp: string; flat: string }[] = [
   { after: 5, sharp: 'A#', flat: 'Bb' },
 ];
 
-export const NOTE_PRESETS: { label: string; roots: readonly string[] }[] = [
+/** Labels and order as on the Fretboard page. A symbol has its words in `title`. */
+export const NOTE_PRESETS: { label: string; title?: string; roots: readonly string[] }[] = [
   { label: ai('All'), roots: ROOTS },
-  { label: ai('Naturals'), roots: NATURALS },
-  { label: ai('Sharps'), roots: BLACK_KEYS.map((b) => b.sharp) },
-  { label: ai('Flats'), roots: BLACK_KEYS.map((b) => b.flat) },
+  { label: '♮', title: ai('Naturals'), roots: NATURALS },
+  { label: '♭', title: ai('Flats'), roots: BLACK_KEYS.map((b) => b.flat) },
+  { label: '♯', title: ai('Sharps'), roots: BLACK_KEYS.map((b) => b.sharp) },
 ];
 
 // Two rows that wrap like the circle of fifths: sharp keys left to right, then
@@ -43,8 +44,9 @@ export function toggled(list: readonly string[], x: string, all: readonly string
 }
 
 function noteDetail(roots: string[]): string {
-  if (roots.length === 1) return ai(`note ${roots[0]}`);
-  return ai(`${NOTE_PRESETS.find((p) => sameSet(roots, p.roots))?.label.toLowerCase() ?? roots.length} notes`);
+  if (roots.length === 1) return ai(`note ${signs(roots[0])}`);
+  const preset = NOTE_PRESETS.find((p) => sameSet(roots, p.roots));
+  return ai(`${(preset?.title ?? preset?.label)?.toLowerCase() ?? roots.length} notes`);
 }
 
 function fretDetail(frets: number[]): string {

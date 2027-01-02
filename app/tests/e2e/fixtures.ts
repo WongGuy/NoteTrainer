@@ -132,6 +132,9 @@ export async function answerLane(page: Page, g: Guitar, midi: number) {
   );
 }
 
+/** A name as shown (B♭, ♯5), written as the code has it. */
+export const typed = (shown: string) => shown.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
+
 /** The name of the note on the lane, or null if the round has just ended. Fails if there is neither (paused, or audio lost). */
 export async function laneNote(page: Page): Promise<string | null> {
   await expect(page.locator('.item.current, .results').first()).toBeVisible();

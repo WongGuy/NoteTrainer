@@ -4,7 +4,7 @@
   // top, scales below. The Fretboard page's option bars, with many on at once, or
   // just the piano to pick one note from.
   import { ai } from '../../../shared/ai';
-  import { ROOTS } from '../../../shared/theory';
+  import { ROOTS, signs } from '../../../shared/theory';
   import { NOTE_PICKS, type NotePick } from '../../../shared/types';
   import { KEY_ROWS, NOTE_PRESETS, sameSet, toggled } from '../lib/noteChoices';
   import PianoKeys from './PianoKeys.svelte';
@@ -37,7 +37,7 @@
   {#if pick === 'multiple'}
     <span class="seg small" role="group" aria-label={ai('Note presets')}>
       {#each NOTE_PRESETS as p}
-        <button class:sel={sameSet(notes, p.roots)} aria-pressed={sameSet(notes, p.roots)} onclick={() => onChange([...p.roots])}>{p.label}</button>
+        <button class:sel={sameSet(notes, p.roots)} aria-pressed={sameSet(notes, p.roots)} title={p.title} aria-label={p.title} onclick={() => onChange([...p.roots])}>{p.label}</button>
       {/each}
     </span>
   {/if}
@@ -49,7 +49,7 @@
   <div class="picks scales" role="group" aria-label={ai('Scales')}>
     {#each KEY_ROWS as k}
       {@const on = sameSet(notes, k.roots)}
-      <button class:on aria-pressed={on} onclick={() => onChange([...k.roots])} title={k.roots.join(' ')}>{k.major} <i>{k.minor}m</i></button>
+      <button class:on aria-pressed={on} onclick={() => onChange([...k.roots])} title={signs(k.roots.join(' '))}>{signs(k.major)} <i>{signs(k.minor)}m</i></button>
     {/each}
   </div>
 {/if}

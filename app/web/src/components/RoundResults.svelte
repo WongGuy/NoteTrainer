@@ -12,7 +12,7 @@
   import type { Snippet } from 'svelte';
   import type { RoundSummary } from '../../../shared/fretboard';
   import { isOpenEnded, type RoundLimit } from '../../../shared/types';
-  import { pcName } from '../../../shared/theory';
+  import { pcName, signs } from '../../../shared/theory';
   import { niceCeil } from '../lib/axis';
 
   let {
@@ -196,7 +196,7 @@
     <div class="stat">
       <span class="k">session</span>
       <span class="sub"
-        >{result.limit.goal === 'endless' || result.limit.goal === 'learn' || result.limit.goal === 'review'
+        >{result.limit.goal === 'endless' || result.limit.goal === 'learn'
           ? result.limit.goal
           : result.limit.goal === 'time'
             ? `${result.limit.length} min`
@@ -241,8 +241,8 @@
           {#each result.history as n}
             <span class="note" class:missed={n.misses.length > 0} class:waiting={!n.done} data-tip={tip(n)} tabindex="-1"
               >{#if n.misses.length}<span class="misses"
-                  >{#each n.misses as m}<span class:out={m.outside}>{m.outside ? n.name : pcName(m.midi)}</span>{/each}</span
-                >{/if}{n.name}</span
+                  >{#each n.misses as m}<span class:out={m.outside}>{signs(m.outside ? n.name : pcName(m.midi))}</span>{/each}</span
+                >{/if}{signs(n.name)}</span
             >
           {/each}
         </p>

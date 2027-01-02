@@ -260,6 +260,8 @@ const SHAPES: Record<ChordPack, [type: string, shapes: string[]][]> = {
   ],
 };
 
+/** Every shape stays within this many frets below its root, and above it. */
+export const AROUND_ROOT = [4, 3] as const;
 /** Frets the neck shows of a shape: nearly every one fits in this many. */
 export const SHAPE_FRETS = 4;
 /** The rest take one more. */
@@ -296,10 +298,13 @@ export interface ChordShape {
   notes: ShapeNote[];
   /** The lowest fret it reaches, counted from the root's (0 or less). */
   low: number;
+  /** Claude wrote it, and nobody has approved it yet: it is marked with aiShape. */
+  unreviewed?: true;
 }
 
 function parse(pack: ChordShape['pack'], type: string, line: string, tier: number): ChordShape {
-  const [frets, intervals, fingers = '', extra = ''] = line.split(' | ').map((s) => s.trim());
+  const unreviewed = line.startsWith('* ');
+  const [frets, intervals, fingers = '', extra = ''] = line.slice(unreviewed ? 2 : 0).split(' | ').map((s) => s.trim());
   const labels = intervals.split(' ');
   const hands = fingers.split(' ');
   const played = frets.split(' ').flatMap((f, i) => (f === 'x' ? [] : [{ string: 6 - i, fret: Number(f) }]));
@@ -317,6 +322,7 @@ function parse(pack: ChordShape['pack'], type: string, line: string, tier: numbe
     rootPlayed: !unplayed,
     notes,
     low: Math.min(0, ...notes.map((n) => n.at)),
+    ...(unreviewed && { unreviewed }),
   };
 }
 

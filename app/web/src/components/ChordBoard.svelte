@@ -1,12 +1,15 @@
 <script lang="ts">
   // A chord on the four frets it is played in, high string on top, its strings'
-  // intervals on the left. Each moves to its fret once played, the root too, or when
-  // the chord has to be shown. A filled note is still to play, a ring has been. An open board says nothing of the shape, which is the player's
-  // choice: only what was played is on it.
+  // intervals on the left. Each moves to its fret once played, or when the chord has to
+  // be shown. With the root placed it is on its fret from the start, in the same column
+  // for every shape, so that it says nothing of the rest. A filled note is still to play,
+  // a ring has been. An open board says nothing of the shape, which is the
+  // player's choice: only what was played is on it.
   import { ai } from '../../../shared/ai';
-  import { SHAPE_FRETS, shapeFrets, type Voicing } from '../../../shared/chordShapes';
+  import { AROUND_ROOT, SHAPE_FRETS, shapeFrets, type Voicing } from '../../../shared/chordShapes';
   import { pitchAt } from '../../../shared/fretboard';
   import { stringNames } from '../../../shared/instruments';
+  import { signs } from '../../../shared/theory';
 
   let {
     voicing,
@@ -15,6 +18,7 @@
     picked = [],
     reveal = false,
     byFret = false,
+    rootFirst = false,
     order,
     open = false,
   }: {
@@ -27,8 +31,10 @@
     picked?: readonly number[];
     /** Show every note's fret. */
     reveal?: boolean;
-    /** Say where on the neck it is: its lowest fret, and the root's once that shows. */
+    /** Say where on the neck it is, as far as it shows: the root's fret is numbered. */
     byFret?: boolean;
+    /** The root is in place from the start, with as much neck around it whatever the shape. */
+    rootFirst?: boolean;
     /** Strings in the order to play them, numbered on their notes (tools/chord-recorder). */
     order?: readonly number[];
     open?: boolean;
@@ -49,17 +55,19 @@
   /** Nothing to show yet of a chord that can be played anywhere. */
   let blank = $derived(!voicing || (open && !reveal && !picked.length));
   let whole = $derived(!!voicing && (!open || reveal || picked.length === voicing.notes.length));
-  let lo = $derived(voicing ? voicing.rootFret + voicing.shape.low : 1);
-  let count = $derived(voicing && !blank ? shapeFrets(voicing.shape) : SHAPE_FRETS);
+  let lo = $derived(voicing ? voicing.rootFret + (rootFirst ? -AROUND_ROOT[0] : voicing.shape.low) : 1);
+  let count = $derived(rootFirst ? AROUND_ROOT[0] + 1 + AROUND_ROOT[1] : voicing && !blank ? shapeFrets(voicing.shape) : SHAPE_FRETS);
   let fretW = $derived(NECK_W / count);
-  let frets = $derived(Array.from({ length: count }, (_, i) => lo + i));
+  let frets = $derived(Array.from({ length: count }, (_, i) => lo + i).filter((f) => f >= 1));
+  /** Where the neck starts: further in when the root is near the nut. */
+  let neckX = $derived(LEFT + (frets[0] - lo) * fretW);
   let numbered = $derived(byFret && !blank);
-  /** The root's place shows: it was played, or the whole chord was where it isn't. */
+  /** The root's place shows: from the start, or it was played, or the whole chord was where it isn't. */
   let rootPlaced = $derived(
-    !!voicing && (reveal || picked.length === voicing.notes.length || (voicing.shape.rootPlayed && picked.includes(voicing.shape.rootString))),
+    !!voicing && (rootFirst || reveal || picked.length === voicing.notes.length || (voicing.shape.rootPlayed && picked.includes(voicing.shape.rootString))),
   );
-  /** The fret that is numbered: the root's once it shows, until then the lowest, or on an open board one that was played. */
-  let number = $derived(whole ? (rootPlaced ? voicing?.rootFret : lo) : voicing?.notes.find((n) => n.string === picked[0])?.fret);
+  /** The fret that is numbered: the root's, or on an open board one that was played. */
+  let number = $derived(whole ? (rootPlaced ? voicing?.rootFret : undefined) : voicing?.notes.find((n) => n.string === picked[0])?.fret);
   /** Middle of a fret's column, and of a string's row. */
   const fx = (f: number) => LEFT + (f - lo + 0.5) * fretW;
   const sy = (s: number) => PAD + (s - 0.5) * ROW_H;
@@ -67,8 +75,7 @@
   let label = $derived.by(() => {
     if (!voicing || open) return name;
     const root = voicing.shape.rootPlayed || rootPlaced ? ai(`${name}, root on ${names[rootString - 1]} string`) : name;
-    if (!byFret) return root;
-    return rootPlaced ? ai(`${root}, fret ${voicing.rootFret}`) : ai(`${root}, from fret ${lo}`);
+    return byFret && rootPlaced ? ai(`${root}, fret ${voicing.rootFret}`) : root;
   });
 </script>
 
@@ -79,7 +86,7 @@
   data-shape={voicing?.shape.id}
   data-root={voicing && `${rootString}:${voicing.rootFret}`}
 >
-  <rect x={LEFT} y={PAD} width={NECK_W} height={neckH} class="neck" />
+  <rect x={neckX} y={PAD} width={LEFT + NECK_W - neckX} height={neckH} class="neck" />
   {#if numbered}
     {#each frets as f}
       {#if SINGLE.includes(f)}
@@ -92,10 +99,10 @@
   {/if}
   {#each frets as f, i}
     <line x1={fx(f) - fretW / 2} x2={fx(f) - fretW / 2} y1={PAD} y2={PAD + neckH} class="wire" class:nut={numbered && f === 1} />
-    {#if i === count - 1}<line x1={fx(f) + fretW / 2} x2={fx(f) + fretW / 2} y1={PAD} y2={PAD + neckH} class="wire" />{/if}
+    {#if i === frets.length - 1}<line x1={fx(f) + fretW / 2} x2={fx(f) + fretW / 2} y1={PAD} y2={PAD + neckH} class="wire" />{/if}
   {/each}
   {#each names as _, i}
-    <line x1={LEFT} x2={LEFT + NECK_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
+    <line x1={neckX} x2={LEFT + NECK_W} y1={sy(i + 1)} y2={sy(i + 1)} class="string" stroke-width={0.9 + (64 - pitchAt(i + 1, 0, tuning)) * 0.0625} />
   {/each}
   {#if voicing && whole && rootPlaced && !voicing.shape.rootPlayed}
     <circle cx={fx(voicing.rootFret)} cy={sy(rootString)} r="15" class="unplayed" />
@@ -108,7 +115,7 @@
       {#if note}
         {@const done = picked.includes(s)}
         {@const root = voicing.shape.rootPlayed && s === rootString}
-        {@const placed = done || reveal}
+        {@const placed = done || reveal || (root && rootPlaced)}
         {#if whole || done}<g
           class="tone"
           style:transform={`translate(${placed ? fx(note.fret) : LEFT - 20}px, ${sy(s)}px)`}
@@ -117,7 +124,7 @@
           class:done
         >
           <circle r="15.5" class="note" class:root class:done />
-          <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : note.label}</text>
+          <text y="5.5" class="in" class:done>{order ? order.indexOf(s) + 1 : root ? 'R' : signs(note.label)}</text>
         </g>{/if}
       {:else if whole}
         <text x={LEFT - 20} y={sy(s) + 6} class="mute">×</text>

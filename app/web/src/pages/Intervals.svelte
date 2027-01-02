@@ -21,6 +21,7 @@
   import { INSTRUMENTS } from '../../../shared/instruments';
   import { fourthsFret } from '../../../shared/intervals';
   import { INTERVAL_GOALS } from '../../../shared/types';
+  import { signs } from '../../../shared/theory';
 
   const view = session.view;
   let cfg = $derived(intervalSettings());
@@ -87,7 +88,7 @@
         <IntervalTab
           tuning={INSTRUMENTS[instrument()].tuning}
           queue={view.queue}
-          label={({ at, root }) => (cfg.by === 'fret' ? String(at.from.fret) : root)}
+          label={({ at, root }) => (cfg.by === 'fret' ? String(at.from.fret) : signs(root))}
           leadPlayed={view.leadPlayed}
           missed={view.missed}
         />
@@ -97,13 +98,13 @@
           <IntervalBoard
             tuning={INSTRUMENTS[instrument()].tuning}
             root={now.at.from}
-            label={cfg.by === 'fret' ? String(now.at.from.fret) : now.root}
+            label={cfg.by === 'fret' ? String(now.at.from.fret) : signs(now.root)}
             answer={now.at.answer}
             fourths={fourthsFret(now.at)}
             due={!view.leadPlayed}
             reveal
           />
-          <span class="interval" aria-live="polite">{now.tones[0]}</span>
+          <span class="interval" aria-live="polite">{signs(now.tones[0])}</span>
         </div>
       {/if}
     {/snippet}

@@ -4,6 +4,7 @@
   // chord's time and misses under it, and the editor picks the chord to change.
   import { ai } from '../../../shared/ai';
   import { chordText, type Bar, type BarRange, type Jump } from '../../../shared/chart';
+  import { signs } from '../../../shared/theory';
   import { blurAfterMouse } from '../lib/focus';
   import { markKey, type ChordMark } from '../lib/charts.svelte';
 
@@ -40,7 +41,7 @@
   let segno = $derived(bars.some((b) => b.jump?.from === 'segno'));
   /** Coda signs mean something only when there is a jump to one. */
   let coda = $derived(bars.some((b) => b.jump?.to === 'coda'));
-  const barText = (b: Bar) => (b.noChord ? 'N.C.' : b.chords.map(chordText).join(' '));
+  const barText = (b: Bar) => (b.noChord ? 'N.C.' : signs(b.chords.map(chordText).join(' ')));
 
   // Keep the bar being played, or changed, on screen.
   const items: HTMLElement[] = [];
@@ -169,7 +170,7 @@
   {:else}
     {#each b.chords as c, n}
       <span class="chord" class:lit={current?.bar === i && current.index === n} class:at={at === n} data-chord={n}
-        ><span class="name">{c.root}<span class="q">{c.quality}</span>{#if c.bass}<span class="q">/{c.bass}</span>{/if}</span
+        ><span class="name">{signs(c.root)}<span class="q">{signs(c.quality)}</span>{#if c.bass}<span class="q">/{signs(c.bass)}</span>{/if}</span
         >{@render mark(marks?.[markKey({ bar: i, index: n })])}</span
       >
     {/each}

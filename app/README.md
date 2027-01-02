@@ -11,6 +11,9 @@ each instrument has its own input, detection settings, drill choices and stats.
 Instruments are data (`shared/instruments.ts`), and strings count from the
 highest, so a 5-string bass can be added without renumbering.
 
+Notes, intervals and chords are written and saved with # and b, and shown with ♯ and ♭:
+every name goes on the page through `signs()` in `shared/theory.ts`.
+
 - **Web app** (Svelte + TypeScript) with the note detector written in Rust and
   compiled to WebAssembly, running in an AudioWorklet.
 - **Server**: one Cloudflare Worker (static site + JSON API) with a D1 (SQLite)
@@ -107,15 +110,15 @@ play from it, on the string to play it on.
 - Stats → every shape at its place around the root, colored like the fretboard's
   heatmap (last 30 tries per shape in the range; faint under 20). On opening, it
   runs through the range from its first day or session to now. Intervals played as
-  the same shape (#4 and b5, 2 and 9) count together, or with the Fretboard page's
+  the same shape (♯4 and ♭5, 2 and 9) count together, or with the Fretboard page's
   Split ♯ / ♭ on, each on its own part of the shape's square. A shape across guitar's G-B pair
   counts as the same one elsewhere.
   Under it, a line per shape: its speed over its last 30 tries, those from before the
   range too, after each session (each day for the longer ranges).
 
 **Chords** (guitar). Chord shapes, played one note at a time or strummed
-(`web/src/pages/Chords.svelte`). Each diagram has the intervals on the left, the root
-too; the shape is worked out. An interval moves to its fret once played.
+(`web/src/pages/Chords.svelte`). Each diagram has the intervals on the left; the
+shape is worked out. An interval moves to its fret once played.
 The next two chords wait beside it.
 
 - The notes count in any order. One played again goes by; another octave or a note not
@@ -125,19 +128,28 @@ The next two chords wait beside it.
   the detector can't tell, it goes by. Its speed is only compared with other strums.
 - After 2 mistakes, or 10 seconds without a right note, the shape shows, and the chord
   counts as missed. New ones start hidden too.
-- The shapes to learn are picked on a tree (`shared/chordTree.ts`, drawn by
+- The chords are on a tree (`shared/chordTree.ts`, drawn by
   `web/src/components/ChordTree.svelte`): 48 chords, in the lesson order of Jody Fisher's
   Complete Jazz Guitar Method, each grown from a simpler one, and every shape from the
-  nearest one before it. Nothing is locked. "Next" marks the chords after one with 3 shapes
-  known; shapes more than a small step from a known one are faint.
-- Until a shape is picked, the ones already played are learned, or for someone new the
-  major triads. A shape no longer picked isn't asked, but its history stays.
+  nearest one before it. Nothing is locked.
+- With no chord picked, Start plays the **mix**: what is due, practice, and new shapes
+  while there is room. New ones come in lesson order, two shapes of a chord at a time, with
+  more of the earlier chords in between, so every chord is met before every shape of one
+  (`MIX_SHAPES`). "Next" marks the chords of the next 6.
+- With chords picked on the tree, Start plays only those, or with **Include other chords** they
+  take every other turn with the mix. A lesson's name picks all its chords. Picks are kept on
+  the computer until the day is over; what was played of them stays in the mix.
+- A picked chord's shapes can be listed in groups (`GROUPS` in `shared/chordTree.ts`): the
+  triads are, by inversion.
+- A click on a shape's card switches it off or on. One switched off is never asked, but its
+  history stays. A group's switch does all of its shapes.
 - The shapes are in `shared/chordShapes.ts`, from the Jazz Guitar Chord Dictionary
   (jazzguitar.be): Basic (25), Shell (24), Extension (67) and Altered (33). Shell m7b5 is left
   out, being m7. A few fingerings that would cross were corrected. Triads and a few more
   chords are not from it. The book's inversions count on the Chart page only.
-- Root by fret prints the lowest fret of the diagram, and the root's once that is played;
-  by note prints neither.
+- By fret, the root is on its fret from the start, with its number. It is in the same column
+  of 8 frets for every shape, so it says nothing of the rest. By note, nothing says
+  where it is until the shape has to be shown.
 - By note, the whole shape counts 12 frets up too, where the neck has room. The two don't mix:
   the first note only one of them has says which it is. Two notes that only the other has
   move it there, at one mistake.
@@ -145,11 +157,9 @@ The next two chords wait beside it.
   at most 30 days. One card per shape, whatever the root. Its grade: Again when the shape was shown, Hard
   with a mistake or over twice the usual time per note, Easy when clean and under 0.6 of
   it, else Good. The usual time is the player's own, over the last 30 clean tries.
-- New shapes come in the tree's order. 3 a day to start, then 1 to 6: one more after a day
-  when the last 20 reviews are 90% remembered, one fewer under 80%. No more than 3 are
-  being learned at once.
-- **Review** asks what is due and today's new ones, then ends. **Time** and **Endless**
-  go on with practice.
+- The brake on new shapes: they come while fewer than 12 (`SRS.room`) are unsettled, meaning
+  not yet recalled on a later day, or due. Picked chords only count their own, so they can be
+  started however full the mix is. No more than 3 new or failed shapes wait to come back at once.
 - Only answers are saved (`chord-shapes`). The schedule is replayed from them, so it can
   change without losing anything. A day starts at 4:00.
 - Stats → every shape of a lesson, faint until it is met, outlined while it is being learned.
@@ -359,6 +369,7 @@ to accept or remove; the arrow keys move between them.
 - Decisions are kept in `tools/ai-review/shape-decisions.json` (not in git) until applied.
 - **Apply** edits `shared/chordShapes.ts`: accepted shapes lose their `aiShape()`, and
   removed ones are deleted.
+- Until then, the shape has a `*` on the Chords page, for everyone.
 - Tests that name a removed shape (`tests/chordWays.test.ts`) need another.
 
 The previews are app states listed in `tools/ai-review/preview/scenes.ts`. A text

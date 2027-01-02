@@ -13,6 +13,7 @@
   import { laneRootPx } from '../lib/lane';
   import { currentInput } from '../lib/settings.svelte';
   import type { StageView } from '../lib/session.svelte';
+  import { signs } from '../../../shared/theory';
 
   let {
     view,
@@ -63,7 +64,7 @@
    * With audio off, the button (and Space) only starts audio; the drill starts
    * from Start, which the button becomes once audio is running.
    */
-  async function begin() {
+  export async function begin() {
     // The click may already be starting audio (see below): wait for it.
     const waits = audio.status === 'starting';
     for (let i = 0; audio.status === 'starting' && i < 250; i++) await new Promise((r) => setTimeout(r, 20));
@@ -177,8 +178,8 @@
           {#key view.feedback.seq}
             <span class="fb" class:ok={view.feedback.correct} class:bad={!view.feedback.correct}>
               <span class="mark" aria-hidden="true">{view.feedback.correct ? '✓' : '✗'}</span>
-              {view.feedback.text}
-              <span class="oct">{view.feedback.octave}{view.feedback.note ? ` · ${view.feedback.note}` : ''}</span>
+              {signs(view.feedback.text)}
+              <span class="oct">{signs(view.feedback.octave)}{view.feedback.note ? ` · ${view.feedback.note}` : ''}</span>
               <span class="sr">detected note</span>
             </span>
           {/key}

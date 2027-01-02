@@ -27,7 +27,7 @@
     type PitchBlock,
     type Spelling,
   } from '../../../shared/fretboard';
-  import { FLAT_NAMES, SHARP_NAMES, mod12 } from '../../../shared/theory';
+  import { FLAT_NAMES, SHARP_NAMES, mod12, signs } from '../../../shared/theory';
   import { stringNames } from '../../../shared/instruments';
   import type { ColorBy } from '../../../shared/types';
   import HeatLegend from './HeatLegend.svelte';
@@ -136,13 +136,13 @@
     accuracy: 'Accuracy (last 30 per note)',
   };
 
-  const noteName = (s: number, f: number) => labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/');
+  const noteName = (s: number, f: number) => signs(labelNames(mod12(pitchAt(s, f, tuning)), spelling).join('/'));
   /** Name printed on a square: only names the drill asks (naturals-only leaves the black keys blank). */
-  const squareName = (s: number, f: number) => spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/');
+  const squareName = (s: number, f: number) => signs(spellings(mod12(pitchAt(s, f, tuning)), spelling).join('/'));
   let openNames = $derived(stringNames(tuning));
   const stringName = (s: number) => openNames[s - 1];
   /** Note and octave, in the chosen spelling (the first one when both are shown): A3, B♭4. */
-  const pitchLabel = (midi: number) => `${labelNames(mod12(midi), spelling)[0]}${Math.floor(midi / 12) - 1}`;
+  const pitchLabel = (midi: number) => `${signs(labelNames(mod12(midi), spelling)[0])}${Math.floor(midi / 12) - 1}`;
 
   let names = $derived(showNames && !locked);
 
@@ -414,7 +414,7 @@
     const names = [SHARP_NAMES, FLAT_NAMES].map((l) => l[mod12(midi)]);
     return {
       title: `${noteName(c.s, c.f)} (${Math.floor(midi / 12) - 1})`,
-      body: drawSplit(c.s, c.f) ? names.map((n) => `${n}: ${line(spelled[spelledKey(c.s, c.f, n)])}`) : [line(st)],
+      body: drawSplit(c.s, c.f) ? names.map((n) => `${signs(n)}: ${line(spelled[spelledKey(c.s, c.f, n)])}`) : [line(st)],
       ...c,
     };
   });
@@ -541,7 +541,7 @@
                     </g>
                   {/if}
                   {#if names && spelling !== 'natural'}
-                    <text {...side.text.name} class="name half-name" class:on-fill={hk != null} class:dark={hdark}>{side.name}</text>
+                    <text {...side.text.name} class="name half-name" class:on-fill={hk != null} class:dark={hdark}>{signs(side.name)}</text>
                   {/if}
                   {#if hst?.n}
                     <text {...side.text.time} class="time half-time" class:on-fill={hk != null} class:dark={hdark}>{npm(hst.meanMs)}</text>

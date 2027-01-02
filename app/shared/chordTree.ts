@@ -34,10 +34,10 @@ const row = (lesson: number, at: number, id: string, tones: string, from: string
 
 /** In the order they are taught. */
 const ROWS: readonly ChordRow[] = [
-  row(0, 1, 'major', '1 3 5', '', undefined, { label: ai('major') }),
-  row(0, 4, 'minor', '1 b3 5', 'major', 'major', { label: ai('minor') }),
-  row(0, 5, 'diminished', '1 b3 b5', 'minor', 'minor', { label: ai('diminished') }),
-  row(0, 6, 'augmented', '1 3 #5', 'major', 'major', { label: ai('augmented') }),
+  row(0, 1, 'major', '1 3 5', '', undefined, { label: 'maj triad' }),
+  row(0, 4, 'minor', '1 b3 5', 'major', 'major', { label: 'm triad' }),
+  row(0, 5, 'diminished', '1 b3 b5', 'minor', 'minor', { label: 'dim triad' }),
+  row(0, 6, 'augmented', '1 3 #5', 'major', 'major', { label: 'aug triad' }),
 
   row(1, 1, 'maj', '1 3 5', 'major', 'major'),
   row(1, 4, 'm', '1 b3 5', 'minor maj', 'minor'),
@@ -107,8 +107,6 @@ export interface TreeShape {
   name?: string;
   /** The shape it grows from. */
   parent?: TreeShape;
-  /** Every shape that is a small step away, `parent` with them. */
-  near: TreeShape[];
   change: ShapeChange;
 }
 
@@ -215,7 +213,6 @@ function grow(s: TreeShape, from: string[], chords: Map<string, TreeChord>) {
   if (s.chord.id === 'major') {
     // Each inversion from the one below it, on the same strings.
     s.parent = s.chord.shapes.find((p) => inversion(p.shape) === inversion(s.shape) - 1 && p.notes.every((n, i) => n.string === s.notes[i].string));
-    if (s.parent) s.near = [s.parent];
     return;
   }
   const found = [
@@ -231,15 +228,13 @@ function grow(s: TreeShape, from: string[], chords: Map<string, TreeChord>) {
     .sort((a, b) => a.cost - b.cost);
   s.parent = found[0].p;
   s.change = found[0].change;
-  const close = found.filter(({ p, change }) => change.notes <= 1 && change.frets <= (pure.has(p.chord.id) ? 4 : 2));
-  s.near = [...new Set([s.parent, ...close.map(({ p }) => p)])];
 }
 
 function build(): TreeChord[] {
   const chords = new Map<string, TreeChord>();
   for (const { from, parent, label, ...rest } of ROWS) {
     const chord: TreeChord = { ...rest, label: label ?? rest.id, ...(parent && { parent: chords.get(parent)! }), shapes: [] };
-    chord.shapes = shapesOf(chord.id).map((s) => ({ ...s, chord, near: [], change: { moved: new Map(), gone: [], notes: 0 } }));
+    chord.shapes = shapesOf(chord.id).map((s) => ({ ...s, chord, change: { moved: new Map(), gone: [], notes: 0 } }));
     chords.set(chord.id, chord);
     for (const s of chord.shapes) grow(s, from, chords);
   }
@@ -249,7 +244,7 @@ function build(): TreeChord[] {
 /** Every chord, in the order they are taught. */
 export const TREE: readonly TreeChord[] = build();
 
-/** Every shape once, in that order: the one new shapes come in. */
+/** Every shape once, in that order. */
 export const TREE_SHAPES: readonly ChordShape[] = [...new Map(TREE.flatMap((c) => c.shapes).map((s) => [s.shape.id, s.shape])).values()];
 
 const CHORD_OF = new Map([...TREE].reverse().flatMap((c) => c.shapes.map((s) => [s.shape.id, c] as const)));
@@ -257,14 +252,32 @@ for (const c of TREE) for (const s of c.shapes) if (s.shape.type === c.id) CHORD
 /** The chord a shape is of, by the name it goes by itself. */
 export const treeChord = (shapeId: string): TreeChord | undefined => CHORD_OF.get(shapeId);
 
-/** What someone new starts with. */
-export const FIRST_SHAPES: readonly string[] = TREE[0].shapes.map((s) => s.shape.id);
-
-/** What is learned until shapes are picked: what was played before the tree was there, or those everyone starts with. */
-export function unpicked(played: ReadonlySet<string>): readonly string[] {
-  const before = TREE_SHAPES.filter((s) => played.has(s.id)).map((s) => s.id);
-  return before.every((id) => FIRST_SHAPES.includes(id)) ? FIRST_SHAPES : before;
+interface Grouping {
+  /** In the order they are listed. */
+  names: readonly string[];
+  /** Which of them a shape is in. */
+  of: (s: TreeShape) => number;
 }
+const INVERSIONS: Grouping = { names: ['Root Position', 'First Inversion', 'Second Inversion'], of: (s) => inversion(s.shape) };
+/** The chords whose shapes are listed in groups. To group another's, add it here. */
+const GROUPS: Record<string, Grouping> = { major: INVERSIONS, minor: INVERSIONS, diminished: INVERSIONS, augmented: INVERSIONS };
+
+/** A chord's shapes as they are listed: in its groups, or all in one without a name. */
+export function shapeGroups({ id, shapes }: TreeChord): { name?: string; shapes: TreeShape[] }[] {
+  const by = GROUPS[id];
+  return by ? by.names.map((name, i) => ({ name, shapes: shapes.filter((s) => by.of(s) === i) })) : [{ shapes }];
+}
+
+/**
+ * Every shape once, in the order the mix brings new ones in: the chords as the
+ * lessons go, two shapes at a time, with more of the earlier ones in between. So every chord is met before every shape of any but the simplest.
+ */
+export const MIX_SHAPES: readonly ChordShape[] = (() => {
+  const all = TREE.flatMap((c, at) =>
+    c.shapes.map(({ shape }, i) => ({ shape, at, turn: i % 2, round: c.lesson / 2 + 2 * Math.floor(i / 2) })),
+  ).sort((a, b) => a.round - b.round || a.turn - b.turn || a.at - b.at);
+  return [...new Set(all.map((s) => s.shape))];
+})();
 
 const degree = (l: string) => l.replace(/\D/g, '');
 const sameDegree = (a: string, b: string) => degree(a) === degree(b) || (degree(a) === '3' && '24'.includes(degree(b))) || (degree(a) === '7' && degree(b) === '6') || (degree(a) === '6' && degree(b) === '7');

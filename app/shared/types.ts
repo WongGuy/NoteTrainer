@@ -108,8 +108,8 @@ export const ROUND_GOALS = ['time', 'notes', 'endless'] as const;
 export const INTERVAL_GOALS = ['learn', ...ROUND_GOALS] as const;
 /** The chart drill's go by times through the chart, not notes. */
 export const CHART_GOALS = ['loops', 'time', 'endless'] as const;
-/** The chords drill's has Review: what is due today, and today's new shapes. */
-export const CHORD_GOALS = ['review', 'time', 'endless'] as const;
+/** The chords drill's. */
+export const CHORD_GOALS = ['time', 'endless'] as const;
 export type RoundGoal = (typeof INTERVAL_GOALS)[number] | (typeof CHART_GOALS)[number] | (typeof CHORD_GOALS)[number];
 
 /** Notes sessions: right notes to play. */
@@ -136,12 +136,12 @@ function savedNoteCount(v: unknown): NoteCount | undefined {
 /** A session with nothing to end it but End session. */
 export const isOpenEnded = (limit: RoundLimit) => limit.goal === 'endless' || limit.goal === 'learn';
 
-/** How a session ends: after minutes, after right notes, after times through a chart, when nothing is due, or never. */
+/** How a session ends: after minutes, after right notes, after times through a chart, or never. */
 export type RoundLimit =
   | { goal: 'time'; length: RoundLength }
   | { goal: 'notes'; length: NoteCount }
   | { goal: 'loops'; length: LoopCount }
-  | { goal: 'endless' } | { goal: 'learn' } | { goal: 'review' };
+  | { goal: 'endless' } | { goal: 'learn' };
 
 /** The saved choices a session's limit is read from. */
 export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'> & {
@@ -151,7 +151,7 @@ export type RoundChoice = Pick<FretboardConfig, 'length' | 'goal' | 'notes'> & {
 
 export function roundLimit(c: RoundChoice): RoundLimit {
   const goal = c.goal ?? (c.length === 'endless' ? 'endless' : 'time');
-  if (goal === 'endless' || goal === 'learn' || goal === 'review') return { goal };
+  if (goal === 'endless' || goal === 'learn') return { goal };
   if (goal === 'loops') return { goal, length: c.loops ?? LOOP_COUNTS[0] };
   if (goal === 'notes') return { goal, length: savedNoteCount(c.notes) ?? NOTE_COUNTS[0] };
   return { goal, length: roundLength(c) };
@@ -220,14 +220,14 @@ export interface IntervalsConfig extends RoundChoice, RootPicks {
 
 /** Chords drill choices. */
 export interface ChordsConfig extends RoundChoice, RootPicks {
-  /** Ids of the shapes to learn. Missing until one is picked: then it is those already played, or the major triads. */
-  learn?: string[];
+  /** Ids of the shapes never to ask. */
+  skip?: string[];
   /** What was learned before the chord tree, still in older saved settings. */
   pack?: ChordPack;
 }
 
 /** More shapes than the app will have, and longer than their ids get. */
-const MAX_LEARN = 600;
+const MAX_SKIP = 600;
 const MAX_SHAPE_ID = 40;
 
 export const DEFAULT_INTERVALS: IntervalsConfig = {
@@ -239,12 +239,21 @@ export const DEFAULT_INTERVALS: IntervalsConfig = {
 };
 
 export const DEFAULT_CHORDS: ChordsConfig = {
-  goal: 'review',
+  goal: 'time',
+  length: 3,
   by: 'fret',
   fretPick: 'random',
   fret: 5,
   roots: [...ROOTS],
 };
+
+/** What ended a chords session before there was a mix. Still in older saved settings. */
+const OLD_CHORD_GOAL: unknown = 'review';
+
+/** Saved chords choices as they are now: one that ended with the review gets the default session. */
+export function currentChords(c: ChordsConfig): ChordsConfig {
+  return c.goal === OLD_CHORD_GOAL ? { ...c, goal: DEFAULT_CHORDS.goal, length: DEFAULT_CHORDS.length } : c;
+}
 
 /** The lowest and highest fret a random root can be on. */
 export function fretRange(c: RootPicks): [number, number] {
@@ -305,9 +314,9 @@ export function isChordsConfig(v: unknown): v is ChordsConfig {
     isRootPicks(c) &&
     (c.pack === undefined || isChordPack(c.pack)) &&
     // A shape the app no longer has is no reason to refuse the rest.
-    (c.learn === undefined || (Array.isArray(c.learn) && c.learn.length <= MAX_LEARN && c.learn.every((id) => typeof id === 'string' && id.length <= MAX_SHAPE_ID))) &&
+    (c.skip === undefined || (Array.isArray(c.skip) && c.skip.length <= MAX_SKIP && c.skip.every((id) => typeof id === 'string' && id.length <= MAX_SHAPE_ID))) &&
     (c.length === undefined || isRoundLength(c.length)) &&
-    (c.goal === undefined || (CHORD_GOALS as readonly unknown[]).includes(c.goal))
+    (c.goal === undefined || c.goal === OLD_CHORD_GOAL || (CHORD_GOALS as readonly unknown[]).includes(c.goal))
   );
 }
 

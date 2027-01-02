@@ -4,6 +4,9 @@
 
 import { LESSONS, TREE, type TreeChord } from '../../../shared/chordTree';
 
+/** The chords as the map shows them: column by column, each from the top. */
+export const MAP_ORDER: readonly TreeChord[] = [...TREE].sort((a, b) => a.lesson - b.lesson || a.row - b.row);
+
 export const CELL_W = 104;
 export const CELL_H = 44;
 const PITCH_X = 132;
@@ -11,7 +14,7 @@ const PITCH_Y = 52;
 /** Room on the left for the one line that goes around its column. */
 const LEFT = 16;
 /** The lessons' names. */
-const TOP = 30;
+const TOP = 42;
 const BEND = 7;
 
 export const MAP_W = LEFT + (LESSONS.length - 1) * PITCH_X + CELL_W + 2;

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The detailed results under a round's stats: speed and accuracy, a column for each thing asked.
   import { ai } from '../../../shared/ai';
+  import { signs } from '../../../shared/theory';
   import type { Stats } from '../lib/breakdown';
 
   type Column = Stats & {
@@ -31,7 +32,7 @@
 <div class="scroll">
   <table class="breakdown">
     <thead>
-      <tr><th scope="row">{title}</th>{#each groups as g}<th scope={g.columns.length > 1 ? 'colgroup' : 'col'} colspan={g.columns.length}>{g.name}</th>{/each}</tr>
+      <tr><th scope="row">{title}</th>{#each groups as g}<th scope={g.columns.length > 1 ? 'colgroup' : 'col'} colspan={g.columns.length}>{signs(g.name)}</th>{/each}</tr>
       {#if partTitle}
         <tr class="parts"><th scope="row">{partTitle}</th>{#each columns as c}<th scope="col">{c.part ?? ''}</th>{/each}</tr>
       {/if}

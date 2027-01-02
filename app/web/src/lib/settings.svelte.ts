@@ -9,6 +9,7 @@ import { fitBox, shapeBox, toSpelling } from '../../../shared/fretboard';
 import { INSTRUMENTS, activeInstrument, playedInstruments, type InstrumentId } from '../../../shared/instruments';
 import {
   DEFAULT_CHORDS,
+  currentChords,
   DEFAULT_INTERVALS,
   DEFAULT_SYNCED,
   boxShape,
@@ -31,7 +32,7 @@ export type InputSelection =
   | { kind: 'browser'; deviceId: string; label: string; channel: number }
   | { kind: 'helper'; device: string; channel: number; bufferSize: number | null };
 
-function load<T>(key: string, fallback: T): T {
+export function load<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(key);
     return v == null ? fallback : (JSON.parse(v) as T);
@@ -39,7 +40,7 @@ function load<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-function save(key: string, value: unknown) {
+export function save(key: string, value: unknown) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
@@ -162,7 +163,7 @@ function withDefaults(saved: Partial<SyncedSettings>): SyncedSettings {
   const custom = s.customBoxes ?? false;
   const fretboard = tidyFretboard(s.fretboard, 'guitar', custom);
   const bass = s.bass && { ...withoutDrill(s.bass), fretboard: tidyFretboard(s.bass.fretboard, 'bass', custom) };
-  return { ...s, fretboard, ...(bass && { bass }) };
+  return { ...s, fretboard, ...(s.chords && { chords: currentChords(s.chords) }), ...(bass && { bass }) };
 }
 
 /** Offer the Custom box shape, or not (a custom box in use becomes 12x1). */

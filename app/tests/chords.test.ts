@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, octaveUp, packShapes, type ChordShape } from '../shared/chordShapes';
+import { AROUND_ROOT, CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, octaveUp, packShapes, type ChordShape } from '../shared/chordShapes';
 import { ChordDeck, ChordQueue, SRS, chordDeck, chordStats, chordTry, type ChordTry } from '../shared/chordSrs';
-import { TREE_SHAPES } from '../shared/chordTree';
+import { MIX_SHAPES, TREE, TREE_SHAPES, treeChord } from '../shared/chordTree';
 import { FRET_COUNT, STANDARD_TUNING, cellKey } from '../shared/fretboard';
 import { ROOT_FRETS } from '../shared/intervals';
 import { ROOTS, interval, mod12, pitchClass } from '../shared/theory';
-import { DEFAULT_CHORDS, isChordsConfig, type AttemptRecord } from '../shared/types';
+import { DEFAULT_CHORDS, currentChords, isChordsConfig, roundLimit, type AttemptRecord, type ChordsConfig } from '../shared/types';
 import { stored } from './db';
 
 function seeded(seed: number) {
@@ -51,6 +51,14 @@ describe('chord shapes', () => {
     const frets = [0, ...s.notes.map((n) => n.at)];
     expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(shapeFrets(s));
     expect(shapeFrets(s)).toBeLessThanOrEqual(SHAPE_FRETS + 1);
+  });
+
+  it('stays near enough its root to fit the neck drawn around it', () => {
+    for (const s of new Set([...all, ...TREE_SHAPES])) {
+      const frets = [0, ...s.notes.map((n) => n.at)];
+      expect(Math.min(...frets), s.id).toBeGreaterThanOrEqual(-AROUND_ROOT[0]);
+      expect(Math.max(...frets), s.id).toBeLessThanOrEqual(AROUND_ROOT[1]);
+    }
   });
 
   it('puts the root where it is told, on the neck and off the open strings', () => {
@@ -113,14 +121,24 @@ describe('chord shapes', () => {
     expect(isChordsConfig(DEFAULT_CHORDS)).toBe(true);
     expect(isChordsConfig({ ...DEFAULT_CHORDS, pack: 'basic' })).toBe(true); // saved before the chord tree
     expect(isChordsConfig({ ...DEFAULT_CHORDS, pack: 'jazz' })).toBe(false);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: [] })).toBe(true);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: TREE_SHAPES.map((s) => s.id) })).toBe(true);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: ['gone 1-2-3'] })).toBe(true);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: [5] })).toBe(false);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: ['x'.repeat(41)] })).toBe(false);
-    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: Array(601).fill('x') })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: [] })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: TREE_SHAPES.map((s) => s.id) })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: ['gone 1-2-3'] })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: [5] })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: ['x'.repeat(41)] })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, skip: Array(601).fill('x') })).toBe(false);
     expect(isChordsConfig({ ...DEFAULT_CHORDS, goal: 'learn' })).toBe(false);
     expect(isChordsConfig({ ...DEFAULT_CHORDS, fret: 0 })).toBe(false);
+  });
+
+  it('takes choices saved while sessions could be a review', () => {
+    const { length: _, ...rest } = DEFAULT_CHORDS;
+    const old = { ...rest, goal: 'review', by: 'note' } as unknown as ChordsConfig;
+    expect(isChordsConfig(old)).toBe(true);
+    expect(currentChords(old)).toEqual({ ...DEFAULT_CHORDS, by: 'note' });
+    expect(roundLimit(currentChords(old))).toEqual({ goal: 'time', length: 3 });
+    const now: ChordsConfig = { ...DEFAULT_CHORDS, goal: 'endless' };
+    expect(currentChords(now)).toBe(now);
   });
 });
 
@@ -206,131 +224,216 @@ describe('chord deck', () => {
     expect(deck.day).toBe(6);
   });
 
-  it('has every shape picked and not yet played for new ones, in order', () => {
+  it('has every shape not yet played for new ones, in order', () => {
     const deck = new ChordDeck(shapes.slice(0, 4), 0);
     expect(deck.open()).toEqual(shapes.slice(0, 4));
     deck.add(play(second.id, noon(0)));
     expect(deck.open()).toEqual([shapes[0], shapes[2], shapes[3]]);
   });
 
-  it('brings in more new shapes a day while reviews hold, and fewer when they do not', () => {
-    const run = (wrong: number) => {
-      const deck = new ChordDeck(packShapes('basic'), 0);
-      for (let day = 0; day < 8; day++) for (const s of shapes.slice(0, 5)) deck.add(play(s.id, noon(day), { wrong }));
-      return deck.newPerDay;
-    };
-    expect(run(0)).toBe(SRS.newMax);
-    expect(run(2)).toBe(SRS.newMin);
+  it('has room for new shapes as those met are known, and less when some are due', () => {
+    const deck = new ChordDeck(shapes, 0);
+    expect(deck.room()).toBe(SRS.room);
+    for (const s of shapes.slice(0, 5)) deck.add(play(s.id, noon(0)));
+    expect(deck.room()).toBe(SRS.room - 5);
+    for (const s of shapes.slice(0, 4)) deck.add(play(s.id, noon(1)));
+    expect(deck.room()).toBe(SRS.room - 1);
+    deck.add(play(shapes[4].id, noon(1), { wrong: 2 }));
+    expect(deck.room()).toBe(SRS.room - 1);
+    deck.to(noon(20));
+    expect(deck.room()).toBe(SRS.room - 5);
+    for (const s of shapes.slice(0, 15)) deck.add(play(s.id, noon(20), { wrong: 2 }));
+    expect(deck.room()).toBe(0);
   });
 
-  it('asks only for the shapes picked, and remembers the others', () => {
+  it('asks nothing that is skipped, and remembers it', () => {
     const tries = [play(first.id, noon(0)), play(second.id, noon(0), { wrong: 2 })];
     const deck = chordDeck(tries, [second], noon(5), 0);
     expect(deck.dueNow().map((c) => c.shape.id)).toEqual([second.id]);
     expect(deck.practised().map((c) => c.shape.id)).toEqual([second.id]);
     expect(deck.open()).toEqual([]);
+    expect(deck.room()).toBe(SRS.room - 1);
     expect(deck.progress(first.id)).toBe('learning');
     const again = chordDeck(tries, [first, second], noon(5), 0);
     expect(again.dueNow().length).toBe(2);
     expect(again.cards).toEqual(deck.cards);
     const none = chordDeck(tries, [], noon(5), 0);
-    expect(new ChordQueue(none, true).next()).toBeNull();
-    expect(new ChordQueue(none, false).next()).toBeNull();
+    expect(new ChordQueue(none).next()).toBeNull();
+    expect(new ChordQueue(none, [[first]]).next()).toBeNull();
+    // With all its shapes skipped a picked chord leaves the turns to the mix, if that was asked for.
+    expect(new ChordQueue(deck, [[first]], true).next()).toBe(second);
+    expect(new ChordQueue(deck, [[first]]).next()).toBeNull();
   });
 });
 
-/** Play a session as the page does, with chords asked ahead. */
-function playSession(deck: ChordDeck, review: boolean, how: (id: string, time: number) => Partial<ChordTry>, day: number, most = 200, ahead = 3) {
-  const queue = new ChordQueue(deck, review);
+interface Session {
+  picks?: readonly (readonly ChordShape[])[];
+  others?: boolean;
+  how?: (id: string, time: number) => Partial<ChordTry>;
+}
+
+/** Play `length` chords as the page does, asked three ahead. */
+function playSession(deck: ChordDeck, day: number, length: number, { picks, others, how = () => ({}) }: Session = {}) {
+  deck.to(noon(day));
+  const queue = new ChordQueue(deck, picks, others);
   const waiting: ChordShape[] = [];
-  const fill = () => {
-    while (waiting.length < ahead) {
+  const played: string[] = [];
+  const fresh: string[] = [];
+  const times = new Map<string, number>();
+  while (played.length < length) {
+    while (waiting.length < 3) {
       const s = queue.next();
       if (!s) break;
       waiting.push(s);
     }
-  };
-  deck.to(noon(day));
-  const start = queue.left();
-  const played: string[] = [];
-  const times = new Map<string, number>();
-  fill();
-  while (waiting.length && played.length < most) {
-    const s = waiting.shift()!;
+    const s = waiting.shift();
+    if (!s) break;
     times.set(s.id, (times.get(s.id) ?? 0) + 1);
+    if (!deck.cards.has(s.id)) fresh.push(s.id);
     deck.add(play(s.id, noon(day) + played.length, how(s.id, times.get(s.id)!)));
     queue.done();
     played.push(s.id);
-    fill();
   }
-  return { played, start, left: queue.left() };
+  return { played, fresh };
 }
+const names = (ids: string[]) => ids.map((id) => treeChord(id)!.id);
+const chord = (id: string) => TREE.find((c) => c.id === id)!.shapes.map((s) => s.shape);
+const noRepeats = (played: string[]) => played.every((id, i) => id !== played[i - 1]);
 
-describe('chord queue', () => {
-  it('a first review is the day\'s new shapes, one of each chord, and then over', () => {
-    const { played, start, left } = playSession(new ChordDeck(packShapes('basic'), 0), true, () => ({}), 0);
-    expect(played).toEqual(shapes.slice(0, SRS.newStart).map((s) => s.id));
-    expect([start, left]).toEqual([SRS.newStart, 0]);
+describe('the mix', () => {
+  const TRIADS = ['major', 'minor', 'diminished', 'augmented'];
+
+  it('has every shape once, its chords in lesson order, all of them before any but the simplest is done', () => {
+    expect(new Set(MIX_SHAPES)).toEqual(new Set(TREE_SHAPES));
+    expect(MIX_SHAPES.length).toBe(TREE_SHAPES.length);
+    const order = names(MIX_SHAPES.map((s) => s.id));
+    expect(order.slice(0, 8)).toEqual([...TRIADS, ...TRIADS]);
+    // No lesson is begun before the ones ahead of it.
+    expect([...new Set(MIX_SHAPES.map((s) => treeChord(s.id)!.lesson))]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const begun = Math.max(...TREE.map((c) => MIX_SHAPES.findIndex((s) => c.shapes.some((x) => x.shape === s))));
+    expect(order.lastIndexOf('mb6')).toBeGreaterThan(begun);
   });
 
-  it('brings a failed shape back twice, with others between', () => {
-    const { played } = playSession(new ChordDeck(packShapes('basic'), 0), false, (id, time) => ({ wrong: id === first.id && time === 1 ? 2 : 0 }), 0, 12);
-    const places = played.flatMap((id, i) => (id === first.id ? [i] : []));
-    expect(places.slice(0, 3)).toEqual([0, SRS.steps[0], SRS.steps[0] + SRS.steps[1]]);
-  });
-
-  it('starts no more than a few at once', () => {
-    const deck = new ChordDeck(packShapes('basic'), 0);
-    const { played, left } = playSession(deck, true, (_, time) => ({ wrong: time === 1 ? 3 : 0 }), 0);
-    expect(deck.cards.size).toBe(SRS.newStart);
-    expect(played.length).toBe(SRS.newStart * 3);
-    expect(left).toBe(0);
-    for (let i = 1; i < played.length; i++) expect(played[i]).not.toBe(played[i - 1]);
-  });
-
-  it('asks what is due before anything new', () => {
-    const deck = new ChordDeck(packShapes('basic'), 0);
-    playSession(deck, true, () => ({}), 0);
-    const { played } = playSession(deck, true, () => ({}), 1);
-    expect(new Set(played.slice(0, 3))).toEqual(new Set(shapes.slice(0, 3).map((s) => s.id)));
-    expect(played.length).toBeGreaterThan(3);
-  });
-
-  it('has nothing left for a second review the same day, while endless goes on, weakest most', () => {
-    const deck = new ChordDeck(packShapes('basic'), 0);
-    playSession(deck, true, (id) => (id === first.id ? { wrong: 1 } : { ms: 1000 }), 0);
-    expect(playSession(deck, true, () => ({}), 0).played).toEqual([]);
-    const { played } = playSession(deck, false, () => ({}), 0, 60);
+  it('starts someone new on the first lessons, and no more than there is room for', () => {
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    const { played, fresh } = playSession(deck, 0, 60);
+    expect(fresh).toEqual(MIX_SHAPES.slice(0, SRS.room).map((s) => s.id));
     expect(played.length).toBe(60);
-    const times = (id: string) => played.filter((p) => p === id).length;
-    expect(times(first.id)).toBeGreaterThan(times(second.id));
-    for (let i = 1; i < played.length; i++) expect(played[i]).not.toBe(played[i - 1]);
+    expect(noRepeats(played)).toBe(true);
+    // The next day's go on from there, once some of the first are known.
+    const next = playSession(deck, 1, 60);
+    expect(next.fresh.length).toBeGreaterThan(3);
+    expect(next.played.slice(0, 2).every((id) => fresh.includes(id))).toBe(true);
+    expect(next.fresh).toEqual(MIX_SHAPES.slice(SRS.room, SRS.room + next.fresh.length).map((s) => s.id));
   });
 
-  it.each(CHORD_PACKS)('%s: a steady player meets every shape in a few weeks, without a pile-up', (pack) => {
+  it('brings a new shape back once, and a failed one twice, with others between', () => {
+    const places = (wrong: number) => {
+      const { played } = playSession(new ChordDeck(MIX_SHAPES, 0), 0, 14, { how: (id, time) => ({ wrong: id === MIX_SHAPES[0].id && time === 1 ? wrong : 0 }) });
+      return played.flatMap((id, i) => (id === MIX_SHAPES[0].id ? [i] : []));
+    };
+    expect(places(0).slice(0, 2)).toEqual([0, SRS.steps[0]]);
+    const [a, b, c] = places(2);
+    expect([a, b]).toEqual([0, SRS.steps[0]]);
+    expect(c - b).toBeGreaterThanOrEqual(SRS.steps[1]);
+  });
+
+  it('asks what is due, with a new one now and then', () => {
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    for (const s of MIX_SHAPES.slice(0, 8)) deck.add(play(s.id, noon(0)));
+    const { played, fresh } = playSession(deck, 1, 6);
+    const due = new Set(MIX_SHAPES.slice(0, 8).map((s) => s.id));
+    expect(played.filter((id) => due.has(id)).length).toBeGreaterThanOrEqual(4);
+    expect(fresh.length).toBeGreaterThan(0);
+  });
+
+  it('brings in nothing new while too much is due', () => {
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    for (const s of MIX_SHAPES.slice(0, 30)) deck.add(play(s.id, noon(0)));
+    expect(playSession(deck, 9, 15).fresh).toEqual([]);
+  });
+
+  it('a steady player meets every chord in a few months, and no day piles up', () => {
     const rng = seeded(7);
-    const deck = new ChordDeck(packShapes(pack), 0);
-    let busiest = 0;
-    let done = 0;
-    for (let day = 0; day < 60; day++) {
-      const { played, left } = playSession(deck, true, () => ({ wrong: rng() < 0.08 ? 2 : rng() < 0.15 ? 1 : 0 }), day);
-      expect(left).toBe(0);
-      busiest = Math.max(busiest, played.length);
-      if (!done && deck.cards.size === deck.shapes.length) done = day + 1;
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    let most = 0;
+    for (let day = 0; day < 90; day++) {
+      playSession(deck, day, 45, { how: () => ({ wrong: rng() < 0.08 ? 2 : rng() < 0.15 ? 1 : 0 }) });
+      most = Math.max(most, deck.dueNow().length);
+      expect(SRS.room - deck.room()).toBeLessThanOrEqual(SRS.room);
     }
-    expect(done).toBeGreaterThan(5);
-    expect(done).toBeLessThan(35);
-    expect(busiest).toBeLessThan(45);
+    expect(new Set(names([...deck.cards.keys()])).size).toBeGreaterThan(44);
+    expect(most).toBeLessThan(45);
   });
 
-  it('never stalls or runs dry, whatever is played', () => {
-    for (let seed = 1; seed <= 30; seed++) {
+  it('someone who forgets a lot gets fewer new ones, not a pile', () => {
+    const met = (miss: number) => {
+      const rng = seeded(3);
+      const deck = new ChordDeck(MIX_SHAPES, 0);
+      for (let day = 0; day < 21; day++) playSession(deck, day, 40, { how: () => ({ wrong: rng() < miss ? 2 : 0 }) });
+      return deck.cards.size;
+    };
+    expect(met(0.4)).toBeLessThan(met(0.05) / 1.5);
+  });
+});
+
+describe('picked chords', () => {
+  const maj13 = chord('maj13');
+  /** Someone with the first 20 shapes known. */
+  const along = () => {
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    for (const day of [0, 1]) for (const s of MIX_SHAPES.slice(0, 20)) deck.add(play(s.id, noon(day)));
+    return deck;
+  };
+
+  it('are all that is asked, in turn when there are several', () => {
+    const one = playSession(along(), 2, 24, { picks: [maj13] });
+    expect(new Set(one.played)).toEqual(new Set(maj13.map((s) => s.id)));
+    expect(noRepeats(one.played)).toBe(true);
+    const two = playSession(along(), 2, 24, { picks: [maj13, chord('7b9')] });
+    expect(names(two.fresh).slice(0, 4)).toEqual(['maj13', '7b9', 'maj13', '7b9']);
+  });
+
+  it('take every other turn with other chords added', () => {
+    const { played } = playSession(along(), 2, 24, { picks: [maj13], others: true });
+    expect(names(played).map((c) => c === 'maj13')).toEqual(played.map((_, i) => i % 2 === 0));
+  });
+
+  it('can be started when the mix has no room, and then leave it none', () => {
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    for (const s of MIX_SHAPES.slice(0, SRS.room)) deck.add(play(s.id, noon(0)));
+    expect(deck.room()).toBe(0);
+    expect(playSession(deck, 0, 20, { picks: [maj13] }).fresh.length).toBe(maj13.length);
+    expect(playSession(deck, 0, 20).fresh).toEqual([]);
+  });
+
+  it('a whole lesson comes a few shapes of each chord at a time, with those due before more', () => {
+    const picks = TREE.filter((c) => c.lesson === 0).map((c) => c.shapes.map((s) => s.shape));
+    const deck = new ChordDeck(MIX_SHAPES, 0);
+    const { played, fresh } = playSession(deck, 0, 100, { picks });
+    expect(names(fresh)).toEqual(Array(3).fill(['major', 'minor', 'diminished', 'augmented']).flat());
+    expect(noRepeats(played)).toBe(true);
+    const next = playSession(deck, 1, 40, { picks });
+    expect(next.played.slice(0, 2).every((id) => fresh.includes(id))).toBe(true);
+    expect(next.fresh.length).toBeGreaterThan(3);
+    expect(next.played.filter((id) => fresh.includes(id)).length).toBeGreaterThanOrEqual(fresh.length);
+  });
+
+  it('are in the mix the next day', () => {
+    const deck = along();
+    playSession(deck, 2, 20, { picks: [maj13] });
+    expect(names(playSession(deck, 3, 20).played)).toContain('maj13');
+  });
+
+  it('never run dry, whatever is picked, skipped and played', () => {
+    for (let seed = 1; seed <= 40; seed++) {
       const rng = seeded(seed);
-      const deck = new ChordDeck(packShapes('shell'), 0);
-      for (let day = 0; day < 12; day++) {
-        const { left } = playSession(deck, true, () => ({ wrong: Math.floor(rng() * 3) }), day, 400);
-        expect(left).toBe(0);
-        expect(playSession(deck, false, () => ({ wrong: Math.floor(rng() * 3) }), day, 20).played.length).toBe(20);
+      const deck = new ChordDeck(MIX_SHAPES.filter(() => rng() < (seed % 2 ? 0.8 : 0.02)), 0);
+      if (!deck.shapes.length) continue;
+      for (let day = 0; day < 6; day++) {
+        const picks = TREE.filter(() => rng() < 0.05).map((c) => c.shapes.map((s) => s.shape));
+        const others = !picks.flat().some((s) => deck.has(s.id)) || rng() < 0.5;
+        expect(playSession(deck, day, 40, { picks, others, how: () => ({ wrong: Math.floor(rng() * 3) }) }).played.length, `seed ${seed}`).toBe(40);
       }
     }
   });

@@ -51,15 +51,22 @@ export function interval(name: string): IntervalDef {
   return i;
 }
 
-/** Pitch class (0 = C) of a spelled note like "Db", "E#", "Fx" or "Bbb". */
+/**
+ * A note, interval or chord name (or several) as shown: "Bbm7b5" -> "B♭m7♭5". Names are
+ * written and saved with # and b. Only for names: in other words a b can be a letter.
+ */
+export const signs = (name: string): string =>
+  name.replace(/#/g, '♯').replace(/([A-G])(bb?)|b(?=b?\d)/g, (_, letter = '', flats = 'b') => letter + '♭'.repeat(flats.length));
+
+/** Pitch class (0 = C) of a spelled note like "Db", "E#", "Fx" or "Bbb", or as shown ("D♭"). */
 export function pitchClass(spelled: string): number {
   const letter = LETTERS.indexOf(spelled[0]);
   if (letter < 0) throw new Error(`bad note ${spelled}`);
   let acc = 0;
   for (const ch of spelled.slice(1)) {
-    if (ch === '#') acc += 1;
+    if (ch === '#' || ch === '♯') acc += 1;
     else if (ch === 'x') acc += 2;
-    else if (ch === 'b') acc -= 1;
+    else if (ch === 'b' || ch === '♭') acc -= 1;
     else throw new Error(`bad note ${spelled}`);
   }
   return mod12(LETTER_PC[letter] + acc);

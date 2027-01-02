@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTERVALS, KEY_PAIRS, ROOTS, SCALES, drillRoot, midiName, pcName, pitchClass, scaleRoots, spellInterval, targetPc } from '../shared/theory';
+import { INTERVALS, KEY_PAIRS, ROOTS, SCALES, drillRoot, midiName, pcName, pitchClass, scaleRoots, signs, spellInterval, targetPc } from '../shared/theory';
 import { median, rangeStart } from '../shared/stats';
 
 describe('theory', () => {
@@ -50,6 +50,17 @@ describe('theory', () => {
     expect(pcName(1)).toBe('C#/Db');
     expect(midiName(40)).toBe('E2');
     expect(midiName(61)).toBe('C#/Db4');
+  });
+
+  it('shows names with ♯ and ♭', () => {
+    const shown = {
+      'C#/Db4': 'C♯/D♭4', Bbb: 'B♭♭', Dbaug: 'D♭aug', Bbm7b5: 'B♭m7♭5', 'Ab7b5b9': 'A♭7♭5♭9', 'F#m7b5/Bb': 'F♯m7♭5/B♭',
+      mb6: 'm♭6', bb7: '♭♭7', '3 → b3, + #11': '3 → ♭3, + ♯11', 'C# Eb F': 'C♯ E♭ F',
+      B: 'B', Bdim: 'Bdim', 'Bm(maj7)': 'Bm(maj7)', Absus: 'A♭sus', 'aug triad': 'aug triad',
+    };
+    for (const [name, is] of Object.entries(shown)) expect(signs(name)).toBe(is);
+    for (const r of ROOTS) for (const i of INTERVALS) expect(pitchClass(signs(spellInterval(r, i.name)))).toBe(targetPc(r, i.name));
+    for (const i of INTERVALS) expect(signs(i.name)).not.toMatch(/[#b]/);
   });
 });
 

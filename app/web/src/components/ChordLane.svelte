@@ -5,6 +5,7 @@
   import { ai } from '../../../shared/ai';
   import { fade } from 'svelte/transition';
   import type { Voicing } from '../../../shared/chordShapes';
+  import { signs } from '../../../shared/theory';
   import { itemName, type QueueItem } from '../lib/drill';
   import ChordBoard from './ChordBoard.svelte';
 
@@ -21,6 +22,7 @@
     /** Strings of the current chord already played, and whether it is being shown. */
     picked: readonly number[];
     shown: boolean;
+    /** Say where on the neck the chords are. One being shown always does. */
     byFret: boolean;
     /** How the last chord was played, if that was the player's choice. */
     lastWay?: Voicing | null;
@@ -52,12 +54,14 @@
   /** Name and board, in the board's proportions. */
   let height = $derived(big * 0.93);
   /** The name's size: large, or as large as fits over the neck for a long one (letters are 0.6em wide). */
-  const nameSize = (item: QueueItem) => big * Math.min(0.17, 0.86 / (0.6 * itemName(item).length + (item.fresh ? 1.8 : 0)));
+  const shownName = (item: QueueItem) => signs(itemName(item));
+  const nameSize = (item: QueueItem) => big * Math.min(0.17, 0.86 / (0.6 * shownName(item).length + (item.fresh ? 1.8 : 0)));
 
   let spoken = $derived.by(() => {
     if (!current) return '';
     const notes = current.ways && !shown ? [] : (current.voicing?.notes ?? []);
-    return [itemName(current), ...notes.map((n) => (shown ? ai(`${n.label} on fret ${n.fret}`) : n.label))].join(', ');
+    const rootString = byFret && !current.ways && current.voicing?.shape.rootPlayed ? current.voicing.shape.rootString : 0;
+    return [shownName(current), ...notes.map(({ string, label, fret }) => (shown || string === rootString ? ai(`${signs(label)} on fret ${fret}`) : signs(label)))].join(', ');
   });
 </script>
 
@@ -76,14 +80,15 @@
         in:fade={{ duration: MS }}
       >
         <div class="name" style:font-size={`${nameSize(item)}px`}>
-          {itemName(item)}
+          {shownName(item)}
           {#if item.fresh}<span class="new">{ai('New')}</span>{/if}
         </div>
         <ChordBoard
           voicing={item.voicing}
-          name={itemName(item)}
+          name={shownName(item)}
           {tuning}
-          {byFret}
+          byFret={byFret || (now && shown)}
+          rootFirst={byFret && !item.ways}
           open={!!item.ways}
           picked={now ? picked : slot < 0 && item.voicing ? item.voicing.notes.map((n) => n.string) : []}
           reveal={now && shown}

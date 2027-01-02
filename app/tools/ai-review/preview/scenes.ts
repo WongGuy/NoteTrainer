@@ -187,7 +187,7 @@ async function chordsDone() {
     outside: 0,
     history: names.map((n, i) => chord(n, i, 5200 + 700 * i)),
     kinds: ['maj7', '7', 'm7', 'm7b5'].map((n, i) => chord(n, i, 1300 + 170 * i)),
-    limit: { goal: 'review' },
+    limit: { goal: 'time', length: 3 },
     early: false,
     activeMs: 60_000,
     config,
@@ -355,13 +355,26 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chords', label: 'Chords', page: 'chords', act: async () => void (await chordsReady()) },
   { id: 'chords-note', label: 'Chords, by note', page: 'chords', synced: chordPicks({ by: 'note' }), act: async () => void (await chordsReady()) },
+  { id: 'chords-new', label: 'Chords, none played', page: 'chords', history: 'none', act: async () => void (await chordsReady()) },
   {
-    id: 'chords-next',
-    label: 'Chords, a chord to learn next',
+    id: 'chords-picked',
+    label: 'Chords, one picked',
     page: 'chords',
     act: async () => {
       await chordsReady();
       await click('[data-chord="diminished"]');
+      await click('article input');
+    },
+  },
+  {
+    id: 'chords-picked-many',
+    label: 'Chords, several picked',
+    page: 'chords',
+    act: async () => {
+      await chordsReady();
+      await click('.lesson');
+      await click('[data-chord="maj13"]');
+      await click('.plays .switch');
     },
   },
   { id: 'chords-session', label: 'Chords, session', page: 'chords', history: 'none', notes: false, act: async () => void (await chordsSession()) },
@@ -376,21 +389,6 @@ export const SCENES: Scene[] = [
       await playForChord(c, 0);
       await playForChord(c, null);
       await playForChord(c, null);
-    },
-  },
-  {
-    id: 'chords-none-due',
-    label: 'Chords, none due',
-    page: 'chords',
-    notes: false,
-    act: async () => {
-      const c = await chordsSession();
-      for (let i = 0; i < 200 && c.chords.phase === 'running'; i++) {
-        const n = c.session.engine.queue[0].voicing!.notes.length;
-        for (let k = 0; k < n; k++) await playForChord(c, k);
-      }
-      c.chords.summary = null;
-      c.chords.phase = 'idle';
     },
   },
   { id: 'chords-results', label: 'Chords, results', page: 'chords', act: chordsDone },

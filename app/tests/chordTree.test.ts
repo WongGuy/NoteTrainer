@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_SHAPES, LESSONS, TREE, TREE_SHAPES, chordChange, shapeChange, treeChord, unpicked } from '../shared/chordTree';
+import { LESSONS, TREE, TREE_SHAPES, chordChange, shapeChange, shapeGroups, treeChord } from '../shared/chordTree';
 import { chordShape } from '../shared/chordShapes';
 import { interval, mod12 } from '../shared/theory';
 import { CELL_H, CELL_W, MAP_H, MAP_W, chordY, lessonX, linePoints } from '../web/src/lib/chordMap';
@@ -20,11 +20,24 @@ describe('chord tree', () => {
   it('starts with triads of three notes', () => {
     const first = TREE.filter((c) => c.lesson === 0);
     expect(first.map((c) => c.id)).toEqual(['major', 'minor', 'diminished', 'augmented']);
+    expect(first.map((c) => c.label)).toEqual(['maj triad', 'm triad', 'dim triad', 'aug triad']);
     for (const c of first) {
       expect(c.shapes.length).toBe(12);
       expect(c.shapes.every((s) => s.notes.length === 3)).toBe(true);
     }
-    expect(FIRST_SHAPES).toEqual(TREE[0].shapes.map((s) => s.shape.id));
+  });
+
+  it('lists the triads by inversion, and every shape in one group', () => {
+    for (const c of TREE) {
+      const groups = shapeGroups(c);
+      expect(groups.flatMap((g) => g.shapes.map((s) => s.shape.id)).sort(), c.id).toEqual(c.shapes.map((s) => s.shape.id).sort());
+      if (c.lesson) expect(groups.map((g) => g.name), c.id).toEqual([undefined]);
+      else {
+        expect(groups.map((g) => [g.name, g.shapes.length])).toEqual([['Root Position', 4], ['First Inversion', 4], ['Second Inversion', 4]]);
+        // The lowest note: the root, the 3rd, the 5th.
+        expect(groups.map((g) => [...new Set(g.shapes.map((s) => s.notes[0].label.replace(/[b#]/, '')))])).toEqual([['1'], ['3'], ['5']]);
+      }
+    }
   });
 
   it('follows the lessons: nothing grows from a chord taught after it', () => {
@@ -34,7 +47,7 @@ describe('chord tree', () => {
       if (c.parent) expect(TREE.indexOf(c.parent), c.id).toBeLessThan(TREE.indexOf(c));
       else expect(c.id).toBe('major');
       for (const s of c.shapes) {
-        for (const p of s.near) expect(TREE.indexOf(p.chord), s.shape.id).toBeLessThanOrEqual(TREE.indexOf(c));
+        if (s.parent) expect(TREE.indexOf(s.parent.chord), s.shape.id).toBeLessThanOrEqual(TREE.indexOf(c));
         for (let p = s.parent, n = 0; p; p = p.parent) expect(n++).toBeLessThan(20);
       }
     }
@@ -56,14 +69,6 @@ describe('chord tree', () => {
       expect(s.change.notes).toBe(1);
     }
     expect(shapes.filter((s) => s.parent && s.change.notes > 2).length).toBeLessThanOrEqual(1);
-  });
-
-  it('goes on with what was played before shapes could be picked', () => {
-    expect(unpicked(new Set())).toEqual(FIRST_SHAPES);
-    // A beginner who has met three keeps the rest.
-    expect(unpicked(new Set(FIRST_SHAPES.slice(0, 3)))).toEqual(FIRST_SHAPES);
-    const old = ['basic 7 x-3-5-3-5-x', 'basic maj7 8-x-9-9-8-x'];
-    expect([...unpicked(new Set([...old, 'gone']))].sort()).toEqual(old);
   });
 
   it('knows the chord of a shape', () => {

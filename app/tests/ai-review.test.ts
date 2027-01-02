@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { chordShape } from '../shared/chordShapes';
+import { CHART_SHAPES, CHORD_PACKS, chordShape, packShapes } from '../shared/chordShapes';
 import { applyAll, applyToCode } from '../tools/ai-review/server/apply';
 import { tagCalls } from '../tools/ai-review/server/plugin';
 import { scan, scanCode } from '../tools/ai-review/server/scan';
@@ -183,6 +183,12 @@ describe('applyAll', () => {
 });
 
 describe('chord shapes', () => {
+  it('are the ones the app marks as not reviewed', () => {
+    const code = readFileSync(new URL('../shared/chordShapes.ts', import.meta.url), 'utf8');
+    const marked = [...CHORD_PACKS.flatMap(packShapes), ...CHART_SHAPES].filter((s) => s.unreviewed);
+    expect(marked.map((s) => s.id).sort()).toEqual(scanShapes(code).map((s) => s.id).sort());
+  });
+
   const SHAPES = `import { aiShape } from './ai';
 import { mod12 } from './theory';
 

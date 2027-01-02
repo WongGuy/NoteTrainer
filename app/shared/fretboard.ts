@@ -276,7 +276,7 @@ export function pitchBlocks(
  * Which notes the drill asks: the naturals only, or every note with black keys
  * named as flats, as sharps, or under both names.
  */
-export const SPELLINGS = ['natural', 'flat', 'sharp', 'all'] as const;
+export const SPELLINGS = ['all', 'natural', 'flat', 'sharp'] as const;
 export type Spelling = (typeof SPELLINGS)[number];
 
 /** What 'all' was saved as before naturals-only was added. */

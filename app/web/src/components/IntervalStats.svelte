@@ -11,6 +11,7 @@
   import { shapeSteps } from '../../../shared/stats';
   import type { Answer } from '../../../shared/answers';
   import type { ColorBy, ShapeStep, StatsRange, TallyBy } from '../../../shared/types';
+  import { signs } from '../../../shared/theory';
   import { account } from '../lib/account.svelte';
   import { loadAnswers } from '../lib/answers';
   import { acc, npm } from '../lib/heat';
@@ -124,7 +125,7 @@
     if (!shownKey) return null;
     const [at, asked] = shownKey.split('/').reverse();
     const shape = ALL_SHAPES.find((s) => shapeKey(s.strings, s.frets) === at);
-    return shape ? { ...shape, name: asked ?? shape.name, now: shown.get(shownKey) } : null;
+    return shape ? { ...shape, name: signs(asked ?? shape.name), now: shown.get(shownKey) } : null;
   });
   const pick = {
     onHover: (key: string | null) => (hovered = key),
@@ -145,7 +146,7 @@
         return [{ t: i, v, lo: v, hi: v, step, tries: step.total - (list[k - 1]?.step.total ?? 0) }];
       });
       const label = name ?? ALL_SHAPES.find((s) => s.strings === strings && s.frets === frets)?.name;
-      return points.length && label ? [{ key, strings, frets, name: label, points, squares: [] }] : [];
+      return points.length && label ? [{ key, strings, frets, name: signs(label), points, squares: [] }] : [];
     }),
   );
 </script>

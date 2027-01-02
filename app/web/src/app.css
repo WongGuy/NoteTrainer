@@ -395,6 +395,15 @@ input.switch:checked::before {
   background: var(--bg-color);
 }
 
+/* Some of what it switches is on. */
+input.switch:indeterminate {
+  background: color-mix(in oklab, var(--main-color) 45%, var(--sub-alt-color));
+}
+input.switch:indeterminate::before {
+  transform: translateX(0.45rem);
+  background: var(--bg-color);
+}
+
 /* A drill picker's title, with its presets beside it. */
 .picker-head {
   display: flex;

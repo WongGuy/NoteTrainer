@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { ai } from '../../../shared/ai';
   import { chordName } from '../../../shared/chordShapes';
+  import { signs } from '../../../shared/theory';
   import ChordBoard from '../../../web/src/components/ChordBoard.svelte';
   import type { ShapeAction } from '../types';
   import { applyShapes, fits, judge, loadShapes, sh, toNextUndecided, tuning, verdicts, type Card, type ShapeFilter } from './shapeState.svelte';
@@ -96,8 +97,8 @@
           {@const verdict = verdicts.get(c.id)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <article class={verdict} data-id={c.id} aria-current={c.id === sh.id ? 'true' : undefined} onclick={() => (sh.id = c.id)}>
-            <div class="name"><b>{chordName(c.voicing)}</b><code>{c.frets}</code></div>
-            <div class="board"><ChordBoard voicing={c.voicing} name={chordName(c.voicing)} {tuning} byFret reveal /></div>
+            <div class="name"><b>{signs(chordName(c.voicing))}</b><code>{c.frets}</code></div>
+            <div class="board"><ChordBoard voicing={c.voicing} name={signs(chordName(c.voicing))} {tuning} byFret reveal /></div>
             <div class="choices">
               {#each ACTIONS as [action, label, key] (action)}
                 <button class={action} aria-pressed={verdict === action} onclick={() => judge(c.id, action)}

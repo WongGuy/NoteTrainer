@@ -11,12 +11,12 @@
    */
   import { onMount, type Snippet } from 'svelte';
   import { scope, SCOPE_CAP, type ScopeMark } from '../lib/audio/scope';
-  import { SHARP_NAMES, mod12 } from '../../../shared/theory';
+  import { SHARP_NAMES, mod12, signs } from '../../../shared/theory';
 
-  /** Compact note name for markers: "G#2". */
+  /** Compact note name for markers: "G♯2". */
   const short = (midi: number) => {
     const m = Math.round(midi);
-    return `${SHARP_NAMES[mod12(m)]}${Math.floor(m / 12) - 1}`;
+    return `${signs(SHARP_NAMES[mod12(m)])}${Math.floor(m / 12) - 1}`;
   };
 
   let {

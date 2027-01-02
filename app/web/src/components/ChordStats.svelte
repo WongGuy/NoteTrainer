@@ -7,6 +7,7 @@
   import { TREE } from '../../../shared/chordTree';
   import { chordStats } from '../../../shared/chordSrs';
   import { INSTRUMENTS } from '../../../shared/instruments';
+  import { signs } from '../../../shared/theory';
   import { account } from '../lib/account.svelte';
   import { chordTries, chords, deckNow, loadHistory } from '../lib/chords.svelte';
   import { acc, npm } from '../lib/heat';
@@ -36,7 +37,7 @@
     const id = pinned ?? hovered;
     const chord = list.find((c) => c.shapes.some((s) => s.shape.id === id));
     const shape = chord?.shapes.find((s) => s.shape.id === id)?.shape;
-    return chord && shape ? { shape, name: shapeName(shape) || chord.label, stats: stats.get(shape.id), card: deck.cards.get(shape.id) } : null;
+    return chord && shape ? { shape, name: signs(shapeName(shape) || chord.label), stats: stats.get(shape.id), card: deck.cards.get(shape.id) } : null;
   });
   const days = (n: number) => (n <= 0 ? ai('Today') : ai(`${n} d`));
 </script>
@@ -45,14 +46,14 @@
   <div class="sheet" class:many={list.length > 8}>
     {#each list as { id, label, shapes } (id)}
       <div class="col">
-        <span class="type">{label}</span>
+        <span class="type">{signs(label)}</span>
         {#each shapes as { shape: s }, i (s.id)}
           {@const state = deck.progress(s.id)}
           <button
             class={state}
             class:shown={shown?.shape === s}
             aria-pressed={pinned === s.id}
-            aria-label={ai(`${label} shape ${i + 1}, ${STATE[state]}`)}
+            aria-label={ai(`${signs(label)} shape ${i + 1}, ${STATE[state]}`)}
             data-shape={s.id}
             onpointerenter={() => (hovered = s.id)}
             onpointerleave={() => (hovered = null)}
