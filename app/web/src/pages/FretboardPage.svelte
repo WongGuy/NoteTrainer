@@ -285,40 +285,6 @@
     color: var(--ink-2);
     cursor: pointer;
   }
-  /* An on/off switch drawn over a checkbox. */
-  .switch {
-    appearance: none;
-    position: relative;
-    flex: none;
-    width: 2rem;
-    height: 1.1rem;
-    margin: 0;
-    padding: 0;
-    border-radius: 999px;
-    background: var(--sub-alt-color);
-    cursor: pointer;
-    transition: background 0.125s;
-  }
-  .switch::before {
-    content: '';
-    position: absolute;
-    top: 0.15rem;
-    left: 0.15rem;
-    width: 0.8rem;
-    height: 0.8rem;
-    border-radius: 50%;
-    background: var(--sub-color);
-    transition:
-      transform 0.125s,
-      background 0.125s;
-  }
-  .switch:checked {
-    background: var(--main-color);
-  }
-  .switch:checked::before {
-    transform: translateX(0.9rem);
-    background: var(--bg-color);
-  }
   .intro {
     max-width: 34rem;
     margin: 0;

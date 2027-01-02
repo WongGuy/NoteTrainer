@@ -354,7 +354,16 @@ export const SCENES: Scene[] = [
   { id: 'intervals-results-one-note', label: 'Intervals, results on one note', page: 'intervals', synced: picks({ by: 'note', notePick: 'one', root: 'C' }), act: intervalsDone },
   { id: 'intervals-results-note', label: 'Intervals, results by note', page: 'intervals', synced: picks({ by: 'note' }), act: intervalsDone },
   { id: 'chords', label: 'Chords', page: 'chords', act: async () => void (await chordsReady()) },
-  { id: 'chords-note', label: 'Chords, by note', page: 'chords', synced: chordPicks({ by: 'note', pack: 'extension' }), act: async () => void (await chordsReady()) },
+  { id: 'chords-note', label: 'Chords, by note', page: 'chords', synced: chordPicks({ by: 'note' }), act: async () => void (await chordsReady()) },
+  {
+    id: 'chords-next',
+    label: 'Chords, a chord to learn next',
+    page: 'chords',
+    act: async () => {
+      await chordsReady();
+      await click('[data-chord="diminished"]');
+    },
+  },
   { id: 'chords-session', label: 'Chords, session', page: 'chords', history: 'none', notes: false, act: async () => void (await chordsSession()) },
   { id: 'chords-session-note', label: 'Chords, session by note', page: 'chords', synced: chordPicks({ by: 'note' }), notes: false, act: async () => void (await chordsSession()) },
   {

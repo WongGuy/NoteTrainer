@@ -6,7 +6,7 @@
 // without losing anything learned.
 
 import { fsrs, type FSRSState, type Grade } from 'ts-fsrs';
-import { chordShape, packShapes, type ChordPack, type ChordShape } from './chordShapes';
+import { chordShape, type ChordShape } from './chordShapes';
 import { STATS_WINDOW, type CellStats } from './fretboard';
 import { median } from './stats';
 import type { Answer } from './answers';
@@ -94,11 +94,11 @@ export interface ChordCard {
   lapsed: boolean;
 }
 
-/** One pack's shapes as they stand. */
+/** The shapes being learned, and how every shape played stands. */
 export class ChordDeck {
+  /** Shapes no longer learned keep theirs: what was known of them is still there when they are picked again. */
   readonly cards = new Map<string, ChordCard>();
-  /** Every shape in the pack, in the order they are learned. */
-  readonly shapes: ChordShape[];
+  private chosen: Set<string>;
   /** The day it stands at, and new shapes met and times each was played on it. */
   day = -Infinity;
   met = 0;
@@ -113,10 +113,16 @@ export class ChordDeck {
   private reviewed = false;
 
   constructor(
-    pack: ChordPack,
+    /** The shapes to learn, in the order new ones come. */
+    readonly shapes: readonly ChordShape[],
     private tzOffsetMin: number,
   ) {
-    this.shapes = packShapes(pack);
+    this.chosen = new Set(shapes.map((s) => s.id));
+  }
+
+  /** The cards of the shapes being learned. */
+  private learned(): ChordCard[] {
+    return [...this.cards.values()].filter((c) => this.chosen.has(c.shape.id));
   }
 
   /** The player's time per note, ms: a strum is only compared with strums. */
@@ -181,28 +187,22 @@ export class ChordDeck {
   /** Shapes to review today, the one likeliest forgotten first. */
   dueNow(): ChordCard[] {
     const recall = (c: ChordCard) => model.forgetting_curve(this.day - c.day, c.memory.stability);
-    return [...this.cards.values()].filter((c) => this.day > c.day && this.day >= c.due).sort((a, b) => recall(a) - recall(b));
+    return this.learned().filter((c) => this.day > c.day && this.day >= c.due).sort((a, b) => recall(a) - recall(b));
   }
 
   /** Shapes failed or fumbled today and not yet back in hand. */
   learningNow(): ChordCard[] {
-    return [...this.cards.values()].filter((c) => c.steps && c.day === this.day);
+    return this.learned().filter((c) => c.steps && c.day === this.day);
   }
 
-  /**
-   * New shapes that could be next, in order: another of a chord's shapes only once
-   * one of every chord has been recalled on a later day, and so on for each after it.
-   */
+  /** Shapes to learn that haven't been played, in order. */
   open(): ChordShape[] {
-    const out: ChordShape[] = [];
-    let waiting = 0;
-    for (const s of this.shapes) {
-      if (s.tier > waiting && waiting) break;
-      const card = this.cards.get(s.id);
-      if (!card) out.push(s);
-      if (!card?.held) waiting = s.tier;
-    }
-    return out;
+    return this.shapes.filter((s) => !this.cards.has(s.id));
+  }
+
+  /** Shapes to practise: met, and still learned. Weakest first. */
+  practised(): ChordCard[] {
+    return this.learned().sort((a, b) => a.memory.stability - b.memory.stability);
   }
 
   /** How many of them today still has room for. */
@@ -217,12 +217,12 @@ export class ChordDeck {
   }
 }
 
-/** The decks of `packs`, as `tries` (oldest first, of any pack) left them. */
-export function chordDecks<P extends ChordPack>(tries: readonly ChordTry[], packs: readonly P[], now: number, tzOffsetMin: number): Record<P, ChordDeck> {
-  const decks = new Map<ChordShape['pack'], ChordDeck>(packs.map((p) => [p, new ChordDeck(p, tzOffsetMin)]));
-  for (const t of tries) decks.get(chordShape(t.shape)!.pack)?.add(t);
-  for (const d of decks.values()) d.to(now);
-  return Object.fromEntries(decks) as Record<P, ChordDeck>;
+/** The deck of `shapes`, as `tries` (oldest first, of any shape) left it. */
+export function chordDeck(tries: readonly ChordTry[], shapes: readonly ChordShape[], now: number, tzOffsetMin: number): ChordDeck {
+  const deck = new ChordDeck(shapes, tzOffsetMin);
+  for (const t of tries) deck.add(t);
+  deck.to(now);
+  return deck;
 }
 
 /**
@@ -300,7 +300,7 @@ export class ChordQueue {
   /** A shape already met: the least stable come up to three times as often as the most. */
   private practice(): ChordShape | null {
     const { deck } = this;
-    const all = [...deck.cards.values()].sort((a, b) => a.memory.stability - b.memory.stability);
+    const all = deck.practised();
     let best: ChordShape | null = null;
     let least = Infinity;
     all.forEach(({ shape, steps }, i) => {

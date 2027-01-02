@@ -14,14 +14,14 @@
   import OverallChart from '../components/OverallChart.svelte';
   import ChordStats from '../components/ChordStats.svelte';
   import IntervalStats from '../components/IntervalStats.svelte';
-  import PackSwitch from '../components/PackSwitch.svelte';
   import BoxTip from '../components/BoxTip.svelte';
   import { latestBoxStats } from '../lib/fretTrend';
   import { Replay } from '../lib/replay.svelte';
-  import { STATS_DRILLS, chordSettings, drillSettings, instrument, local, playable, setStatsDrill, synced } from '../lib/settings.svelte';
+  import { STATS_DRILLS, drillSettings, instrument, local, playable, setStatsDrill, synced } from '../lib/settings.svelte';
   import { setFretboard } from '../lib/fretboard.svelte';
   import { COLOR_LABEL, PAGE_LABEL, SHAPE_LABEL } from '../lib/labels';
   import { INSTRUMENTS, type InstrumentId } from '../../../shared/instruments';
+  import { LESSONS } from '../../../shared/chordTree';
   import { COLOR_BY } from '../../../shared/types';
   import { boxKey, boxSize, cellKey, fretsToShow, inBox, spelledKey, type CellStats, type FretBox } from '../../../shared/fretboard';
   import type { Answer } from '../../../shared/answers';
@@ -38,8 +38,8 @@
 
   /** Which drill's stats show. */
   let view = $derived(playable(local.statsDrill) ? local.statsDrill : 'fretboard');
-  /** The Chords view's pack. */
-  let pack = $state(chordSettings().pack);
+  /** The Chords view's lesson. */
+  let lesson = $state(0);
   let cfg = $derived(drillSettings().fretboard);
   let inst = $derived(instrument());
 
@@ -236,7 +236,11 @@
       {/if}
     </span>
     {#if view === 'chords'}
-      <PackSwitch {pack} onChange={(p) => (pack = p)} />
+      <span class="seg lessons" role="group" aria-label={ai('Lesson')}>
+        {#each LESSONS as name, i}
+          <button class:sel={lesson === i} aria-pressed={lesson === i} onclick={() => (lesson = i)}>{name}</button>
+        {/each}
+      </span>
     {:else}
       <span class="filters">
         <span class="seg" role="group" aria-label="Color the heatmap by">
@@ -319,13 +323,17 @@
       </section>
     {/if}
   {:else if view === 'chords'}
-    <ChordStats {pack} bind:pinned={pinnedChord} />
+    <ChordStats {lesson} bind:pinned={pinnedChord} />
   {:else}
     <IntervalStats {range} {by} colorBy={cfg.colorBy} split={cfg.splitSpellings ?? false} bind:pinned={pinnedShape} />
   {/if}
 </div>
 
 <style>
+  .lessons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
   .guest {
     display: flex;
     align-items: center;

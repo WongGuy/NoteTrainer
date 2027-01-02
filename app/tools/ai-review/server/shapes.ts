@@ -6,7 +6,7 @@ import type { ShapeDecisions, ShapeItem } from '../types';
 export const SHAPES_FILE = 'shared/chordShapes.ts';
 
 /** The lists in the source whose shapes don't say which pack they are in. */
-const LISTS: Record<string, string> = { TRIADS: 'triad', INVERSIONS: 'inversion' };
+const LISTS: Record<string, string> = { TRIADS: 'triad', INVERSIONS: 'inversion', EXTRAS: 'chart' };
 
 const LIST = /^const (\w+):/;
 const PACK = /^ {2}(\w+): \[\s*$/;

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { CHORD_PACKS, chordShape, packShapes, voicing } from '../../shared/chordShapes';
+import { chordShape, voicing } from '../../shared/chordShapes';
+import { LESSONS, TREE, TREE_SHAPES } from '../../shared/chordTree';
 import { FRET_COUNT, STANDARD_TUNING } from '../../shared/fretboard';
 import { guitar, register, ringing, savedAnswers, useHelper } from './fixtures';
 
@@ -27,14 +28,20 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
   await expect(page.locator('nav a')).toHaveText(['Fretboard', 'Intervals', 'Chords', 'Chart']);
   await page.locator('nav').getByRole('link', { name: 'Chords' }).click();
   await expect(page.locator('.review')).toHaveText('3 new');
-  await expect(page.locator('.pips i')).toHaveCount(packShapes('basic').length);
+  // Everyone starts with the major triads, and can look at any chord before starting.
+  await expect(page.locator('[data-chord]')).toHaveCount(TREE.length);
+  await expect(page.locator('article.on')).toHaveCount(12);
+  await page.locator('[data-chord="maj7"]').click();
+  await expect(page.locator('article[data-shape]')).toHaveCount(TREE.find((c) => c.id === 'maj7')!.shapes.length);
+  await expect(page.locator('article.on')).toHaveCount(0);
+  await page.locator('[data-chord="major"]').click();
 
   const g = await guitar();
   const r = await ringing();
   try {
     await page.getByRole('button', { name: /^Start(?! Audio)/ }).click();
     const first = await chord(page);
-    expect(first.id).toBe(packShapes('basic')[0].id);
+    expect(first.id).toBe(TREE_SHAPES[0].id);
     await expect(page.locator('.chord')).toHaveCount(3);
     await expect(page.locator('.chord .new')).toHaveCount(3);
     // No fret shows until it is played, the root's neither: only where the diagram starts.
@@ -75,7 +82,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
         }
       notes += c.notes.length;
     }
-    const [, ...others] = packShapes('basic').slice(0, 3).map((x) => x.id);
+    const [, ...others] = TREE_SHAPES.slice(0, 3).map((x) => x.id);
     expect(asked.slice(0, 4)).toEqual([first.id, ...others, first.id]);
     expect(asked[5]).toBe(first.id);
 
@@ -84,7 +91,7 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     await expect(page.locator('.results .sub').first()).toHaveText('review');
     await expect(page.locator('.review')).toHaveText('None due');
     await expect(page.getByRole('button', { name: /^Start(?! Audio)/ })).toBeDisabled();
-    await expect(page.locator('.pips i.learning')).toHaveCount(3);
+    await expect(page.locator('article.on')).toHaveCount(12);
 
     await expect.poll(async () => (await savedAnswers(page, 'chord-shapes')).length, { timeout: 15_000 }).toBe(6);
     const answers = await savedAnswers(page, 'chord-shapes');
@@ -93,16 +100,24 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
     expect(answers.map((x) => x.wrong.length)).toEqual([2, 0, 0, 0, 0, 0]);
     expect(answers.map((x) => x.strummed)).toEqual([false, false, true, false, false, false]);
 
-    // Another pack starts too, and then this one again, each with its own chords.
-    const pack = page.getByRole('group', { name: 'Chord pack' });
-    await pack.getByRole('button', { name: 'Shell' }).click();
-    await page.getByRole('button', { name: /^Start(?! Audio)/ }).click();
-    const shell = await chord(page);
-    expect(shell.id).toBe(packShapes('shell')[0].id);
-    for (const [i, n] of shell.notes.entries()) await r.pluck(n, (t) => right(page, i + 1, t));
-    await page.keyboard.press('Space');
-    await page.getByRole('button', { name: 'End session' }).click();
-    await pack.getByRole('button', { name: 'Basic' }).click();
+    // Other shapes can be picked instead, one by one or a string at a time.
+    await page.getByRole('button', { name: 'Remove 12' }).click();
+    await expect(page.locator('.review')).toHaveText('None due');
+    await page.locator('[data-chord="m7"]').click();
+    const m7 = TREE.find((c) => c.id === 'm7')!.shapes;
+    await page.locator(`article[data-shape="${m7[0].shape.id}"] input`).check();
+    await expect(page.locator('article.on')).toHaveCount(1);
+    await page.getByRole('group', { name: 'Bass string' }).getByRole('button', { name: 'D' }).click();
+    await page.getByRole('button', { name: /^Add / }).click();
+    await page.getByRole('group', { name: 'Bass string' }).getByRole('button', { name: 'All' }).click();
+    await expect(page.locator('article.on')).toHaveCount(1 + m7.filter((s) => s.notes[0].string === 4).length);
+    await page.getByRole('button', { name: /^Add / }).click();
+    await page.getByRole('button', { name: /^Remove / }).click();
+    await expect(page.locator('article.on')).toHaveCount(0);
+    // The first three again, which are still remembered.
+    await page.locator('[data-chord="major"]').click();
+    for (const s of TREE_SHAPES.slice(0, 3)) await page.locator(`article[data-shape="${s.id}"] input`).check();
+    await expect(page.locator('.review')).toHaveText('None due');
 
     // Endless goes on with them, by note: nothing says which fret.
     await page.getByRole('button', { name: 'Endless' }).click();
@@ -133,15 +148,16 @@ test('chords with the ASIO helper (fake device): a review, what shows when, resu
 
     // Still there after a reload, and drawn in full on the stats page.
     await page.reload();
-    await expect(page.locator('.pips i.learning')).toHaveCount(3);
+    await expect(page.locator('article.on')).toHaveCount(3);
     await page.goto('/#/account');
     await expect(page.getByRole('group', { name: 'Stats for' }).getByRole('button', { name: 'Chords' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('button[data-shape].learning')).toHaveCount(3);
-    for (const [i, p] of CHORD_PACKS.entries()) {
-      await page.getByRole('group', { name: 'Chord pack' }).getByRole('button').nth(i).click();
-      await expect(page.locator('button[data-shape]')).toHaveCount(packShapes(p).length);
+    const lessons = page.getByRole('group', { name: 'Lesson' });
+    for (const i of LESSONS.keys()) {
+      await lessons.getByRole('button').nth(i).click();
+      await expect(page.locator('button[data-shape]')).toHaveCount(TREE.filter((c) => c.lesson === i).flatMap((c) => c.shapes).length);
     }
-    await page.getByRole('button', { name: 'Basic' }).click();
+    await lessons.getByRole('button', { name: 'Triads' }).click();
     await page.locator(`button[data-shape="${first.id}"]`).click();
     await expect(page.locator('.tile').filter({ hasText: 'tries' }).locator('.v')).toHaveText(`${3 + byNotes.filter((id) => id === first.id).length}`);
 

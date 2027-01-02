@@ -2,6 +2,7 @@
 
 import type { Chart } from '../../../shared/chart';
 import { drawVoicing } from '../../../shared/chordShapes';
+import { TREE } from '../../../shared/chordTree';
 import { ChordDeck, ChordQueue, chordTry } from '../../../shared/chordSrs';
 import { STANDARD_TUNING, boxCells, spelledKey, summarizeRound, spellings, type FretBox, type RoundEvent } from '../../../shared/fretboard';
 import { DRILL_INTERVALS, ROOT_FRETS, askable, drawPrompt, type RootChoice } from '../../../shared/intervals';
@@ -92,11 +93,11 @@ export function history(days = 8): AttemptRecord[] {
   return [...out, ...chords(days)];
 }
 
-/** A review of the basic chords on each day but today, so there are some due. */
+/** A review of the first chords on each day but today, so there are some due. */
 function chords(days: number): AttemptRecord[] {
   const r = random(11);
   const out: AttemptRecord[] = [];
-  const deck = new ChordDeck('basic', new Date().getTimezoneOffset());
+  const deck = new ChordDeck(TREE.filter((c) => ['major', 'minor', 'maj'].includes(c.id)).flatMap((c) => c.shapes.map((s) => s.shape)), new Date().getTimezoneOffset());
   for (let d = days - 1; d > 0; d--) {
     let at = Date.now() - d * DAY;
     deck.to(at);

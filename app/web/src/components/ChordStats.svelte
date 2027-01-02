@@ -1,19 +1,20 @@
 <script lang="ts">
-  // The Stats page's Chords view: every shape in a pack, a column per chord, in the
-  // order they are learned. Known ones are bright, those being learned outlined. The
+  // The Stats page's Chords view: every shape of a lesson, a column per chord, in the
+  // order they are taught. Known ones are bright, those being learned outlined. The
   // shape hovered or selected shows in full below, with its stats.
   import { ai } from '../../../shared/ai';
-  import { PACK_CHORDS, chordShape, loneShape, shapeName, type ChordPack } from '../../../shared/chordShapes';
+  import { loneShape, shapeName } from '../../../shared/chordShapes';
+  import { TREE } from '../../../shared/chordTree';
   import { chordStats } from '../../../shared/chordSrs';
   import { INSTRUMENTS } from '../../../shared/instruments';
   import { account } from '../lib/account.svelte';
-  import { chordTries, chords, loadHistory, packDeck } from '../lib/chords.svelte';
+  import { chordTries, chords, deckNow, loadHistory } from '../lib/chords.svelte';
   import { acc, npm } from '../lib/heat';
   import { PAGE_LABEL } from '../lib/labels';
   import ChordBoard from './ChordBoard.svelte';
   import ChordGlyph from './ChordGlyph.svelte';
 
-  let { pack, pinned = $bindable(null) }: { pack: ChordPack; /** The shape selected. The page lets it go on a click elsewhere. */ pinned?: string | null } = $props();
+  let { lesson, pinned = $bindable(null) }: { lesson: number; /** The shape selected. The page lets it go on a click elsewhere. */ pinned?: string | null } = $props();
 
   const { tuning } = INSTRUMENTS.guitar;
   const STATE = { known: ai('known'), learning: ai('being learned'), new: ai('not started') };
@@ -23,33 +24,35 @@
     if (!account.checking && !account.offline) void loadHistory();
   });
   $effect(() => {
-    void pack;
+    void lesson;
     pinned = null;
   });
 
-  let deck = $derived(packDeck(pack));
+  let deck = $derived(deckNow());
+  let list = $derived(TREE.filter((c) => c.lesson === lesson));
   let stats = $derived(chordStats(chordTries()));
   let hovered = $state<string | null>(null);
   let shown = $derived.by(() => {
     const id = pinned ?? hovered;
-    const shape = id ? chordShape(id) : undefined;
-    return shape?.pack === pack ? { shape, stats: stats.get(shape.id), card: deck.cards.get(shape.id) } : null;
+    const chord = list.find((c) => c.shapes.some((s) => s.shape.id === id));
+    const shape = chord?.shapes.find((s) => s.shape.id === id)?.shape;
+    return chord && shape ? { shape, name: shapeName(shape) || chord.label, stats: stats.get(shape.id), card: deck.cards.get(shape.id) } : null;
   });
   const days = (n: number) => (n <= 0 ? ai('Today') : ai(`${n} d`));
 </script>
 
 <section class="panel" aria-label={PAGE_LABEL.chords}>
-  <div class="sheet" class:many={PACK_CHORDS[pack].length > 8}>
-    {#each PACK_CHORDS[pack] as { type, shapes }}
+  <div class="sheet" class:many={list.length > 8}>
+    {#each list as { id, label, shapes } (id)}
       <div class="col">
-        <span class="type">{type}</span>
-        {#each shapes as s (s.id)}
+        <span class="type">{label}</span>
+        {#each shapes as { shape: s }, i (s.id)}
           {@const state = deck.progress(s.id)}
           <button
             class={state}
             class:shown={shown?.shape === s}
             aria-pressed={pinned === s.id}
-            aria-label={ai(`${shapeName(s)} shape ${s.tier}, ${STATE[state]}`)}
+            aria-label={ai(`${label} shape ${i + 1}, ${STATE[state]}`)}
             data-shape={s.id}
             onpointerenter={() => (hovered = s.id)}
             onpointerleave={() => (hovered = null)}
@@ -64,9 +67,9 @@
   <!-- With no shape to show, its place is kept, so nothing moves when there is one. -->
   <div class="detail">
     {#if shown}
-      <div class="board"><ChordBoard voicing={loneShape(shown.shape, tuning)} name={shapeName(shown.shape)} {tuning} reveal /></div>
+      <div class="board"><ChordBoard voicing={loneShape(shown.shape, tuning)} name={shown.name} {tuning} reveal /></div>
       <div class="about">
-        <span class="name">{shapeName(shown.shape)}</span>
+        <span class="name">{shown.name}</span>
         <div class="tiles num">
           <div class="tile"><span class="v">{shown.stats ? npm(shown.stats.meanMs) : '–'}</span><span class="k">{ai('notes/min')}</span></div>
           <div class="tile"><span class="v">{shown.stats ? acc(shown.stats.errorRate) : '–'}</span><span class="k">{ai('accuracy')}</span></div>
@@ -82,7 +85,7 @@
 <style>
   .sheet {
     display: flex;
-    justify-content: center;
+    justify-content: safe center;
     gap: 0.25rem 1.5rem;
     padding: 0.8rem;
     background: var(--sub-alt-color);

@@ -125,10 +125,17 @@ The next two chords wait beside it.
   the detector can't tell, it goes by. Its speed is only compared with other strums.
 - After 2 mistakes, or 10 seconds without a right note, the shape shows, and the chord
   counts as missed. New ones start hidden too.
+- The shapes to learn are picked on a tree (`shared/chordTree.ts`, drawn by
+  `web/src/components/ChordTree.svelte`): 48 chords, in the lesson order of Jody Fisher's
+  Complete Jazz Guitar Method, each grown from a simpler one, and every shape from the
+  nearest one before it. Nothing is locked. "Next" marks the chords after one with 3 shapes
+  known; shapes more than a small step from a known one are faint.
+- Until a shape is picked, the ones already played are learned, or for someone new the
+  major triads. A shape no longer picked isn't asked, but its history stays.
 - The shapes are in `shared/chordShapes.ts`, from the Jazz Guitar Chord Dictionary
   (jazzguitar.be): Basic (25), Shell (24), Extension (67) and Altered (33). Shell m7b5 is left
-  out, being m7. A few fingerings that would cross were corrected. The book's inversions,
-  and triads that are not from it, count on the Chart page only.
+  out, being m7. A few fingerings that would cross were corrected. Triads and a few more
+  chords are not from it. The book's inversions count on the Chart page only.
 - Root by fret prints the lowest fret of the diagram, and the root's once that is played;
   by note prints neither.
 - By note, the whole shape counts 12 frets up too, where the neck has room. The two don't mix:
@@ -138,15 +145,14 @@ The next two chords wait beside it.
   at most 30 days. One card per shape, whatever the root. Its grade: Again when the shape was shown, Hard
   with a mistake or over twice the usual time per note, Easy when clean and under 0.6 of
   it, else Good. The usual time is the player's own, over the last 30 clean tries.
-- New shapes come in order: one of each chord, and another of each only once all of
-  those were recalled on a later day. 3 a day to start, then 1 to 6: one more after a day
+- New shapes come in the tree's order. 3 a day to start, then 1 to 6: one more after a day
   when the last 20 reviews are 90% remembered, one fewer under 80%. No more than 3 are
   being learned at once.
 - **Review** asks what is due and today's new ones, then ends. **Time** and **Endless**
   go on with practice.
 - Only answers are saved (`chord-shapes`). The schedule is replayed from them, so it can
   change without losing anything. A day starts at 4:00.
-- Stats → every shape of a pack, faint until it is met, outlined while it is being learned.
+- Stats → every shape of a lesson, faint until it is met, outlined while it is being learned.
 
 **Chart**. The chord tones of a song's changes, or whole chords
 (`web/src/pages/ChartPage.svelte`), chord by chord at the player's own speed. The sheet is to this page what the neck is to

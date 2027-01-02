@@ -26,7 +26,7 @@ describe('shapes for charts only', () => {
   });
 
   it('are none twice, nor in a pack', () => {
-    const line = (s: (typeof CHART_SHAPES)[number]) => `${s.type} ${s.notes.map((n) => `${n.string}:${n.at}`).join(' ')}`;
+    const line = (s: (typeof CHART_SHAPES)[number]) => `${s.type} ${s.rootString} ${s.notes.map((n) => `${n.string}:${n.at}:${n.label}`).join(' ')}`;
     const all = [...CHART_SHAPES, ...CHORD_PACKS.flatMap(packShapes).filter((s) => s.pack === 'basic')].map(line);
     expect(new Set(all).size).toBe(all.length);
   });

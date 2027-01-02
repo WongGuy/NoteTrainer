@@ -4,21 +4,20 @@
   import { askChord, askWays, drillsHear, setRinging } from '../lib/audio/engine.svelte';
   import { account } from '../lib/account.svelte';
   import { chordSettings } from '../lib/settings.svelte';
-  import { canStart, chords, dueToday, endSession, loadHistory, packDeck, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
+  import { canStart, chords, dueToday, endSession, loadHistory, session, setChords, startOrResume, type ChordsResult } from '../lib/chords.svelte';
   import { rootDetail } from '../lib/noteChoices';
-  import { PACK_LABEL } from '../lib/labels';
   import ChordLane from '../components/ChordLane.svelte';
+  import ChordTree from '../components/ChordTree.svelte';
   import DrillStage from '../components/DrillStage.svelte';
   import GuestNote from '../components/GuestNote.svelte';
   import IntervalBreakdown from '../components/IntervalBreakdown.svelte';
-  import PackPicker from '../components/PackPicker.svelte';
   import RootBySwitch from '../components/RootBySwitch.svelte';
   import RootPicker from '../components/RootPicker.svelte';
   import RoundPicker from '../components/RoundPicker.svelte';
   import RoundResults from '../components/RoundResults.svelte';
   import RoundTimer from '../components/RoundTimer.svelte';
   import { INSTRUMENTS } from '../../../shared/instruments';
-  import { PACK_CHORDS } from '../../../shared/chordShapes';
+  import { TREE } from '../../../shared/chordTree';
   import { CHORD_GOALS, roundLimit } from '../../../shared/types';
 
   const view = session.view;
@@ -28,13 +27,13 @@
   /** What a review would hold. */
   let review = $derived.by(() => {
     if (inRound || !chords.loaded) return '';
-    const { due, fresh } = dueToday(cfg.pack);
+    const { due, fresh } = dueToday();
     const parts = [...(due ? [ai(`${due} due`)] : []), ...(fresh ? [ai(`${fresh} new`)] : [])];
     return parts.join(' · ') || ai('None due');
   });
 
   /** What the session was played with. */
-  const details = ({ config: c }: ChordsResult) => [rootDetail(c), ai(`${PACK_LABEL[c.pack].toLowerCase()} chords`)];
+  const details = ({ config: c }: ChordsResult) => [rootDetail(c)];
 
   onMount(() => {
     session.attach();
@@ -88,16 +87,14 @@
           >
             <IntervalBreakdown
               history={chords.summary.kinds}
-              names={PACK_CHORDS[chords.summary.config.pack].map((c) => c.type)}
+              names={TREE.map((c) => c.label)}
               title={ai('chord')}
             />
           </RoundResults>
         {/key}
       {/if}
       {#if !inRound}
-        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)} {review}>
-          <RootBySwitch value={cfg.by} onChange={(by) => setChords({ by })} />
-        </RoundPicker>
+        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)} {review} />
       {/if}
     {/snippet}
     {#snippet prompt()}
@@ -120,10 +117,11 @@
   {/if}
 
   {#if !inRound}
-    <div class="pickers">
+    <div class="root">
+      <RootBySwitch value={cfg.by} onChange={(by) => setChords({ by })} />
       <RootPicker value={cfg} onChange={setChords} />
-      <PackPicker pack={cfg.pack} deck={chords.loaded ? packDeck(cfg.pack) : undefined} onChange={(pack) => setChords({ pack })} />
     </div>
+    <ChordTree />
   {/if}
 
   {#if !account.user && !account.checking}<GuestNote />{/if}
@@ -135,12 +133,15 @@
     flex-direction: column;
     gap: 2rem;
   }
-  .pickers {
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
+  .root {
+    display: grid;
+    justify-items: center;
+    gap: 1rem;
     width: 100%;
     max-width: 50rem;
     margin: 0 auto;
+  }
+  .root > :global(section) {
+    width: 100%;
   }
 </style>

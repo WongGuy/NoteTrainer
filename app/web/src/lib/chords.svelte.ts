@@ -15,8 +15,9 @@ import { chordSettings, updateSynced } from './settings.svelte';
 import { OCTAVE_LABEL } from './labels';
 import { queueAttempt, queueSegment } from './sync';
 import { INSTRUMENTS } from '../../../shared/instruments';
-import { CHORD_PACKS, chordName, chordShape, drawVoicing, octaveUp, type ChordPack, type Voicing } from '../../../shared/chordShapes';
-import { ChordDeck, ChordQueue, SRS, chordDecks, chordTry, srsDay, type ChordTry } from '../../../shared/chordSrs';
+import { chordName, chordShape, drawVoicing, octaveUp, type ChordShape, type Voicing } from '../../../shared/chordShapes';
+import { TREE_SHAPES, treeChord, unpicked } from '../../../shared/chordTree';
+import { ChordDeck, ChordQueue, SRS, chordDeck, chordTry, srsDay, type ChordTry } from '../../../shared/chordSrs';
 import { summarizeRound, type HistoryNote, type RoundEvent, type RoundSummary } from '../../../shared/fretboard';
 import { ROOTS, mod12 } from '../../../shared/theory';
 import { askedRoots, isOpenEnded, rootChoice, roundLimit, type ChordsConfig, type DrillConfig, type RoundLimit } from '../../../shared/types';
@@ -66,13 +67,30 @@ setInterval(() => {
   if (srsDay(at, tz) !== srsDay(now, tz)) now = at;
 }, 30_000);
 
-let decks = $derived(chordDecks(tries, CHORD_PACKS, now, tz));
-/** Each pack as it stands today. Out of a session only: this replays everything played. */
-export const packDeck = (pack: ChordPack): ChordDeck => decks[pack];
+/** Ids of the shapes being learned: those picked, or until any are, those played before, or what everyone starts with. */
+let learning = $derived<ReadonlySet<string>>(new Set(chordSettings().learn ?? unpicked(new Set(tries.map((t) => t.shape)))));
+export const isLearned = (id: string): boolean => learning.has(id);
+
+/** Start or stop learning shapes. */
+export function learn(ids: readonly string[], on: boolean) {
+  // Until the history is in, what is being learned isn't known.
+  if (!chords.loaded) return;
+  const next = new Set(learning);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  setChords({ learn: TREE_SHAPES.filter((s) => next.has(s.id)).map((s) => s.id) });
+}
+
+const toLearn = (): ChordShape[] => TREE_SHAPES.filter((s) => learning.has(s.id));
+let today = $derived(chordDeck(tries, toLearn(), now, tz));
+/** The shapes as they stand today. Out of a session only: this replays everything played. */
+export const deckNow = (): ChordDeck => today;
 
 /** The choices as they were when the session started, and its deck and queue. */
 let config: ChordsConfig = chordSettings();
-let deck = new ChordDeck(config.pack, tz);
+let deck = new ChordDeck([], tz);
 let queue: ChordQueue | null = null;
 let last: Voicing | null = null;
 let events: RoundEvent[] = [];
@@ -104,7 +122,7 @@ export const session = new DrillSession(
       drawItem,
       queueLen: AHEAD,
       help: { wrong: SRS.failWrong, ms: SRS.showMs },
-      segmentInfo: () => ({ by: config.by, pack: config.pack }),
+      segmentInfo: () => ({ by: config.by }),
       onAttempt: (a) => {
         queueAttempt(a);
         const t = chordTry(a);
@@ -147,7 +165,7 @@ export const session = new DrillSession(
       const shape = chordShape(a.shape!)!;
       const entry = { done: true, interrupted: a.interrupted, misses: misses.map((midi) => ({ midi, outside: false })) };
       history.push({ ...entry, name: playing, ms: a.responseMs });
-      kinds.push({ ...entry, name: shape.type, ms: a.responseMs / shape.notes.length });
+      kinds.push({ ...entry, name: treeChord(shape.id)?.label ?? shape.type, ms: a.responseMs / shape.notes.length });
       misses = [];
       chords.done++;
       nextUp();
@@ -170,8 +188,8 @@ function nextUp() {
 export const chordTries = (): readonly ChordTry[] => tries;
 
 /** Shapes a review would ask now: due (those being learned included), and new. */
-export function dueToday(pack: ChordPack): { due: number; fresh: number } {
-  const d = packDeck(pack);
+export function dueToday(): { due: number; fresh: number } {
+  const d = deckNow();
   const left = new ChordQueue(d, true).left();
   const fresh = d.newLeft();
   return { due: left - fresh, fresh };
@@ -179,10 +197,9 @@ export function dueToday(pack: ChordPack): { due: number; fresh: number } {
 
 /** A session can start: the history is known, and a review has something to ask. */
 export const canStart = (): boolean => {
-  const c = chordSettings();
-  if (!chords.loaded) return false;
-  const { due, fresh } = dueToday(c.pack);
-  return roundLimit(c).goal !== 'review' || due + fresh > 0;
+  if (!chords.loaded || !learning.size) return false;
+  const { due, fresh } = dueToday();
+  return roundLimit(chordSettings()).goal !== 'review' || due + fresh > 0;
 };
 
 /** Start a session, or resume one cut short by lost audio. */
@@ -195,7 +212,7 @@ export function startOrResume() {
   if (!canStart()) return;
   config = $state.snapshot(chordSettings()) as ChordsConfig;
   chords.limit = roundLimit(config);
-  deck = chordDecks(tries, [config.pack], now, tz)[config.pack];
+  deck = chordDeck(tries, toLearn(), now, tz);
   queue = new ChordQueue(deck, chords.limit.goal === 'review');
   last = null;
   events = [];

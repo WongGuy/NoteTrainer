@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHORD_PACKS, PACK_CHORDS, SHAPE_FRETS, shapeFrets, chordName, chordShape, drawVoicing, octaveUp, packShapes, type ChordShape } from '../shared/chordShapes';
-import { ChordDeck, ChordQueue, SRS, chordDecks, chordStats, chordTry, type ChordTry } from '../shared/chordSrs';
+import { ChordDeck, ChordQueue, SRS, chordDeck, chordStats, chordTry, type ChordTry } from '../shared/chordSrs';
+import { TREE_SHAPES } from '../shared/chordTree';
 import { FRET_COUNT, STANDARD_TUNING, cellKey } from '../shared/fretboard';
 import { ROOT_FRETS } from '../shared/intervals';
 import { ROOTS, interval, mod12, pitchClass } from '../shared/theory';
@@ -110,7 +111,14 @@ describe('chord shapes', () => {
 
   it('checks saved choices', () => {
     expect(isChordsConfig(DEFAULT_CHORDS)).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, pack: 'basic' })).toBe(true); // saved before the chord tree
     expect(isChordsConfig({ ...DEFAULT_CHORDS, pack: 'jazz' })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: [] })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: TREE_SHAPES.map((s) => s.id) })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: ['gone 1-2-3'] })).toBe(true);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: [5] })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: ['x'.repeat(41)] })).toBe(false);
+    expect(isChordsConfig({ ...DEFAULT_CHORDS, learn: Array(601).fill('x') })).toBe(false);
     expect(isChordsConfig({ ...DEFAULT_CHORDS, goal: 'learn' })).toBe(false);
     expect(isChordsConfig({ ...DEFAULT_CHORDS, fret: 0 })).toBe(false);
   });
@@ -126,7 +134,7 @@ const [first, second] = shapes;
 
 describe('chord deck', () => {
   it('grades a try by its mistakes, then its speed', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     const g = (how: Partial<ChordTry>) => deck.grade(play(first.id, 0, how));
     const slow = { ms: n(first.id) * SRS.startPace * 2.1 };
     expect([g({ shown: true }), g({ wrong: 2 }), g({ wrong: 1 }), g(slow), g({}), g({ ms: 1000 })]).toEqual([1, 1, 2, 2, 3, 4]);
@@ -134,7 +142,7 @@ describe('chord deck', () => {
   });
 
   it('compares a strum only with strums', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     const quick = { ms: n(first.id) * 400 };
     for (let i = 0; i < 30; i++) deck.add(play(first.id, noon(0) + i, { ...quick, strummed: true }));
     const g = (how: Partial<ChordTry>) => deck.grade(play(first.id, noon(0), how));
@@ -145,7 +153,7 @@ describe('chord deck', () => {
   });
 
   it('spaces a shape out as it holds, up to a month', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     let day = 0;
     const gaps: number[] = [];
     for (let i = 0; i < 7; i++) {
@@ -159,7 +167,7 @@ describe('chord deck', () => {
 
   it('waits longer after a new shape goes well than after a struggle', () => {
     const memory = (how: Partial<ChordTry>) => {
-      const deck = new ChordDeck('basic', 0);
+      const deck = new ChordDeck(packShapes('basic'), 0);
       deck.add(play(first.id, noon(0), how));
       return deck.cards.get(first.id)!;
     };
@@ -172,7 +180,7 @@ describe('chord deck', () => {
   });
 
   it('counts only the first try of a day, and the returns of a shape being learned', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     deck.add(play(first.id, noon(0)));
     const once = deck.cards.get(first.id)!;
     deck.add(play(first.id, noon(0) + 1000, { wrong: 3 }));
@@ -189,7 +197,7 @@ describe('chord deck', () => {
   });
 
   it('starts its day at 4 in the morning, local time', () => {
-    const deck = new ChordDeck('basic', 480); // UTC-8
+    const deck = new ChordDeck(packShapes('basic'), 480); // UTC-8
     const local = (day: number, hour: number) => day * DAY + (hour + 8) * 3_600_000;
     deck.add(play(first.id, local(5, 23)));
     deck.to(local(6, 3));
@@ -198,21 +206,16 @@ describe('chord deck', () => {
     expect(deck.day).toBe(6);
   });
 
-  it('opens the second shape of a chord once one of every chord has been recalled on a later day', () => {
-    const deck = new ChordDeck('basic', 0);
-    const firsts = shapes.filter((s) => s.tier === 1);
-    expect(deck.open()).toEqual(firsts);
-    firsts.forEach((s) => deck.add(play(s.id, noon(0))));
-    expect(deck.open()).toEqual([]);
-    firsts.slice(1).forEach((s) => deck.add(play(s.id, noon(1))));
-    expect(deck.open()).toEqual([]);
-    deck.add(play(firsts[0].id, noon(1), { wrong: 1 }));
-    expect(deck.open()).toEqual(shapes.filter((s) => s.tier === 2));
+  it('has every shape picked and not yet played for new ones, in order', () => {
+    const deck = new ChordDeck(shapes.slice(0, 4), 0);
+    expect(deck.open()).toEqual(shapes.slice(0, 4));
+    deck.add(play(second.id, noon(0)));
+    expect(deck.open()).toEqual([shapes[0], shapes[2], shapes[3]]);
   });
 
   it('brings in more new shapes a day while reviews hold, and fewer when they do not', () => {
     const run = (wrong: number) => {
-      const deck = new ChordDeck('basic', 0);
+      const deck = new ChordDeck(packShapes('basic'), 0);
       for (let day = 0; day < 8; day++) for (const s of shapes.slice(0, 5)) deck.add(play(s.id, noon(day), { wrong }));
       return deck.newPerDay;
     };
@@ -220,21 +223,19 @@ describe('chord deck', () => {
     expect(run(2)).toBe(SRS.newMin);
   });
 
-  it('keeps packs apart', () => {
-    const shell = packShapes('shell')[0];
-    const decks = chordDecks([play(first.id, noon(0)), play(shell.id, noon(0))], CHORD_PACKS, noon(1), 0);
-    expect(CHORD_PACKS.map((p) => decks[p].cards.size)).toEqual([1, 1, 0, 0]);
-    expect(decks.basic.day).toBe(1);
-  });
-
-  it('makes one pack alone, whatever else was played', () => {
-    const shell = packShapes('shell')[0];
-    const tries = [play(first.id, noon(0)), play(shell.id, noon(0))];
-    for (const p of CHORD_PACKS) {
-      const alone = chordDecks(tries, [p], noon(1), 0);
-      expect(Object.keys(alone)).toEqual([p]);
-      expect(alone[p]).toEqual(chordDecks(tries, CHORD_PACKS, noon(1), 0)[p]);
-    }
+  it('asks only for the shapes picked, and remembers the others', () => {
+    const tries = [play(first.id, noon(0)), play(second.id, noon(0), { wrong: 2 })];
+    const deck = chordDeck(tries, [second], noon(5), 0);
+    expect(deck.dueNow().map((c) => c.shape.id)).toEqual([second.id]);
+    expect(deck.practised().map((c) => c.shape.id)).toEqual([second.id]);
+    expect(deck.open()).toEqual([]);
+    expect(deck.progress(first.id)).toBe('learning');
+    const again = chordDeck(tries, [first, second], noon(5), 0);
+    expect(again.dueNow().length).toBe(2);
+    expect(again.cards).toEqual(deck.cards);
+    const none = chordDeck(tries, [], noon(5), 0);
+    expect(new ChordQueue(none, true).next()).toBeNull();
+    expect(new ChordQueue(none, false).next()).toBeNull();
   });
 });
 
@@ -267,19 +268,19 @@ function playSession(deck: ChordDeck, review: boolean, how: (id: string, time: n
 
 describe('chord queue', () => {
   it('a first review is the day\'s new shapes, one of each chord, and then over', () => {
-    const { played, start, left } = playSession(new ChordDeck('basic', 0), true, () => ({}), 0);
+    const { played, start, left } = playSession(new ChordDeck(packShapes('basic'), 0), true, () => ({}), 0);
     expect(played).toEqual(shapes.slice(0, SRS.newStart).map((s) => s.id));
     expect([start, left]).toEqual([SRS.newStart, 0]);
   });
 
   it('brings a failed shape back twice, with others between', () => {
-    const { played } = playSession(new ChordDeck('basic', 0), false, (id, time) => ({ wrong: id === first.id && time === 1 ? 2 : 0 }), 0, 12);
+    const { played } = playSession(new ChordDeck(packShapes('basic'), 0), false, (id, time) => ({ wrong: id === first.id && time === 1 ? 2 : 0 }), 0, 12);
     const places = played.flatMap((id, i) => (id === first.id ? [i] : []));
     expect(places.slice(0, 3)).toEqual([0, SRS.steps[0], SRS.steps[0] + SRS.steps[1]]);
   });
 
   it('starts no more than a few at once', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     const { played, left } = playSession(deck, true, (_, time) => ({ wrong: time === 1 ? 3 : 0 }), 0);
     expect(deck.cards.size).toBe(SRS.newStart);
     expect(played.length).toBe(SRS.newStart * 3);
@@ -288,7 +289,7 @@ describe('chord queue', () => {
   });
 
   it('asks what is due before anything new', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     playSession(deck, true, () => ({}), 0);
     const { played } = playSession(deck, true, () => ({}), 1);
     expect(new Set(played.slice(0, 3))).toEqual(new Set(shapes.slice(0, 3).map((s) => s.id)));
@@ -296,7 +297,7 @@ describe('chord queue', () => {
   });
 
   it('has nothing left for a second review the same day, while endless goes on, weakest most', () => {
-    const deck = new ChordDeck('basic', 0);
+    const deck = new ChordDeck(packShapes('basic'), 0);
     playSession(deck, true, (id) => (id === first.id ? { wrong: 1 } : { ms: 1000 }), 0);
     expect(playSession(deck, true, () => ({}), 0).played).toEqual([]);
     const { played } = playSession(deck, false, () => ({}), 0, 60);
@@ -308,7 +309,7 @@ describe('chord queue', () => {
 
   it.each(CHORD_PACKS)('%s: a steady player meets every shape in a few weeks, without a pile-up', (pack) => {
     const rng = seeded(7);
-    const deck = new ChordDeck(pack, 0);
+    const deck = new ChordDeck(packShapes(pack), 0);
     let busiest = 0;
     let done = 0;
     for (let day = 0; day < 60; day++) {
@@ -325,7 +326,7 @@ describe('chord queue', () => {
   it('never stalls or runs dry, whatever is played', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const rng = seeded(seed);
-      const deck = new ChordDeck('shell', 0);
+      const deck = new ChordDeck(packShapes('shell'), 0);
       for (let day = 0; day < 12; day++) {
         const { left } = playSession(deck, true, () => ({ wrong: Math.floor(rng() * 3) }), day, 400);
         expect(left).toBe(0);

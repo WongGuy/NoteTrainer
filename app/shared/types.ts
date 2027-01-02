@@ -220,8 +220,15 @@ export interface IntervalsConfig extends RoundChoice, RootPicks {
 
 /** Chords drill choices. */
 export interface ChordsConfig extends RoundChoice, RootPicks {
-  pack: ChordPack;
+  /** Ids of the shapes to learn. Missing until one is picked: then it is those already played, or the major triads. */
+  learn?: string[];
+  /** What was learned before the chord tree, still in older saved settings. */
+  pack?: ChordPack;
 }
+
+/** More shapes than the app will have, and longer than their ids get. */
+const MAX_LEARN = 600;
+const MAX_SHAPE_ID = 40;
 
 export const DEFAULT_INTERVALS: IntervalsConfig = {
   by: 'fret',
@@ -237,7 +244,6 @@ export const DEFAULT_CHORDS: ChordsConfig = {
   fretPick: 'random',
   fret: 5,
   roots: [...ROOTS],
-  pack: 'basic',
 };
 
 /** The lowest and highest fret a random root can be on. */
@@ -297,7 +303,9 @@ export function isChordsConfig(v: unknown): v is ChordsConfig {
   const c = v as ChordsConfig;
   return (
     isRootPicks(c) &&
-    isChordPack(c.pack) &&
+    (c.pack === undefined || isChordPack(c.pack)) &&
+    // A shape the app no longer has is no reason to refuse the rest.
+    (c.learn === undefined || (Array.isArray(c.learn) && c.learn.length <= MAX_LEARN && c.learn.every((id) => typeof id === 'string' && id.length <= MAX_SHAPE_ID))) &&
     (c.length === undefined || isRoundLength(c.length)) &&
     (c.goal === undefined || (CHORD_GOALS as readonly unknown[]).includes(c.goal))
   );
@@ -424,7 +432,7 @@ export interface SegmentRecord {
   box?: FretBox;
   /** Intervals and chords drills: what the root was shown as. */
   by?: IntervalBy;
-  /** Chords drill. */
+  /** Chords drill, before the chord tree. */
   pack?: ChordPack;
   /** Added later: missing means guitar. */
   instrument?: InstrumentId;
