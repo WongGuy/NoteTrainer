@@ -92,7 +92,9 @@
         {/key}
       {/if}
       {#if !inRound}
-        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)} />
+        <RoundPicker value={cfg} goals={CHORD_GOALS} onChange={(patch) => setChords(patch as Partial<typeof cfg>)}>
+          <RootBySwitch value={cfg.by} onChange={(by) => setChords({ by })} />
+        </RoundPicker>
         <ChordPicks />
       {/if}
     {/snippet}
@@ -110,7 +112,6 @@
 
   {#if !inRound}
     <div class="root">
-      <RootBySwitch value={cfg.by} onChange={(by) => setChords({ by })} />
       <RootPicker value={cfg} onChange={setChords} />
     </div>
     <ChordTree {startLabel} {startDisabled} onStart={() => void stage?.begin()} />
@@ -126,14 +127,8 @@
     gap: 2rem;
   }
   .root {
-    display: grid;
-    justify-items: center;
-    gap: 1rem;
     width: 100%;
     max-width: 50rem;
     margin: 0 auto;
-  }
-  .root > :global(section) {
-    width: 100%;
   }
 </style>

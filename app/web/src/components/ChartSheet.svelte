@@ -258,6 +258,12 @@
     row-gap: 0.5rem;
     user-select: none;
   }
+  /* Two long chords in a bar need the room. */
+  @container (max-width: 42rem) {
+    ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   @container (min-width: 68rem) {
     ol {
       grid-template-columns: repeat(8, minmax(0, 1fr));

@@ -270,7 +270,16 @@
   }
   @media (max-width: 900px) {
     .palette {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 620px) {
+    .qualities {
+      grid-template-columns: repeat(8, auto);
+    }
+    .qualities button {
+      padding-inline: 0;
+      font-size: 0.7rem;
     }
   }
 </style>

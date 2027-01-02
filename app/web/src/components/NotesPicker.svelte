@@ -69,4 +69,9 @@
     font-style: normal;
     opacity: 0.6;
   }
+  @media (max-width: 620px) {
+    .scales {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
 </style>

@@ -39,4 +39,9 @@
   .written {
     box-shadow: inset 0 0 0 1px var(--sub-color);
   }
+  @media (max-width: 620px) {
+    .keys {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
 </style>
